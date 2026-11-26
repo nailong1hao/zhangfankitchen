@@ -1,0 +1,180 @@
+/* 掌饭小厨 · 3 种高级界面风格 × 4 套低饱和冷暖色盘设计系统 */
+
+/* ==================== 4 套低饱和冷暖色盘 ==================== */
+
+:root,
+[data-theme='warm-caramel'] {
+  --theme-tone: warm;
+  --bg-page: #F7F4EF;
+  --bg-card: #FDFBF8;
+  --bg-elevated: #FFFFFF;
+  --bg-soft: #EFEAE1;
+  --bg-input: #F2EDE5;
+  --text-primary: #1C1917;
+  --text-secondary: #575049;
+  --text-muted: #8A8178;
+  --brand: #A64B2A;
+  --brand-strong: #7C3218;
+  --brand-soft: #F1E4DC;
+  --accent: #B47B38;
+  --accent-soft: #F3EAD9;
+  --border: #E5DDD2;
+  --border-strong: #CFC2B1;
+  --danger: #A63329;
+  --danger-soft: #F6E4E2;
+  --success: #2A6B52;
+  --success-soft: #E3EFE9;
+  --ink-strong: #1C1917;
+  --surface-contrast: #1C1917;
+  --surface-contrast-text: #FAF8F5;
+  --gradient-hero: linear-gradient(180deg, #FBF8F3 0%, #F4EFE6 100%);
+  --gradient-btn: linear-gradient(180deg, #A64B2A 0%, #923F21 100%);
+  --gradient-chip: linear-gradient(180deg, #F5EFE7 0%, #EFE8DD 100%);
+  --nav-bg: rgba(253, 251, 248, 0.96);
+  --art-bg-1: #EFEAE1;
+  --art-bg-2: #F7F4EE;
+}
+
+[data-theme='warm-apricot'] {
+  --theme-tone: warm;
+  --bg-page: #F6F2EA;
+  --bg-card: #FCF9F4;
+  --bg-elevated: #FFFFFF;
+  --bg-soft: #ECE5D9;
+  --bg-input: #F0EAE0;
+  --text-primary: #221D18;
+  --text-secondary: #5C5248;
+  --text-muted: #8F8376;
+  --brand: #8C5A3C;
+  --brand-strong: #643E27;
+  --brand-soft: #EDE3DA;
+  --accent: #A9824D;
+  --accent-soft: #F2E9DA;
+  --border: #E4DACB;
+  --border-strong: #CBBBA5;
+  --danger: #9F3830;
+  --danger-soft: #F5E5E3;
+  --success: #356B53;
+  --success-soft: #E5EFE9;
+  --ink-strong: #221D18;
+  --surface-contrast: #221D18;
+  --surface-contrast-text: #FAF7F2;
+  --gradient-hero: linear-gradient(180deg, #FAF6EE 0%, #F1EAE0 100%);
+  --gradient-btn: linear-gradient(180deg, #8C5A3C 0%, #784B30 100%);
+  --gradient-chip: linear-gradient(180deg, #F3ECE2 0%, #ECE4D7 100%);
+  --nav-bg: rgba(252, 249, 244, 0.96);
+  --art-bg-1: #ECE5D8;
+  --art-bg-2: #F6F1E8;
+}
+
+[data-theme='warm-butter'] {
+  --theme-tone: warm;
+  --bg-page: #FFF9E6;
+  --bg-card: #FFFDF5;
+  --bg-elevated: #FFFFFF;
+  --bg-soft: #F7E9CC;
+  --bg-input: #FAF1D8;
+  --text-primary: #2B2214;
+  --text-secondary: #665439;
+  --text-muted: #968364;
+  --brand: #9A6F26;
+  --brand-strong: #735017;
+  --brand-soft: #EFD8A6;
+  --accent: #D6A94F;
+  --accent-soft: #F7E9CC;
+  --border: #E8C98A;
+  --border-strong: #D6B46C;
+  --danger: #A63A2E;
+  --danger-soft: #F8E5DF;
+  --success: #4F6F3E;
+  --success-soft: #ECEFD9;
+  --ink-strong: #2B2214;
+  --surface-contrast: #2B2214;
+  --surface-contrast-text: #FFF9E6;
+  --gradient-hero: linear-gradient(180deg, #FFFDF5 0%, #F7E9CC 100%);
+  --gradient-btn: linear-gradient(180deg, #9A6F26 0%, #7F591C 100%);
+  --gradient-chip: linear-gradient(180deg, #FFF9E6 0%, #F7E9CC 100%);
+  --nav-bg: rgba(255, 253, 245, 0.96);
+  --art-bg-1: #EFD8A6;
+  --art-bg-2: #F7E9CC;
+}
+
+[data-theme='cool-seasalt'] {
+  --theme-tone: cool;
+  --bg-page: #F2F4F7;
+  --bg-card: #FAFBFD;
+  --bg-elevated: #FFFFFF;
+  --bg-soft: #E5EAF0;
+  --bg-input: #EBF0F5;
+  --text-primary: #151B23;
+  --text-secondary: #495668;
+  --text-muted: #7B8899;
+  --brand: #244A6E;
+  --brand-strong: #17324D;
+  --brand-soft: #DFE7F0;
+  --accent: #4B7299;
+  --accent-soft: #E4ECF5;
+  --border: #D6DEE8;
+  --border-strong: #B8C5D6;
+  --danger: #9E3B3B;
+  --danger-soft: #F4E6E6;
+  --success: #27634D;
+  --success-soft: #E2EFEA;
+  --ink-strong: #151B23;
+  --surface-contrast: #151B23;
+  --surface-contrast-text: #F5F8FC;
+  --gradient-hero: linear-gradient(180deg, #F8FAFD 0%, #ECEFF5 100%);
+  --gradient-btn: linear-gradient(180deg, #244A6E 0%, #1C3D5C 100%);
+  --gradient-chip: linear-gradient(180deg, #EBF0F6 0%, #E2E9F1 100%);
+  --nav-bg: rgba(250, 251, 253, 0.96);
+  --art-bg-1: #E4EAF2;
+  --art-bg-2: #F1F4F8;
+}
+
+/* ==================== 3 种高级界面风格 ==================== */
+
+:root,
+[data-style='editorial'] {
+  --r-card: 4px;
+  --r-btn: 3px;
+  --r-chip: 2px;
+  --r-modal: 6px;
+  --r-input: 3px;
+  --r-media: 3px;
+  --r-frame: 10px;
+  --border-w: 1px;
+  --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.03);
+  --shadow-float: 0 6px 20px rgba(28, 25, 23, 0.10);
+  --font-display: "Songti SC", "Noto Serif SC", "STSong", "Source Han Serif SC", Georgia, serif;
+  --heading-tracking: 0.02em;
+}
+
+[data-style='architectural'] {
+  --r-card: 8px;
+  --r-btn: 6px;
+  --r-chip: 5px;
+  --r-modal: 10px;
+  --r-input: 6px;
+  --r-media: 6px;
+  --r-frame: 14px;
+  --border-w: 1px;
+  --shadow-card: 0 2px 8px rgba(20, 24, 28, 0.05), 0 1px 2px rgba(20, 24, 28, 0.04);
+  --shadow-float: 0 10px 24px rgba(20, 24, 28, 0.14);
+  --font-display: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --heading-tracking: -0.015em;
+}
+
+[data-style='swiss'] {
+  --r-card: 1px;
+  --r-btn: 1px;
+  --r-chip: 0px;
+  --r-modal: 2px;
+  --r-input: 1px;
+  --r-media: 0px;
+  --r-frame: 2px;
+  --border-w: 1.5px;
+  --shadow-card: 2px 2px 0 var(--border-strong);
+  --shadow-float: 3px 3px 0 var(--ink-strong);
+  --font-display: "Helvetica Neue", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", Arial, sans-serif;
+  --heading-tracking: -0.025em;
+}

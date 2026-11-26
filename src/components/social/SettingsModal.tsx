@@ -1,0 +1,808 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Bot,
+  Check,
+  Eye,
+  EyeOff,
+  Flame,
+  LayoutGrid,
+  Minus,
+  Palette,
+  Plus,
+  RotateCcw,
+  Settings,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { DISLIKE_OPTIONS, PERSONA_OPTIONS } from '../../data/mockData';
+import type { DietGoal, SaltLevel, SpiceLevel, ThemeId, UiStyleId } from '../../types';
+
+const SPICE_OPTIONS: SpiceLevel[] = ['不辣', '微辣', '中辣', '特辣', '爆辣'];
+const SALT_OPTIONS: SaltLevel[] = ['清淡', '适中', '浓郁'];
+const DIET_OPTIONS: DietGoal[] = ['正常均衡', '减脂轻食', '增肌高蛋白', '重口解馋'];
+const QUICK_MODELS = ['gpt-4o-mini', 'deepseek-chat', 'qwen-plus'];
+
+export interface SettingsModalProps {
+  open: boolean;
+  onClose: () => void;
+  initialMode?: 'personalization' | 'system';
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  open,
+  onClose,
+  initialMode = 'personalization',
+}) => {
+  const {
+    themeId,
+    themes,
+    setThemeId,
+    uiStyleId,
+    uiStyles,
+    setUiStyleId,
+    profile,
+    updateProfile,
+    resetOnboarding,
+    clearLocalCache,
+    showToast,
+  } = useApp();
+
+  const [mode, setMode] = useState<'personalization' | 'system'>(initialMode);
+  const [apiBaseUrl, setApiBaseUrl] = useState(profile.apiBaseUrl);
+  const [apiKey, setApiKey] = useState(profile.apiKey);
+  const [apiModel, setApiModel] = useState(profile.apiModel || 'gpt-4o-mini');
+  const [showKey, setShowKey] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setApiBaseUrl(profile.apiBaseUrl);
+      setApiKey(profile.apiKey);
+      setApiModel(profile.apiModel || 'gpt-4o-mini');
+      setConfirmClear(false);
+    }
+  }, [open, initialMode, profile.apiBaseUrl, profile.apiKey, profile.apiModel]);
+
+  if (!open) return null;
+
+  const warmThemes = themes.filter((t) => t.tone === 'warm');
+  const coolThemes = themes.filter((t) => t.tone === 'cool');
+
+  const handleSelectStyle = (id: UiStyleId, name: string) => {
+    setUiStyleId(id);
+    showToast(`界面风格已切换为「${name}」`, 'success');
+  };
+
+  const handleSelectTheme = (id: ThemeId, name: string) => {
+    setThemeId(id);
+    showToast(`色盘已切换为「${name}」`, 'success');
+  };
+
+  const toggleDislike = (item: string) => {
+    const exists = profile.dislikes.includes(item);
+    updateProfile({
+      dislikes: exists
+        ? profile.dislikes.filter((d) => d !== item)
+        : [...profile.dislikes, item],
+    });
+  };
+
+  const handleSaveApiConfig = () => {
+    updateProfile({
+      apiBaseUrl: apiBaseUrl.trim().replace(/\/+$/, ''),
+      apiKey: apiKey.trim(),
+      apiModel: apiModel.trim() || 'gpt-4o-mini',
+    });
+    showToast(
+      apiKey.trim()
+        ? '自定义 AI 接口配置已保存，小厨已连接外部引擎'
+        : '已保存，当前使用内置离线智能引擎',
+      'success'
+    );
+  };
+
+  const handleResetApiToOffline = () => {
+    setApiBaseUrl('');
+    setApiKey('');
+    setApiModel('gpt-4o-mini');
+    updateProfile({ apiBaseUrl: '', apiKey: '', apiModel: 'gpt-4o-mini' });
+    showToast('已切换回内置离线智能引擎', 'info');
+  };
+
+  const isCustomAiActive = Boolean(profile.apiKey.trim() && profile.apiBaseUrl.trim());
+
+  const renderStyleMiniPreview = (id: UiStyleId) => {
+    const r = id === 'editorial' ? '3px' : id === 'architectural' ? '6px' : '0px';
+    const bw = id === 'swiss' ? '1.5px' : '1px';
+    const sh = id === 'swiss' ? '2px 2px 0 var(--ink-strong)' : 'none';
+    const btnBg = id === 'architectural' ? 'var(--surface-contrast)' : 'var(--brand)';
+    return (
+      <div
+        className="w-full h-11 p-1.5 flex flex-col justify-between mb-2"
+        style={{
+          backgroundColor: 'var(--bg-page)',
+          border: `${bw} solid var(--border-strong)`,
+          borderRadius: r,
+          boxShadow: sh,
+        }}
+      >
+        <div className="flex items-center justify-between">
+          <span
+            className="h-1.5 w-8 block"
+            style={{
+              backgroundColor: 'var(--text-primary)',
+              borderRadius: id === 'swiss' ? '0px' : '1px',
+            }}
+          />
+          <span
+            className="h-2.5 w-5 block"
+            style={{
+              backgroundColor: btnBg,
+              borderRadius: r,
+            }}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          <span
+            className="h-3.5 block"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              border: `${bw} solid var(--border)`,
+              borderRadius: r,
+            }}
+          />
+          <span
+            className="h-3.5 block"
+            style={{
+              backgroundColor: 'var(--bg-soft)',
+              border: `${bw} solid var(--border)`,
+              borderRadius: r,
+            }}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
+      style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-[404px] h-[88vh] sm:h-[780px] max-h-[90vh] flex flex-col zf-modal overflow-hidden animate-zf-pop"
+        style={{ backgroundColor: 'var(--bg-page)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* 顶部栏 */}
+        <div
+          className="px-4 pt-4 pb-3 border-b shrink-0"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            borderColor: 'var(--border)',
+            borderBottomWidth: 'var(--border-w)',
+          }}
+        >
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <div className="zf-eyebrow">
+                {mode === 'personalization' ? 'APPEARANCE & TASTE' : 'ENGINE & SYSTEM'}
+              </div>
+              <div className="flex items-center gap-2 mt-0.5">
+                {mode === 'personalization' ? (
+                  <Palette className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                ) : (
+                  <Settings className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                )}
+                <h3 className="text-[16px] font-bold zf-display" style={{ color: 'var(--text-primary)' }}>
+                  {mode === 'personalization' ? '个性化外观与口味' : '系统与小厨 AI 设置'}
+                </h3>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭设置弹窗"
+              className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* 顶部模式分段切换 */}
+          <div
+            className="grid grid-cols-2 p-0.5"
+            style={{
+              backgroundColor: 'var(--bg-soft)',
+              border: 'var(--border-w) solid var(--border)',
+              borderRadius: 'var(--r-btn)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setMode('personalization')}
+              className="py-1.5 text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              style={{
+                borderRadius: 'var(--r-chip)',
+                backgroundColor: mode === 'personalization' ? 'var(--bg-card)' : 'transparent',
+                color: mode === 'personalization' ? 'var(--text-primary)' : 'var(--text-muted)',
+                border: mode === 'personalization' ? '1px solid var(--border-strong)' : '1px solid transparent',
+              }}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              个性化设置
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('system')}
+              className="py-1.5 text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              style={{
+                borderRadius: 'var(--r-chip)',
+                backgroundColor: mode === 'system' ? 'var(--bg-card)' : 'transparent',
+                color: mode === 'system' ? 'var(--text-primary)' : 'var(--text-muted)',
+                border: mode === 'system' ? '1px solid var(--border-strong)' : '1px solid transparent',
+              }}
+            >
+              <Bot className="w-3.5 h-3.5" />
+              AI 接口与系统
+            </button>
+          </div>
+        </div>
+
+        {/* 内容区 */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar pb-safe">
+          {mode === 'personalization' ? (
+            <>
+              {/* 模块 1：3 种界面风格实时切换 */}
+              <section className="zf-card p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="zf-eyebrow">INTERFACE STYLE</div>
+                    <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                      界面风格体系
+                    </h4>
+                  </div>
+                  <LayoutGrid className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {uiStyles.map((st) => {
+                    const active = uiStyleId === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => handleSelectStyle(st.id, st.name)}
+                        className="relative p-2 text-left transition-all cursor-pointer"
+                        style={{
+                          backgroundColor: active ? 'var(--brand-soft)' : 'var(--bg-card)',
+                          border: `var(--border-w) solid ${active ? 'var(--brand)' : 'var(--border)'}`,
+                          borderRadius: 'var(--r-btn)',
+                        }}
+                      >
+                        {renderStyleMiniPreview(st.id)}
+                        <div className="text-[12px] font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>
+                          {st.name}
+                        </div>
+                        <div className="text-[9px] tracking-wider uppercase mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                          {st.enName}
+                        </div>
+                        {active && (
+                          <span
+                            className="absolute top-1.5 right-1.5 w-4 h-4 flex items-center justify-center text-white"
+                            style={{ backgroundColor: 'var(--brand)', borderRadius: 'var(--r-chip)' }}
+                          >
+                            <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  {uiStyles.find((s) => s.id === uiStyleId)?.desc}
+                </p>
+              </section>
+
+              {/* 模块 2：4 套低饱和冷暖色盘实时切换 */}
+              <section className="zf-card p-4 space-y-3">
+                <div>
+                  <div className="zf-eyebrow">COLOR PALETTE</div>
+                  <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                    冷暖低饱和色盘
+                  </h4>
+                </div>
+
+                {/* 暖色 */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold flex items-center justify-between" style={{ color: 'var(--text-secondary)' }}>
+                    <span>暖色系 · 陶土、亚麻与蜜黄</span>
+                    <span className="zf-eyebrow">WARM</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {warmThemes.map((t, idx) => {
+                      const active = themeId === t.id;
+                      const fullSpan = warmThemes.length % 2 === 1 && idx === warmThemes.length - 1;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => handleSelectTheme(t.id, t.name)}
+                          className={`relative p-3 text-left transition-all cursor-pointer ${fullSpan ? 'col-span-2' : ''}`}
+                          style={{
+                            backgroundColor: t.preview.bg,
+                            border: `${active ? '1.5px' : '1px'} solid ${active ? t.preview.brand : t.preview.border}`,
+                            borderRadius: 'var(--r-btn)',
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5 mb-2">
+                            <span className="w-4 h-2.5 block" style={{ backgroundColor: t.preview.brand }} />
+                            <span className="w-3.5 h-2.5 block" style={{ backgroundColor: t.preview.accent }} />
+                            <span
+                              className="w-3.5 h-2.5 block"
+                              style={{ backgroundColor: t.preview.soft, border: `1px solid ${t.preview.border}` }}
+                            />
+                          </div>
+                          <div className="text-[13px] font-bold zf-display" style={{ color: '#1C1917' }}>
+                            {t.name}
+                          </div>
+                          <div className="text-[10px] mt-0.5 line-clamp-1" style={{ color: '#575049' }}>
+                            {t.subtitle}
+                          </div>
+                          {active && (
+                            <span
+                              className="absolute top-2 right-2 w-4 h-4 flex items-center justify-center text-white"
+                              style={{ backgroundColor: t.preview.brand, borderRadius: 'var(--r-chip)' }}
+                            >
+                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 冷色 */}
+                <div className="space-y-2 pt-1 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <div className="text-[11px] font-semibold flex items-center justify-between pt-2" style={{ color: 'var(--text-secondary)' }}>
+                    <span>冷色系 · 深海岩蓝</span>
+                    <span className="zf-eyebrow">COOL</span>
+                  </div>
+                  <div className={coolThemes.length === 1 ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'}>
+                    {coolThemes.map((t) => {
+                      const active = themeId === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => handleSelectTheme(t.id, t.name)}
+                          className="relative p-3 text-left transition-all cursor-pointer"
+                          style={{
+                            backgroundColor: t.preview.bg,
+                            border: `${active ? '1.5px' : '1px'} solid ${active ? t.preview.brand : t.preview.border}`,
+                            borderRadius: 'var(--r-btn)',
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5 mb-2">
+                            <span className="w-4 h-2.5 block" style={{ backgroundColor: t.preview.brand }} />
+                            <span className="w-3.5 h-2.5 block" style={{ backgroundColor: t.preview.accent }} />
+                            <span
+                              className="w-3.5 h-2.5 block"
+                              style={{ backgroundColor: t.preview.soft, border: `1px solid ${t.preview.border}` }}
+                            />
+                          </div>
+                          <div className="text-[13px] font-bold zf-display" style={{ color: '#141D1B' }}>
+                            {t.name}
+                          </div>
+                          <div className="text-[10px] mt-0.5 line-clamp-1" style={{ color: '#495668' }}>
+                            {t.subtitle}
+                          </div>
+                          {active && (
+                            <span
+                              className="absolute top-2 right-2 w-4 h-4 flex items-center justify-center text-white"
+                              style={{ backgroundColor: t.preview.brand, borderRadius: 'var(--r-chip)' }}
+                            >
+                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              {/* 厨艺阶段 */}
+              <section className="zf-card p-4 space-y-2.5">
+                <div>
+                  <div className="zf-eyebrow">COOKING STAGE</div>
+                  <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                    我的厨艺阶段
+                  </h4>
+                </div>
+                <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
+                  {PERSONA_OPTIONS.map((opt) => {
+                    const active = profile.persona === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          updateProfile({ persona: opt.id });
+                          showToast(`厨艺身份已更新为「${opt.label}」`, 'success');
+                        }}
+                        className="w-full flex items-center gap-3 py-2.5 px-2 text-left transition-colors cursor-pointer"
+                        style={{
+                          backgroundColor: active ? 'var(--brand-soft)' : 'transparent',
+                        }}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                              {opt.label}
+                            </span>
+                            <span className="zf-chip px-1.5 py-0.5 text-[10px] font-medium">
+                              {opt.badge}
+                            </span>
+                          </div>
+                          <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                            {opt.description}
+                          </p>
+                        </div>
+                        {active && <Check className="w-4 h-4 shrink-0" style={{ color: 'var(--brand)' }} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* 口味、目标与人数 */}
+              <section className="zf-card p-4 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="zf-eyebrow">PREFERENCES</div>
+                    <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                      口味偏好与默认份量
+                    </h4>
+                  </div>
+                  <Flame className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                </div>
+
+                {/* 辣度 */}
+                <div>
+                  <div className="text-[11.5px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    辣度偏好
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SPICE_OPTIONS.map((level) => {
+                      const active = profile.spiceLevel === level;
+                      return (
+                        <button
+                          key={level}
+                          type="button"
+                          onClick={() => updateProfile({ spiceLevel: level })}
+                          className={`px-3 py-1 text-[12px] font-semibold cursor-pointer ${
+                            active ? 'zf-chip-active' : 'zf-chip'
+                          }`}
+                        >
+                          {level}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 咸淡 */}
+                <div>
+                  <div className="text-[11.5px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    咸淡口味
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {SALT_OPTIONS.map((level) => {
+                      const active = profile.saltLevel === level;
+                      return (
+                        <button
+                          key={level}
+                          type="button"
+                          onClick={() => updateProfile({ saltLevel: level })}
+                          className={`py-1.5 text-[12px] font-semibold justify-center cursor-pointer ${
+                            active ? 'zf-chip-active' : 'zf-chip'
+                          }`}
+                        >
+                          {level}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 饮食目标 */}
+                <div>
+                  <div className="text-[11.5px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    饮食目标
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {DIET_OPTIONS.map((goal) => {
+                      const active = profile.dietGoal === goal;
+                      return (
+                        <button
+                          key={goal}
+                          type="button"
+                          onClick={() => updateProfile({ dietGoal: goal })}
+                          className={`py-1.5 text-[12px] font-semibold justify-center cursor-pointer ${
+                            active ? 'zf-chip-active' : 'zf-chip'
+                          }`}
+                        >
+                          {goal}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 默认用餐人数 */}
+                <div
+                  className="flex items-center justify-between pt-3 border-t"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Users className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                    <span className="text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                      默认做饭人数
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateProfile({ defaultServings: Math.max(1, profile.defaultServings - 1) })
+                      }
+                      className="w-7 h-7 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-[14px] font-bold w-9 text-center zf-num" style={{ color: 'var(--brand)' }}>
+                      {profile.defaultServings}人
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateProfile({ defaultServings: Math.min(6, profile.defaultServings + 1) })
+                      }
+                      className="w-7 h-7 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 忌口 */}
+                <div className="pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <div className="text-[11.5px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    忌口排除（多选）
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DISLIKE_OPTIONS.map((item) => {
+                      const active = profile.dislikes.includes(item);
+                      return (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() => toggleDislike(item)}
+                          className="px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors"
+                          style={{
+                            borderRadius: 'var(--r-chip)',
+                            backgroundColor: active ? 'var(--danger-soft)' : 'var(--bg-card)',
+                            color: active ? 'var(--danger)' : 'var(--text-secondary)',
+                            border: `var(--border-w) solid ${active ? 'var(--danger)' : 'var(--border)'}`,
+                          }}
+                        >
+                          {active ? `× ${item}` : item}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              {/* 重新体验首次引导 */}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  resetOnboarding();
+                }}
+                className="w-full py-2.5 text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer zf-btn-secondary"
+              >
+                <RotateCcw className="w-4 h-4" />
+                重新体验首次登录引导页
+              </button>
+            </>
+          ) : (
+            /* 系统与 OpenAI 兼容 API 配置 */
+            <>
+              <section className="zf-card p-4 space-y-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="zf-eyebrow">OPENAI COMPATIBLE API</div>
+                    <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                      小厨 AI 引擎配置
+                    </h4>
+                    <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      留空即默认使用内置离线智能引擎，无需联网配置即可结合冰箱食材与口味推荐食谱。
+                    </p>
+                  </div>
+                  <span
+                    className="px-2 py-0.5 text-[10px] font-bold shrink-0"
+                    style={{
+                      borderRadius: 'var(--r-chip)',
+                      backgroundColor: isCustomAiActive ? 'var(--brand-soft)' : 'var(--success-soft)',
+                      color: isCustomAiActive ? 'var(--brand-strong)' : 'var(--success)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {isCustomAiActive ? '自定义 AI' : '离线引擎'}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-[11.5px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+                      API Base URL
+                    </label>
+                    <input
+                      type="text"
+                      value={apiBaseUrl}
+                      onChange={(e) => setApiBaseUrl(e.target.value)}
+                      placeholder="https://api.openai.com/v1"
+                      className="w-full px-3 py-2 text-[12px] font-mono zf-input"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11.5px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+                      API Key（仅存本机）
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showKey ? 'text' : 'password'}
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        placeholder="sk-...（留空则走内置离线智能引擎）"
+                        className="w-full pl-3 pr-10 py-2 text-[12px] font-mono zf-input"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowKey((v) => !v)}
+                        aria-label="切换密钥显隐"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11.5px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
+                      Model 模型名称
+                    </label>
+                    <input
+                      type="text"
+                      value={apiModel}
+                      onChange={(e) => setApiModel(e.target.value)}
+                      placeholder="gpt-4o-mini"
+                      className="w-full px-3 py-2 text-[12px] font-mono zf-input"
+                    />
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {QUICK_MODELS.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setApiModel(m)}
+                          className={`px-2 py-0.5 text-[10px] font-mono cursor-pointer ${
+                            apiModel === m ? 'zf-chip-active' : 'zf-chip'
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleResetApiToOffline}
+                    className="px-3.5 py-2 text-[12px] font-semibold cursor-pointer zf-btn-secondary"
+                  >
+                    恢复离线模式
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveApiConfig}
+                    className="flex-1 py-2 text-[13px] zf-btn-primary cursor-pointer"
+                  >
+                    保存 AI 配置
+                  </button>
+                </div>
+              </section>
+
+              {/* 本地缓存与重置 */}
+              <section className="zf-card p-4 space-y-3">
+                <div>
+                  <div className="zf-eyebrow">LOCAL STORAGE</div>
+                  <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                    数据与缓存管理
+                  </h4>
+                  <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                    所有食谱收藏、冰箱库存、外观主题与社区动态均保存在本地设备存储中。
+                  </p>
+                </div>
+
+                {!confirmClear ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(true)}
+                    className="w-full py-2.5 text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      borderRadius: 'var(--r-btn)',
+                      backgroundColor: 'var(--danger-soft)',
+                      color: 'var(--danger)',
+                      border: 'var(--border-w) solid var(--danger)',
+                    }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    清空本地缓存并恢复初始状态
+                  </button>
+                ) : (
+                  <div
+                    className="p-3 space-y-2.5"
+                    style={{
+                      borderRadius: 'var(--r-btn)',
+                      backgroundColor: 'var(--danger-soft)',
+                      border: 'var(--border-w) solid var(--danger)',
+                    }}
+                  >
+                    <p className="text-[12px] font-medium" style={{ color: 'var(--danger)' }}>
+                      确认清空全部本地数据并重新进入首次引导吗？
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClear(false)}
+                        className="flex-1 py-2 text-[12px] font-semibold cursor-pointer zf-btn-secondary"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          clearLocalCache();
+                        }}
+                        className="flex-1 py-2 text-[12px] font-bold text-white cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--danger)',
+                          borderRadius: 'var(--r-btn)',
+                        }}
+                      >
+                        确认清空
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

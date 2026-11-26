@@ -1,0 +1,243 @@
+@import "tailwindcss";
+@import "./theme.css";
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Noto Sans SC", "Segoe UI", Roboto, sans-serif;
+    background-color: var(--bg-page);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.24s ease, color 0.24s ease;
+    overscroll-behavior-y: none;
+  }
+}
+
+/* 桌面宽屏预览画框底色（克制矿石/画纸细格感） */
+.desktop-stage {
+  min-height: 100%;
+  width: 100%;
+  background-color: var(--bg-soft);
+  background-image:
+    linear-gradient(to right, rgba(28, 25, 23, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(28, 25, 23, 0.03) 1px, transparent 1px);
+  background-size: 28px 28px;
+  transition: background-color 0.26s ease;
+}
+
+/* 移动端容器主体 */
+.app-frame {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  transition: background-color 0.24s ease, color 0.24s ease, border-color 0.24s ease;
+}
+
+/* 安全区辅助类 */
+.pt-safe {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+
+.pb-safe {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+/* ==================== 统一高级视觉工具类 ==================== */
+
+.zf-card {
+  background-color: var(--bg-card);
+  border: var(--border-w) solid var(--border);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--r-card);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.16s ease, box-shadow 0.2s ease;
+}
+
+.zf-surface {
+  background-color: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--r-btn);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.zf-btn-primary {
+  background-color: var(--brand);
+  color: #FFFFFF;
+  border: var(--border-w) solid var(--brand-strong);
+  border-radius: var(--r-btn);
+  box-shadow: var(--shadow-card);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: background-color 0.16s ease, transform 0.14s ease, opacity 0.16s ease;
+}
+
+.zf-btn-primary:hover {
+  background-color: var(--brand-strong);
+}
+
+.zf-btn-primary:active {
+  transform: translateY(1px);
+}
+
+.zf-btn-secondary {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--r-btn);
+  font-weight: 500;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.zf-btn-secondary:hover {
+  background-color: var(--bg-soft);
+}
+
+.zf-btn-secondary:active {
+  transform: translateY(1px);
+}
+
+.zf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background-color: var(--bg-card);
+  color: var(--text-secondary);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-chip);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.zf-chip-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background-color: var(--brand);
+  color: #FFFFFF;
+  border: var(--border-w) solid var(--brand-strong);
+  border-radius: var(--r-chip);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+/* 兼容旧页面引用的 .zf-pill，同步切换为精细微圆角 */
+.zf-pill {
+  background-color: var(--bg-soft);
+  color: var(--brand-strong);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-chip);
+}
+
+.zf-modal {
+  background-color: var(--bg-card);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--r-modal);
+  box-shadow: var(--shadow-float);
+}
+
+.zf-input {
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-input);
+  outline: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.zf-input:focus {
+  border-color: var(--brand);
+  background-color: var(--bg-card);
+}
+
+.zf-display {
+  font-family: var(--font-display);
+  letter-spacing: var(--heading-tracking);
+}
+
+.zf-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.zf-eyebrow {
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* 瑞士直角风下的强反差按钮偏置投影 */
+[data-style='swiss'] .zf-btn-primary {
+  box-shadow: 2px 2px 0 var(--ink-strong);
+}
+
+[data-style='swiss'] .zf-btn-primary:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--ink-strong);
+}
+
+[data-style='swiss'] .zf-card {
+  border-color: var(--border-strong);
+}
+
+/* 器物轻奢风下的高对比深墨主动作感 */
+[data-style='architectural'] .zf-btn-primary {
+  background-color: var(--surface-contrast);
+  border-color: var(--surface-contrast);
+  color: var(--surface-contrast-text);
+}
+
+[data-style='architectural'] .zf-btn-primary:hover {
+  background-color: var(--brand-strong);
+  border-color: var(--brand-strong);
+}
+
+/* 隐藏滚动条但保留流畅滚动 */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* 克制微动效 */
+@keyframes zf-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes zf-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-zf-pop {
+  animation: zf-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-zf-fade {
+  animation: zf-fade-in 0.18s ease forwards;
+}

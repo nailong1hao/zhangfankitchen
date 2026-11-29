@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Baby,
   Bell,
   Check,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Smile,
+  Sparkles,
   Sun,
   Trophy,
   Wind,
@@ -22,7 +24,25 @@ import {
 import { useApp } from '../context/AppContext';
 import { FITNESS_GOAL_META, MOOD_OPTIONS } from '../data/mockData';
 import { FoodArt } from '../components/FoodArt';
+import { CheckInModal } from '../components/social/CheckInModal';
 import type { CreativeCategory, FitnessGoalType, MoodType, Recipe } from '../types';
+
+type HeroMode = 'mood' | 'fitness' | 'mom' | 'novice';
+
+const HERO_MODES: Array<{
+  id: HeroMode;
+  label: string;
+  eyebrow: string;
+  title: string;
+}> = [
+  { id: 'mood', label: '今日心情', eyebrow: 'DAILY MOOD CURATION', title: '今日心情食谱' },
+  { id: 'fitness', label: '健身食谱', eyebrow: 'FITNESS MEAL PLANNER', title: '科学健身食谱' },
+  { id: 'mom', label: '宝妈辅食', eyebrow: 'MOM & BABY KITCHEN', title: '宝妈快手辅食' },
+  { id: 'novice', label: '新手快手', eyebrow: 'BEGINNER QUICK MEALS', title: '新手零翻车快手菜' },
+];
+
+type MomFilter = 'all' | 'baby' | 'soup' | 'family';
+type NoviceFilter = 'all' | 'fast' | 'nofire' | 'easy';
 
 const CITY_WEATHER_LIST: Array<{ city: string; weather: string; temp: string; icon: 'sun' | 'cloud' }> = [
   { city: '北京', weather: '晴', temp: '18°C', icon: 'sun' },
@@ -101,12 +121,54 @@ export const HomePage: React.FC = () => {
     showToast,
   } = useApp();
 
-  // 核心双模式状态：mood（今日心情）<-> fitness（健身食谱）
-  const [heroMode, setHeroMode] = useState<'mood' | 'fitness'>('mood');
+  // 核心 4 大人群/场景模式状态：今日心情 / 健身食谱 / 宝妈辅食 / 新手快手
+  const [heroMode, setHeroMode] = useState<HeroMode>('mood');
   const [selectedMood, setSelectedMood] = useState<MoodType>('happy');
+  const [momFilter, setMomFilter] = useState<MomFilter>('all');
+  const [noviceFilter, setNoviceFilter] = useState<NoviceFilter>('all');
   const [showCityModal, setShowCityModal] = useState(false);
   const [showAppearancePopover, setShowAppearancePopover] = useState(false);
+  const [showTaskCheckInModal, setShowTaskCheckInModal] = useState(false);
   const [noticeDismissed, setNoticeDismissed] = useState(false);
+
+  const activeHeroMeta = useMemo(
+    () => HERO_MODES.find((m) => m.id === heroMode) ?? HERO_MODES[0],
+    [heroMode]
+  );
+
+  const cycleNextHeroMode = () => {
+    const idx = HERO_MODES.findIndex((m) => m.id === heroMode);
+    setHeroMode(HERO_MODES[(idx + 1) % HERO_MODES.length].id);
+  };
+
+  const momRecipes = useMemo(() => {
+    const base = recipes.filter(
+      (r) =>
+        r.audience.includes('宝宝辅食') ||
+        r.spiceLevel === '不辣' ||
+        r.flavors.includes('清淡')
+    );
+    const filtered = base.filter((r) => {
+      if (momFilter === 'baby') return r.audience.includes('宝宝辅食') || r.id === 'r-pumpkin-soup' || r.id === 'r-oat-egg-plate';
+      if (momFilter === 'soup') return r.cookMethod === '汤锅' || r.name.includes('汤') || r.name.includes('蒸');
+      if (momFilter === 'family') return r.audience.includes('全家共享') && r.cookTime <= 25;
+      return true;
+    });
+    const list = filtered.length > 0 ? filtered : base;
+    return list.slice(0, 3);
+  }, [momFilter, recipes]);
+
+  const noviceRecipes = useMemo(() => {
+    const base = recipes.filter((r) => r.difficulty === '简单' || r.audience.includes('新手小白'));
+    const filtered = base.filter((r) => {
+      if (noviceFilter === 'fast') return r.cookTime <= 15;
+      if (noviceFilter === 'nofire') return r.cookMethod === '免开火';
+      if (noviceFilter === 'easy') return r.difficulty === '简单';
+      return true;
+    });
+    const list = filtered.length > 0 ? filtered : base;
+    return list.slice(0, 3);
+  }, [noviceFilter, recipes]);
 
   const cityWeather = useMemo(
     () => CITY_WEATHER_LIST.find((c) => c.city === profile.city) ?? CITY_WEATHER_LIST[0],
@@ -344,39 +406,54 @@ export const HomePage: React.FC = () => {
       </header>
 
       <div className="px-4 pt-4 space-y-5">
-        {/* 核心双模式卡片：今日心情 ↔ 健身食谱 */}
+        {/* 核心多人群模式卡片：今日心情 / 健身食谱 / 宝妈辅食 / 新手快手 */}
         <section className="zf-card p-4 transition-all duration-200">
           {/* 卡片头部 + 右上角循环切换按钮 */}
-          <div className="flex items-start justify-between gap-2 pb-3 mb-3.5 border-b" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-start justify-between gap-2 pb-2.5 mb-3 border-b" style={{ borderColor: 'var(--border)' }}>
             <div>
-              <div className="zf-eyebrow mb-0.5">
-                {heroMode === 'mood' ? 'DAILY MOOD CURATION' : 'FITNESS MEAL PLANNER'}
-              </div>
+              <div className="zf-eyebrow mb-0.5">{activeHeroMeta.eyebrow}</div>
               <div className="flex items-center gap-1.5">
                 {heroMode === 'fitness' && <Dumbbell size={16} strokeWidth={1.8} style={{ color: 'var(--brand)' }} />}
+                {heroMode === 'mom' && <Baby size={16} strokeWidth={1.8} style={{ color: 'var(--brand)' }} />}
+                {heroMode === 'novice' && <Sparkles size={16} strokeWidth={1.8} style={{ color: 'var(--brand)' }} />}
                 <h1 className="zf-display text-[20px] font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>
-                  {heroMode === 'mood' ? '今日心情食谱' : '科学健身食谱'}
+                  {activeHeroMeta.title}
                 </h1>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => setHeroMode((m) => (m === 'mood' ? 'fitness' : 'mood'))}
-              className="zf-btn-secondary flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold shrink-0 cursor-pointer"
+              onClick={cycleNextHeroMode}
+              className="zf-btn-secondary flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold shrink-0 cursor-pointer"
               style={{ color: 'var(--brand-strong)', borderColor: 'var(--brand)' }}
             >
-              <RefreshCw
-                size={12}
-                className="transition-transform duration-300"
-                style={{ transform: heroMode === 'fitness' ? 'rotate(180deg)' : 'rotate(0deg)' }}
-              />
-              <span>{heroMode === 'mood' ? '切换健身食谱' : '切回今日心情'}</span>
+              <RefreshCw size={12} />
+              <span>换人群</span>
             </button>
           </div>
 
+          {/* 4 大人群/场景快捷切换条 */}
+          <div className="grid grid-cols-4 gap-1.5 mb-3.5">
+            {HERO_MODES.map((m) => {
+              const active = heroMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setHeroMode(m.id)}
+                  className={`py-1.5 px-1 text-[11px] font-semibold text-center truncate cursor-pointer transition-colors ${
+                    active ? 'zf-chip-active' : 'zf-chip'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* 模式 A：今日心情 + 3 列推荐食谱 */}
-          {heroMode === 'mood' ? (
+          {heroMode === 'mood' && (
             <div key="mode-mood" className="animate-zf-pop space-y-3.5">
               {/* 5 个克制线性图标情感选择器 */}
               <div className="grid grid-cols-5 gap-1.5">
@@ -483,8 +560,10 @@ export const HomePage: React.FC = () => {
                 </div>
               </div>
             </div>
-          ) : (
-            /* 模式 B：健身食谱（减脂 / 增肌塑形 / 维持 3 张结构化大卡） */
+          )}
+
+          {/* 模式 B：健身食谱（减脂 / 增肌塑形 / 维持 3 张结构化大卡） */}
+          {heroMode === 'fitness' && (
             <div key="mode-fitness" className="animate-zf-pop space-y-2.5">
               {FITNESS_GOALS.map((goal, idx) => {
                 const meta = FITNESS_GOAL_META[goal];
@@ -533,6 +612,185 @@ export const HomePage: React.FC = () => {
               })}
             </div>
           )}
+
+          {/* 模式 C：宝妈辅食（嫩滑少盐 · 大人宝宝同享） */}
+          {heroMode === 'mom' && (
+            <div key="mode-mom" className="animate-zf-pop space-y-3">
+              <div
+                className="px-3 py-2 text-[12px] leading-relaxed border-l-2"
+                style={{
+                  backgroundColor: 'var(--bg-soft)',
+                  borderColor: 'var(--brand)',
+                  color: 'var(--text-secondary)',
+                  borderRadius: '0 var(--r-chip) var(--r-chip) 0',
+                }}
+              >
+                严选温和少盐、易咀嚼好消化的营养搭配，一份备菜满足宝宝辅食与全家餐桌。
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: '全部优选' },
+                    { id: 'baby', label: '嫩滑辅食' },
+                    { id: 'soup', label: '营养蒸炖' },
+                    { id: 'family', label: '全家快手' },
+                  ] as Array<{ id: MomFilter; label: string }>
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setMomFilter(item.id)}
+                    className={`px-2.5 py-1 text-[11px] font-semibold shrink-0 cursor-pointer ${
+                      momFilter === item.id ? 'zf-chip-active' : 'zf-chip'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                {momRecipes.map((recipe) => (
+                  <button
+                    key={recipe.id}
+                    type="button"
+                    onClick={() => navigate({ name: 'recipe-learn', recipeId: recipe.id })}
+                    className="w-full text-left p-2.5 flex items-center gap-3 active:opacity-85 transition-opacity cursor-pointer border"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border)',
+                      borderRadius: 'var(--r-btn)',
+                    }}
+                  >
+                    <FoodArt
+                      kind={recipe.art}
+                      className="w-16 h-16 shrink-0"
+                      rounded="rounded-[var(--r-media)]"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="zf-display text-[14.5px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                          {recipe.name}
+                        </span>
+                        <span
+                          className="text-[9.5px] font-semibold px-1.5 py-0.5 shrink-0"
+                          style={{
+                            backgroundColor: 'var(--success-soft)',
+                            color: 'var(--success)',
+                            borderRadius: 'var(--r-chip)',
+                          }}
+                        >
+                          少盐温和
+                        </span>
+                      </div>
+                      <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--text-secondary)' }}>
+                        {recipe.subtitle}
+                      </p>
+                      <div className="flex items-center gap-3 mt-1 text-[10.5px] zf-num" style={{ color: 'var(--text-muted)' }}>
+                        <span className="flex items-center gap-0.5">
+                          <Clock size={10} /> {recipe.cookTime} 分钟
+                        </span>
+                        <span>蛋白 {recipe.protein}g</span>
+                        <span>{recipe.cookMethod}</span>
+                      </div>
+                    </div>
+                    <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} className="shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 模式 D：新手快手（15分钟零翻车 · 瓷勺定量） */}
+          {heroMode === 'novice' && (
+            <div key="mode-novice" className="animate-zf-pop space-y-3">
+              <div
+                className="px-3 py-2 text-[12px] leading-relaxed border-l-2"
+                style={{
+                  backgroundColor: 'var(--bg-soft)',
+                  borderColor: 'var(--brand)',
+                  color: 'var(--text-secondary)',
+                  borderRadius: '0 var(--r-chip) var(--r-chip) 0',
+                }}
+              >
+                全流程不跳步、告别「少许盐」，每道菜均支持按人数自动换算瓷勺用量与语音防油溅提醒。
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {(
+                  [
+                    { id: 'all', label: '新手必练' },
+                    { id: 'fast', label: '15分钟内' },
+                    { id: 'nofire', label: '免开火' },
+                    { id: 'easy', label: '零翻车入门' },
+                  ] as Array<{ id: NoviceFilter; label: string }>
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setNoviceFilter(item.id)}
+                    className={`px-2.5 py-1 text-[11px] font-semibold shrink-0 cursor-pointer ${
+                      noviceFilter === item.id ? 'zf-chip-active' : 'zf-chip'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {noviceRecipes.map((recipe) => (
+                  <button
+                    key={recipe.id}
+                    type="button"
+                    onClick={() => navigate({ name: 'recipe-learn', recipeId: recipe.id })}
+                    className="text-left overflow-hidden transition-opacity active:opacity-80 flex flex-col cursor-pointer border"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border)',
+                      borderRadius: 'var(--r-media)',
+                    }}
+                  >
+                    <div className="relative">
+                      <FoodArt kind={recipe.art} className="w-full h-20" rounded="rounded-none" />
+                      <span
+                        className="absolute top-1.5 left-1.5 px-1.5 py-0.5 text-[9px] font-bold text-white"
+                        style={{
+                          backgroundColor: 'var(--brand)',
+                          borderRadius: 'var(--r-chip)',
+                        }}
+                      >
+                        {recipe.difficulty}
+                      </span>
+                    </div>
+                    <div className="p-2 flex-1 flex flex-col justify-between">
+                      <div
+                        className="text-[12px] font-bold leading-snug line-clamp-2"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {recipe.name}
+                      </div>
+                      <div className="mt-1.5 pt-1.5 border-t space-y-1" style={{ borderColor: 'var(--border)' }}>
+                        <div className="text-[9.5px] font-semibold truncate" style={{ color: 'var(--brand-strong)' }}>
+                          {recipe.cookMethod} · 瓷勺定量
+                        </div>
+                        <div
+                          className="flex items-center justify-between text-[10px] zf-num"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          <span className="flex items-center gap-0.5">
+                            <Clock size={9} /> {recipe.cookTime}m
+                          </span>
+                          <span>{recipe.calories}kcal</span>
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* 今日任务 + 秋日美食大赛 */}
@@ -571,10 +829,10 @@ export const HomePage: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => switchTab('ingredients')}
-              className="zf-btn-secondary px-3 py-1.5 text-[11px] font-semibold shrink-0 cursor-pointer"
+              onClick={() => setShowTaskCheckInModal(true)}
+              className="zf-btn-primary px-3 py-1.5 text-[11px] font-semibold shrink-0 cursor-pointer"
             >
-              去处理
+              去完成
             </button>
           </div>
 
@@ -825,6 +1083,16 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       )}
+      {/* 今日厨房任务打卡弹窗（与个人主页共用） */}
+      <CheckInModal
+        open={showTaskCheckInModal}
+        onClose={() => setShowTaskCheckInModal(false)}
+        taskHint={
+          expiringCount > 0
+            ? `今日任务：优先消耗冰箱中 ${expiringCount} 样临期食材，拍下成品完成打卡！`
+            : '今日任务：完成一道家常快手菜并上传食物照片打卡，点亮下厨勋章！'
+        }
+      />
     </div>
   );
 };

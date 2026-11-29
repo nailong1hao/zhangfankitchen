@@ -42,7 +42,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
     toggleFavorite,
     getFridgeMatchForRecipe,
     navigate,
-    switchTab,
+    openRecipesByIngredient,
     showToast,
   } = useApp();
 
@@ -305,11 +305,11 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
             type="button"
             onClick={() => {
               onClose();
-              switchTab('recipes');
+              openRecipesByIngredient(ingredientName);
             }}
             className="zf-btn-secondary w-full py-2.5 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
           >
-            查看全部食谱目录
+            查看「{ingredientName}」能做的全部食谱
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>

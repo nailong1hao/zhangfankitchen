@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { CREATIVE_SUBCATEGORIES } from '../data/mockData';
 import { FoodArt } from '../components/FoodArt';
 import type { CreativeCategory, CreativeItem, FoodArtKind } from '../types';
 
@@ -49,12 +50,11 @@ const ART_OPTIONS_BY_CAT: Record<CreativeCategory, Array<{ kind: FoodArtKind; na
   ],
 };
 
-const PRICE_PRESETS = [1.9, 2.9, 3.9, 4.9, 6.9];
-
 export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'drink' }) => {
   const { creatives, unlockCreative, addCreative, goBack, navigate, showToast } = useApp();
 
   const [category, setCategory] = useState<CreativeCategory>(initialCategory);
+  const [subCategory, setSubCategory] = useState<string>('全部');
   const [searchText, setSearchText] = useState('');
   const [priceFilter, setPriceFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
@@ -62,18 +62,28 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
   const [showPublishModal, setShowPublishModal] = useState(false);
 
   const [pubCategory, setPubCategory] = useState<CreativeCategory>(initialCategory);
+  const [pubSubCategory, setPubSubCategory] = useState<string>(CREATIVE_SUBCATEGORIES[initialCategory][0]);
   const [pubTitle, setPubTitle] = useState('');
   const [pubSummary, setPubSummary] = useState('');
   const [pubIngredientsText, setPubIngredientsText] = useState('');
   const [pubStepsText, setPubStepsText] = useState('');
   const [pubIsPaid, setPubIsPaid] = useState(false);
-  const [pubPrice, setPubPrice] = useState<number>(3.9);
+  const [pubPriceInput, setPubPriceInput] = useState<string>('');
   const [pubArt, setPubArt] = useState<FoodArtKind>(ART_OPTIONS_BY_CAT[initialCategory][0].kind);
+
+  const currentSubCategories = CREATIVE_SUBCATEGORIES[category];
+  const currentCatMeta = CATEGORY_META.find((c) => c.id === category) ?? CATEGORY_META[0];
+
+  const handleChangeCategory = (nextCat: CreativeCategory) => {
+    setCategory(nextCat);
+    setSubCategory('全部');
+  };
 
   const filteredItems = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     return creatives.filter((item) => {
       if (item.category !== category) return false;
+      if (subCategory !== '全部' && item.subCategory !== subCategory) return false;
       if (priceFilter === 'free' && item.isPaid) return false;
       if (priceFilter === 'paid' && !item.isPaid) return false;
       if (!q) return true;
@@ -81,11 +91,12 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
         item.title.toLowerCase().includes(q) ||
         item.summary.toLowerCase().includes(q) ||
         item.author.toLowerCase().includes(q) ||
+        (item.subCategory?.toLowerCase().includes(q) ?? false) ||
         item.tags.some((t) => t.toLowerCase().includes(q)) ||
         item.ingredients.some((i) => i.toLowerCase().includes(q))
       );
     });
-  }, [category, creatives, priceFilter, searchText]);
+  }, [category, subCategory, creatives, priceFilter, searchText]);
 
   const activeItem: CreativeItem | null = useMemo(
     () => (activeItemId ? creatives.find((c) => c.id === activeItemId) ?? null : null),
@@ -94,7 +105,11 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
 
   const openPublishModal = () => {
     setPubCategory(category);
+    setPubSubCategory(
+      subCategory !== '全部' ? subCategory : CREATIVE_SUBCATEGORIES[category][0]
+    );
     setPubArt(ART_OPTIONS_BY_CAT[category][0].kind);
+    setPubPriceInput('');
     setShowPublishModal(true);
   };
 
@@ -124,24 +139,37 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       return;
     }
 
+    let parsedPrice: number | undefined;
+    if (pubIsPaid) {
+      const val = Number(pubPriceInput.trim());
+      if (!pubPriceInput.trim() || Number.isNaN(val) || val < 0.1 || val > 999) {
+        showToast('请输入合法的自定义价格（0.1 ~ 999 元）', 'warning');
+        return;
+      }
+      parsedPrice = Number(val.toFixed(2));
+    }
+
     addCreative({
       category: pubCategory,
+      subCategory: pubSubCategory,
       title: cleanTitle,
       summary: pubSummary.trim() || '我的独家厨房灵感，简洁易做风味出众。',
       ingredients,
       steps,
       art: pubArt,
       isPaid: pubIsPaid,
-      price: pubIsPaid ? pubPrice : undefined,
-      tags: [pubIsPaid ? '原创私房' : '免费分享', '我发布的'],
+      price: parsedPrice,
+      tags: [pubSubCategory, pubIsPaid ? '原创私房' : '免费分享'],
     });
 
     setCategory(pubCategory);
+    setSubCategory(pubSubCategory);
     setPubTitle('');
     setPubSummary('');
     setPubIngredientsText('');
     setPubStepsText('');
     setPubIsPaid(false);
+    setPubPriceInput('');
     setShowPublishModal(false);
   };
 
@@ -165,11 +193,11 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
             <ChevronLeft size={18} />
           </button>
           <div>
-            <h1 className="zf-display text-[17px] font-bold" style={{ color: 'var(--text-primary)' }}>
-              创意灵感厨房
+            <h1 className="zf-display text-[17px] font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+              {currentCatMeta.label}
             </h1>
             <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              饮品 · 甜品 · 菜肴，探索与发布私房配方
+              细分品类探索 · 支持免费与自定义定价私房配方
             </p>
           </div>
         </div>
@@ -184,59 +212,50 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
         </button>
       </header>
 
-      {/* 分类分段条 + 搜索与价格筛选 */}
+      {/* 细分品类主导航 + 轻量大类切换 + 搜索与价格筛选 */}
       <div className="px-4 pt-3 pb-2 shrink-0 space-y-2.5">
-        <div
-          className="grid grid-cols-3 border"
-          style={{
-            backgroundColor: 'var(--bg-soft)',
-            borderColor: 'var(--border)',
-            borderRadius: 'var(--r-btn)',
-          }}
-        >
-          {CATEGORY_META.map((cat) => {
-            const active = category === cat.id;
+        {/* 当前大类下的 5 个细分品类 */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {['全部', ...currentSubCategories].map((sub) => {
+            const active = subCategory === sub;
             return (
               <button
-                key={cat.id}
+                key={sub}
                 type="button"
-                onClick={() => setCategory(cat.id)}
-                className="py-2 text-[12px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: active ? 'var(--bg-card)' : 'transparent',
-                  color: active ? 'var(--brand-strong)' : 'var(--text-secondary)',
-                  borderRadius: 'var(--r-chip)',
-                  boxShadow: active ? 'var(--shadow-card)' : 'none',
-                }}
+                onClick={() => setSubCategory(sub)}
+                className={`px-3 py-1.5 text-[11.5px] font-semibold shrink-0 cursor-pointer ${
+                  active ? 'zf-chip-active' : 'zf-chip'
+                }`}
               >
-                {cat.icon}
-                <span>{cat.label}</span>
+                {sub}
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="zf-input flex-1 flex items-center gap-2 px-3 py-2">
-            <Search size={14} style={{ color: 'var(--text-muted)' }} />
-            <input
-              type="text"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="搜桂花拿铁、布丁、食材或作者..."
-              className="flex-1 text-[12px] bg-transparent outline-none"
-              style={{ color: 'var(--text-primary)' }}
-            />
-            {searchText && (
-              <button
-                type="button"
-                onClick={() => setSearchText('')}
-                style={{ color: 'var(--text-muted)' }}
-                className="cursor-pointer"
-              >
-                <X size={13} />
-              </button>
-            )}
+        {/* 轻量大类快速切换（方便跨频道浏览） */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            {CATEGORY_META.map((cat) => {
+              const active = category === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => handleChangeCategory(cat.id)}
+                  className="px-2 py-1 text-[10.5px] font-semibold inline-flex items-center gap-1 border cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: active ? 'var(--brand-soft)' : 'transparent',
+                    borderColor: active ? 'var(--brand)' : 'var(--border)',
+                    color: active ? 'var(--brand-strong)' : 'var(--text-muted)',
+                    borderRadius: 'var(--r-chip)',
+                  }}
+                >
+                  {cat.icon}
+                  <span>{cat.label.replace('创意', '')}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
@@ -251,7 +270,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                   key={pf.id}
                   type="button"
                   onClick={() => setPriceFilter(pf.id)}
-                  className={`px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                  className={`px-2 py-1 text-[10.5px] font-semibold cursor-pointer ${
                     active ? 'zf-chip-active' : 'zf-chip'
                   }`}
                 >
@@ -260,6 +279,28 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
               );
             })}
           </div>
+        </div>
+
+        <div className="zf-input flex items-center gap-2 px-3 py-2">
+          <Search size={14} style={{ color: 'var(--text-muted)' }} />
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder={`在${currentCatMeta.label}中搜索菜名、食材或作者...`}
+            className="flex-1 text-[12px] bg-transparent outline-none"
+            style={{ color: 'var(--text-primary)' }}
+          />
+          {searchText && (
+            <button
+              type="button"
+              onClick={() => setSearchText('')}
+              style={{ color: 'var(--text-muted)' }}
+              className="cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -556,7 +597,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
             >
               <div>
                 <label className="block text-[12px] font-bold mb-1.5" style={{ color: 'var(--text-primary)' }}>
-                  作品分类
+                  作品大类
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {CATEGORY_META.map((c) => {
@@ -567,6 +608,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                         type="button"
                         onClick={() => {
                           setPubCategory(c.id);
+                          setPubSubCategory(CREATIVE_SUBCATEGORIES[c.id][0]);
                           setPubArt(ART_OPTIONS_BY_CAT[c.id][0].kind);
                         }}
                         className={`py-2 text-[12px] font-bold justify-center cursor-pointer ${
@@ -574,6 +616,29 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                         }`}
                       >
                         {c.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-bold mb-1.5" style={{ color: 'var(--text-primary)' }}>
+                  细分品类
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {CREATIVE_SUBCATEGORIES[pubCategory].map((sub) => {
+                    const active = pubSubCategory === sub;
+                    return (
+                      <button
+                        key={sub}
+                        type="button"
+                        onClick={() => setPubSubCategory(sub)}
+                        className={`px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer ${
+                          active ? 'zf-chip-active' : 'zf-chip'
+                        }`}
+                      >
+                        {sub}
                       </button>
                     );
                   })}
@@ -700,25 +765,28 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
 
                 {pubIsPaid && (
                   <div className="pt-1 space-y-1.5">
-                    <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                      设置学习价格（元）：
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {PRICE_PRESETS.map((p) => {
-                        const active = pubPrice === p;
-                        return (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => setPubPrice(p)}
-                            className={`px-2.5 py-1 text-[12px] font-bold zf-num cursor-pointer ${
-                              active ? 'zf-chip-active' : 'zf-chip'
-                            }`}
-                          >
-                            ¥{p.toFixed(1)}
-                          </button>
-                        );
-                      })}
+                    <label className="block text-[11.5px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                      自定义学习价格（元）*
+                    </label>
+                    <div className="zf-input flex items-center gap-1.5 px-3 py-2">
+                      <span className="text-[14px] font-bold zf-num" style={{ color: 'var(--brand-strong)' }}>
+                        ¥
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.1"
+                        min="0.1"
+                        max="999"
+                        value={pubPriceInput}
+                        onChange={(e) => setPubPriceInput(e.target.value)}
+                        placeholder="请输入自定义金额，例如 5.8"
+                        className="flex-1 text-[13px] bg-transparent outline-none zf-num"
+                        style={{ color: 'var(--text-primary)' }}
+                      />
+                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        0.1 ~ 999 元
+                      </span>
                     </div>
                   </div>
                 )}

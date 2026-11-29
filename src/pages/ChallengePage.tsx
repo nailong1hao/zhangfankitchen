@@ -5,7 +5,9 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronUp,
+  Crown,
   Heart,
+  PenSquare,
   Plus,
   Star,
   Trash2,
@@ -15,6 +17,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { FoodArt } from '../components/FoodArt';
+import { PublishPostModal, type ChallengePublishContext } from '../components/social/PublishPostModal';
+import { PostDetailModal } from '../components/social/PostDetailModal';
 import type { FoodArtKind } from '../types';
 
 type ChallengeFilter = 'all' | 'official' | 'user' | 'joined';
@@ -31,7 +35,7 @@ const ART_CHOICES: Array<{ kind: FoodArtKind; label: string }> = [
 export const ChallengePage: React.FC = () => {
   const {
     challenges,
-    toggleJoinChallenge,
+    posts,
     addChallenge,
     isLiked,
     toggleLike,
@@ -44,6 +48,8 @@ export const ChallengePage: React.FC = () => {
   const [filter, setFilter] = useState<ChallengeFilter>('all');
   const [expandedIds, setExpandedIds] = useState<string[]>(['ch-autumn']);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [publishChallengeCtx, setPublishChallengeCtx] = useState<ChallengePublishContext | null>(null);
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
@@ -190,7 +196,7 @@ export const ChallengePage: React.FC = () => {
       </div>
 
       {/* 挑战列表 */}
-      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-2 pb-16 space-y-3.5">
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-2 pb-20 space-y-3.5">
         {filteredList.length === 0 ? (
           <div className="zf-card p-8 text-center space-y-2">
             <Trophy size={26} strokeWidth={1.5} className="mx-auto" style={{ color: 'var(--text-muted)' }} />
@@ -207,6 +213,10 @@ export const ChallengePage: React.FC = () => {
             const liked = isLiked('challenges', ch.id);
             const favorited = isFavorited('challenges', ch.id);
             const displayLikes = ch.likes + (liked ? 1 : 0);
+            const rankedPosts = posts
+              .filter((p) => p.challengeId === ch.id)
+              .sort((a, b) => b.likes - a.likes);
+            const myEntryCount = rankedPosts.filter((p) => p.isMine).length;
 
             return (
               <article key={ch.id} className="zf-card overflow-hidden animate-zf-pop">
@@ -270,6 +280,97 @@ export const ChallengePage: React.FC = () => {
                     {ch.description}
                   </p>
 
+                  {/* 参赛作品点赞排行榜 */}
+                  <div
+                    className="p-3 border space-y-2"
+                    style={{
+                      backgroundColor: 'var(--bg-page)',
+                      borderColor: 'var(--border)',
+                      borderRadius: 'var(--r-btn)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11.5px] font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                        <Crown size={13} style={{ color: 'var(--accent)' }} />
+                        参赛作品点赞排行
+                      </span>
+                      <span className="text-[10.5px] zf-num" style={{ color: 'var(--text-muted)' }}>
+                        共 {rankedPosts.length} 篇参赛帖 · 按点赞量排名
+                      </span>
+                    </div>
+
+                    {rankedPosts.length === 0 ? (
+                      <div className="text-[11.5px] py-2 text-center" style={{ color: 'var(--text-muted)' }}>
+                        暂无参赛作品，点击下方「发帖参赛」抢占榜首！
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {rankedPosts.slice(0, 3).map((post, idx) => {
+                          const postLiked = isLiked('notes', post.id);
+                          const rankColors = ['var(--brand)', 'var(--accent)', 'var(--text-secondary)'];
+                          return (
+                            <div
+                              key={post.id}
+                              onClick={() => setSelectedPostId(post.id)}
+                              className="flex items-center gap-2.5 p-2 border cursor-pointer transition-colors"
+                              style={{
+                                backgroundColor: 'var(--bg-card)',
+                                borderColor: post.isMine ? 'var(--brand)' : 'var(--border)',
+                                borderRadius: 'var(--r-chip)',
+                              }}
+                            >
+                              <span
+                                className="w-5 h-5 flex items-center justify-center text-[10.5px] font-bold text-white shrink-0 zf-num"
+                                style={{
+                                  backgroundColor: rankColors[idx] ?? 'var(--text-muted)',
+                                  borderRadius: 'var(--r-chip)',
+                                }}
+                              >
+                                {idx + 1}
+                              </span>
+                              {post.imageUrl ? (
+                                <img
+                                  src={post.imageUrl}
+                                  alt={post.title}
+                                  className="w-9 h-9 object-cover shrink-0 border"
+                                  style={{ borderColor: 'var(--border)', borderRadius: 'var(--r-chip)' }}
+                                />
+                              ) : (
+                                <FoodArt kind={post.art} className="w-9 h-9 shrink-0" rounded="rounded-[var(--r-chip)]" />
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <div className="text-[12px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                                  {post.title}
+                                </div>
+                                <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                                  {post.authorAvatar} {post.author}
+                                  {post.isMine && '（我）'}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleLike('notes', post.id);
+                                }}
+                                className="px-2 py-1 text-[11px] font-semibold flex items-center gap-1 shrink-0 zf-num border cursor-pointer"
+                                style={{
+                                  backgroundColor: postLiked ? 'var(--danger-soft)' : 'var(--bg-soft)',
+                                  borderColor: postLiked ? 'var(--danger)' : 'var(--border)',
+                                  color: postLiked ? 'var(--danger)' : 'var(--text-secondary)',
+                                  borderRadius: 'var(--r-chip)',
+                                }}
+                              >
+                                <Heart size={11} fill={postLiked ? 'currentColor' : 'none'} />
+                                {post.likes}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   {/* 规则与奖品细线折叠区 */}
                   <div
                     className="overflow-hidden border"
@@ -286,7 +387,7 @@ export const ChallengePage: React.FC = () => {
                       style={{ color: 'var(--brand-strong)' }}
                     >
                       <span className="flex items-center gap-1.5">
-                        <Award size={13} /> 活动规则与奖品清单（{ch.prizes.length} 项）
+                        <Award size={13} /> 参赛方式与奖品清单（{ch.prizes.length} 项）
                       </span>
                       {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
@@ -299,7 +400,7 @@ export const ChallengePage: React.FC = () => {
                         <div>
                           <div className="zf-eyebrow mb-0.5">RULES</div>
                           <p className="leading-relaxed text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                            {ch.rules}
+                            {ch.rules}（通过下方「发帖参赛」通道发布作品即参赛成功，最终按参赛帖子点赞量排名颁奖）
                           </p>
                         </div>
                         <div>
@@ -348,12 +449,14 @@ export const ChallengePage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => toggleJoinChallenge(ch.id)}
-                      className={`px-3.5 py-1.5 text-[12px] flex items-center gap-1 cursor-pointer ${
-                        ch.joined ? '' : 'zf-btn-primary'
+                      onClick={() =>
+                        setPublishChallengeCtx({ id: ch.id, title: ch.title, tag: ch.tag })
+                      }
+                      className={`px-3.5 py-1.5 text-[12px] flex items-center gap-1.5 cursor-pointer ${
+                        ch.joined && myEntryCount > 0 ? '' : 'zf-btn-primary'
                       }`}
                       style={
-                        ch.joined
+                        ch.joined && myEntryCount > 0
                           ? {
                               backgroundColor: 'var(--success-soft)',
                               color: 'var(--success)',
@@ -364,13 +467,16 @@ export const ChallengePage: React.FC = () => {
                           : undefined
                       }
                     >
-                      {ch.joined ? (
+                      {ch.joined && myEntryCount > 0 ? (
                         <>
                           <Check size={13} strokeWidth={2.5} />
-                          已参加
+                          已发帖参赛 · 再发一条
                         </>
                       ) : (
-                        '一键参加'
+                        <>
+                          <PenSquare size={13} />
+                          发帖参加大赛
+                        </>
                       )}
                     </button>
                   </div>
@@ -381,21 +487,15 @@ export const ChallengePage: React.FC = () => {
         )}
       </div>
 
-      {/* 底部固定「发起我的挑战」入口（右侧预留 FloatingChef 安全区） */}
-      <div
-        className="pl-4 pr-28 pt-2.5 pb-safe shrink-0 border-t"
-        style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)' }}
-      >
-        <button
-          type="button"
-          onClick={() => setShowCreateModal(true)}
-          className="zf-btn-secondary w-full h-11 text-[13.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-          style={{ borderColor: 'var(--brand)', color: 'var(--brand-strong)' }}
-        >
-          <Plus size={15} strokeWidth={2.5} />
-          发起我的美食挑战
-        </button>
-      </div>
+      {/* 参赛发帖弹窗（通过该通道发帖自动参赛并计入点赞排行） */}
+      <PublishPostModal
+        open={Boolean(publishChallengeCtx)}
+        onClose={() => setPublishChallengeCtx(null)}
+        challengeContext={publishChallengeCtx}
+      />
+
+      {/* 参赛作品详情弹窗 */}
+      <PostDetailModal postId={selectedPostId} onClose={() => setSelectedPostId(null)} />
 
       {/* 发起挑战表单抽屉 */}
       {showCreateModal && (

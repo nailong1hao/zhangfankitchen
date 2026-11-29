@@ -479,7 +479,7 @@ export const IngredientsPage: React.FC = () => {
                   {onlyExpiring ? '当前分类暂无临期食材' : '此分类尚未存入食材'}
                 </div>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  点击下方「录入新食材」，支持条码扫描、拍照识别或语音快速建档
+                  点击右上角「录入食材」，支持条码扫描、拍照识别或语音快速建档
                 </p>
               </div>
             ) : (
@@ -591,16 +591,6 @@ export const IngredientsPage: React.FC = () => {
                 })}
               </div>
             )}
-
-            {/* 底部录入新食材按钮 */}
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="zf-btn-primary w-full py-3 px-4 flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>录入新食材（扫码 / 拍照 / 语音）</span>
-            </button>
           </>
         ) : (
           /* Tab 2：食材库图鉴（2-1 & 2-2） */

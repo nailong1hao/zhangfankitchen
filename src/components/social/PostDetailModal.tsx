@@ -112,9 +112,21 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({ postId, onClos
 
         {/* 内容滚动区 */}
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 no-scrollbar">
-          {/* 静物封面 */}
+          {/* 封面图（优先实拍图） */}
           <div className="relative">
-            <FoodArt kind={post.art} className="w-full h-48" showSteam />
+            {post.imageUrl ? (
+              <img
+                src={post.imageUrl}
+                alt={post.title}
+                className="w-full h-52 object-cover block border"
+                style={{
+                  borderColor: 'var(--border)',
+                  borderRadius: 'var(--r-media)',
+                }}
+              />
+            ) : (
+              <FoodArt kind={post.art} className="w-full h-48" showSteam />
+            )}
             {post.encouragementBadge && (
               <span
                 className="absolute top-2.5 left-2.5 px-2 py-0.5 text-[10px] font-semibold"

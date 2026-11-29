@@ -288,12 +288,9 @@ export const CookwareIllustration: React.FC<CookwareIllustrationProps> = ({
             </span>
           ) : (
             droppedItems.slice(0, 4).map((item) => (
-              <button
+              <div
                 key={item.name}
-                type="button"
-                title={`点击取出 ${item.name}`}
-                onClick={() => onRemoveItem?.(item.name)}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer transition-transform active:scale-95"
+                className="relative inline-flex items-center gap-1 pl-2.5 pr-1.5 py-0.5 text-[10px] font-semibold"
                 style={{
                   backgroundColor: 'var(--bg-card)',
                   color: 'var(--text-primary)',
@@ -301,10 +298,22 @@ export const CookwareIllustration: React.FC<CookwareIllustrationProps> = ({
                   borderRadius: 'var(--r-chip)',
                 }}
               >
+                <button
+                  type="button"
+                  title={`移除 ${item.name}`}
+                  aria-label={`移除锅中食材 ${item.name}`}
+                  onClick={() => onRemoveItem?.(item.name)}
+                  className="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 flex items-center justify-center text-white cursor-pointer transition-transform active:scale-90"
+                  style={{
+                    backgroundColor: 'var(--danger)',
+                    borderRadius: '9999px',
+                  }}
+                >
+                  <X className="w-2.5 h-2.5" strokeWidth={2.8} />
+                </button>
                 <span className="leading-none">{item.emoji}</span>
                 <span className="whitespace-nowrap">{item.name}</span>
-                <X className="w-2.5 h-2.5 opacity-55" />
-              </button>
+              </div>
             ))
           )}
           {droppedItems.length > 4 && (

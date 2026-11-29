@@ -20,6 +20,7 @@ import { FoodArt } from '../components/FoodArt';
 import { MeDrawer, type DrawerSubPanel } from '../components/social/MeDrawer';
 import { SettingsModal } from '../components/social/SettingsModal';
 import { PublishPostModal } from '../components/social/PublishPostModal';
+import { CheckInModal } from '../components/social/CheckInModal';
 import { MarketModal } from '../components/social/MarketModal';
 import { PostDetailModal } from '../components/social/PostDetailModal';
 import type {
@@ -57,7 +58,6 @@ export const MePage: React.FC = () => {
     favorites,
     likes,
     checkIns,
-    addCheckIn,
     cart,
     navigate,
     showToast,
@@ -93,9 +93,6 @@ export const MePage: React.FC = () => {
   const [selectedBadge, setSelectedBadge] = useState<BadgeItem | null>(null);
 
   const [quickCheckInOpen, setQuickCheckInOpen] = useState(false);
-  const [chkRecipeId, setChkRecipeId] = useState(recipes[0]?.id ?? 'r-tomato-egg');
-  const [chkNote, setChkNote] = useState('');
-  const [chkMood, setChkMood] = useState('😄');
 
   const personaMeta = useMemo(
     () => PERSONA_OPTIONS.find((p) => p.id === profile.persona) ?? PERSONA_OPTIONS[0],
@@ -149,21 +146,6 @@ export const MePage: React.FC = () => {
     setScPrice('9.9');
   };
 
-  const handleQuickCheckIn = (e: React.FormEvent) => {
-    e.preventDefault();
-    const rec = recipes.find((r) => r.id === chkRecipeId) ?? recipes[0];
-    if (!rec) return;
-    addCheckIn({
-      recipeId: rec.id,
-      recipeName: rec.name,
-      art: rec.art,
-      note: chkNote.trim() || `今天完成了「${rec.name}」，香气扑鼻。`,
-      moodEmoji: chkMood,
-    });
-    setChkNote('');
-    setQuickCheckInOpen(false);
-  };
-
   // 渲染 收藏 / 点赞 二级四分类内容
   const renderBucketList = (bucketType: 'favorites' | 'likes') => {
     const bucket = bucketType === 'favorites' ? favorites : likes;
@@ -211,7 +193,11 @@ export const MePage: React.FC = () => {
               onClick={() => setSelectedPostId(post.id)}
               className="zf-card overflow-hidden text-left cursor-pointer"
             >
-              <FoodArt kind={post.art} className="w-full h-24" rounded="rounded-none" />
+              {post.imageUrl ? (
+                <img src={post.imageUrl} alt={post.title} className="w-full h-24 object-cover block" />
+              ) : (
+                <FoodArt kind={post.art} className="w-full h-24" rounded="rounded-none" />
+              )}
               <div className="p-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
                 <div className="text-[12px] font-bold line-clamp-2 leading-snug zf-display" style={{ color: 'var(--text-primary)' }}>
                   {post.title}
@@ -687,7 +673,11 @@ export const MePage: React.FC = () => {
                       onClick={() => setSelectedPostId(post.id)}
                       className="zf-card overflow-hidden text-left cursor-pointer"
                     >
-                      <FoodArt kind={post.art} className="w-full h-28" rounded="rounded-none" />
+                      {post.imageUrl ? (
+                        <img src={post.imageUrl} alt={post.title} className="w-full h-28 object-cover block" />
+                      ) : (
+                        <FoodArt kind={post.art} className="w-full h-28" rounded="rounded-none" />
+                      )}
                       <div className="p-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
                         <div className="text-[12.5px] font-bold line-clamp-2 leading-snug zf-display" style={{ color: 'var(--text-primary)' }}>
                           {post.title}
@@ -780,7 +770,16 @@ export const MePage: React.FC = () => {
                         onClick={() => navigate({ name: 'recipe-learn', recipeId: rec.recipeId })}
                         className="w-full zf-card p-3 flex gap-3 text-left cursor-pointer"
                       >
-                        <FoodArt kind={rec.art} className="w-16 h-16 shrink-0" />
+                        {rec.imageUrl ? (
+                          <img
+                            src={rec.imageUrl}
+                            alt={rec.recipeName}
+                            className="w-16 h-16 shrink-0 object-cover block border"
+                            style={{ borderColor: 'var(--border)', borderRadius: 'var(--r-media)' }}
+                          />
+                        ) : (
+                          <FoodArt kind={rec.art} className="w-16 h-16 shrink-0" />
+                        )}
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[13.5px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
@@ -1107,96 +1106,11 @@ export const MePage: React.FC = () => {
         </div>
       )}
 
-      {/* 快速补卡弹窗 */}
-      {quickCheckInOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-          style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
-          onClick={() => setQuickCheckInOpen(false)}
-        >
-          <form
-            onSubmit={handleQuickCheckIn}
-            className="w-full sm:max-w-[390px] zf-modal p-5 space-y-3.5 animate-zf-pop pb-safe"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="zf-eyebrow">COOKING LOG</div>
-                <h3 className="text-[15px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                  记录今日下厨打卡
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQuickCheckInOpen(false)}
-                className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                今天做了哪道菜？
-              </label>
-              <select
-                value={chkRecipeId}
-                onChange={(e) => setChkRecipeId(e.target.value)}
-                className="w-full px-3 py-2 text-[13px] zf-input"
-              >
-                {recipes.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                下厨心情
-              </label>
-              <div className="flex gap-2">
-                {['😄', '😌', '🎉', '😋', '💪'].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setChkMood(m)}
-                    className="w-9 h-9 text-base flex items-center justify-center cursor-pointer"
-                    style={{
-                      borderRadius: 'var(--r-btn)',
-                      backgroundColor: chkMood === m ? 'var(--brand-soft)' : 'var(--bg-soft)',
-                      border: `var(--border-w) solid ${chkMood === m ? 'var(--brand)' : 'var(--border)'}`,
-                    }}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                打卡笔记
-              </label>
-              <textarea
-                rows={2}
-                value={chkNote}
-                onChange={(e) => setChkNote(e.target.value)}
-                placeholder="记录今天的味道与心得…"
-                className="w-full px-3 py-2 text-[13px] resize-none zf-input"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-2.5 text-[13.5px] zf-btn-primary cursor-pointer"
-            >
-              完成打卡 · 勋章进度 +1
-            </button>
-          </form>
-        </div>
-      )}
+      {/* 共享快速打卡弹窗（支持相册上传食物实拍图） */}
+      <CheckInModal
+        open={quickCheckInOpen}
+        onClose={() => setQuickCheckInOpen(false)}
+      />
 
       {/* 右侧边栏抽屉 */}
       <MeDrawer

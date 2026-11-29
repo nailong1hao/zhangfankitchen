@@ -100,13 +100,21 @@ export const CommunityPage: React.FC = () => {
         onClick={() => setSelectedPostId(post.id)}
         className="zf-card overflow-hidden cursor-pointer flex flex-col"
       >
-        {/* 贴边编辑风静物插画封面 */}
+        {/* 贴边实拍图或静物插画封面 */}
         <div className="relative border-b" style={{ borderColor: 'var(--border)' }}>
-          <FoodArt
-            kind={post.art}
-            className={tallVariant ? 'w-full h-36' : 'w-full h-28'}
-            rounded="rounded-none"
-          />
+          {post.imageUrl ? (
+            <img
+              src={post.imageUrl}
+              alt={post.title}
+              className={`${tallVariant ? 'w-full h-36' : 'w-full h-28'} object-cover block`}
+            />
+          ) : (
+            <FoodArt
+              kind={post.art}
+              className={tallVariant ? 'w-full h-36' : 'w-full h-28'}
+              rounded="rounded-none"
+            />
+          )}
           {post.encouragementBadge && (
             <span
               className="absolute top-2 left-2 px-1.5 py-0.5 text-[9.5px] font-semibold"

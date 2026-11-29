@@ -164,6 +164,9 @@ export interface AppContextValue {
   fridgeItems: FridgeItem[];
   recentRecipeIds: string[];
   basketNames: string[];
+  recipeIngredientFilter: string | null;
+  setRecipeIngredientFilter: (ingredientName: string | null) => void;
+  openRecipesByIngredient: (ingredientName: string) => void;
   getRecipeById: (id: string) => Recipe | undefined;
   recordRecipeView: (recipeId: string) => void;
   getFridgeMatchForRecipe: (recipe: Recipe) => { matched: string[]; totalMain: number; ratio: number };
@@ -196,6 +199,8 @@ export interface AppContextValue {
   unlockCreative: (id: string) => void;
   addCreative: (data: Omit<CreativeItem, 'id' | 'likes' | 'learners' | 'author' | 'authorAvatar'>) => void;
   seasonalDishes: SeasonalDish[];
+  addSeasonalDish: (data: Omit<SeasonalDish, 'id' | 'likes' | 'isOfficial' | 'author' | 'comments'>) => void;
+  addSeasonalDishComment: (dishId: string, content: string) => void;
   restaurants: RestaurantSpot[];
   addRestaurant: (data: Omit<RestaurantSpot, 'id'>) => void;
 
@@ -206,7 +211,9 @@ export interface AppContextValue {
     content: string;
     tags: string[];
     art: FoodArtKind;
+    imageUrl?: string;
     recipeId?: string;
+    challengeId?: string;
   }) => void;
   addPostComment: (postId: string, content: string) => void;
   notifications: NotificationItem[];
@@ -233,7 +240,14 @@ export interface AppContextValue {
 
   // 打卡与勋章
   checkIns: CheckInRecord[];
-  addCheckIn: (data: { recipeId: string; recipeName: string; art: FoodArtKind; note: string; moodEmoji?: string }) => void;
+  addCheckIn: (data: {
+    recipeId: string;
+    recipeName: string;
+    art: FoodArtKind;
+    imageUrl?: string;
+    note: string;
+    moodEmoji?: string;
+  }) => void;
   badges: BadgeItem[];
 
   // 小厨助手
@@ -278,6 +292,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [basketNames, setBasketNamesState] = useState<string[]>(() =>
     readStorage<string[]>('basket', ['番茄', '鸡蛋'])
   );
+  const [recipeIngredientFilter, setRecipeIngredientFilter] = useState<string | null>(null);
 
   const [activeMealPlans, setActiveMealPlans] = useState<Record<FitnessGoalType, DailyMealPlan>>(
     () => readStorage<Record<FitnessGoalType, DailyMealPlan>>('meal_plans', buildInitialMealPlans())
@@ -294,17 +309,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [challenges, setChallenges] = useState<Challenge[]>(() =>
     readStorage<Challenge[]>('challenges', INITIAL_CHALLENGES)
   );
-  const [creatives, setCreatives] = useState<CreativeItem[]>(() =>
-    readStorage<CreativeItem[]>('creatives', INITIAL_CREATIVES)
-  );
-  const [seasonalDishes] = useState<SeasonalDish[]>(INITIAL_SEASONAL_DISHES);
+  const [creatives, setCreatives] = useState<CreativeItem[]>(() => {
+    const saved = readStorage<CreativeItem[]>('creatives', INITIAL_CREATIVES);
+    const defaultMap = new Map(INITIAL_CREATIVES.map((c) => [c.id, c]));
+    const savedIds = new Set(saved.map((c) => c.id));
+    const normalized = saved.map((item) => {
+      const fallback = defaultMap.get(item.id);
+      return item.subCategory || !fallback?.subCategory
+        ? item
+        : { ...item, subCategory: fallback.subCategory };
+    });
+    const missingDefaults = INITIAL_CREATIVES.filter((c) => !savedIds.has(c.id));
+    return [...normalized, ...missingDefaults];
+  });
+  const [seasonalDishes, setSeasonalDishes] = useState<SeasonalDish[]>(() => {
+    const saved = readStorage<SeasonalDish[]>('seasonal_dishes', INITIAL_SEASONAL_DISHES);
+    const defaultMap = new Map(INITIAL_SEASONAL_DISHES.map((d) => [d.id, d]));
+    const savedIds = new Set(saved.map((d) => d.id));
+    const normalized = saved.map((d) => {
+      const fallback = defaultMap.get(d.id);
+      return {
+        ...d,
+        seasonKey: d.seasonKey ?? fallback?.seasonKey ?? '秋',
+        comments: d.comments ?? fallback?.comments ?? [],
+      };
+    });
+    const missingDefaults = INITIAL_SEASONAL_DISHES.filter((d) => !savedIds.has(d.id));
+    return [...normalized, ...missingDefaults];
+  });
   const [restaurants, setRestaurants] = useState<RestaurantSpot[]>(() =>
     readStorage<RestaurantSpot[]>('restaurants', INITIAL_RESTAURANTS)
   );
 
-  const [posts, setPosts] = useState<CommunityPost[]>(() =>
-    readStorage<CommunityPost[]>('posts', INITIAL_POSTS)
-  );
+  const [posts, setPosts] = useState<CommunityPost[]>(() => {
+    const saved = readStorage<CommunityPost[]>('posts', INITIAL_POSTS);
+    const defaultMap = new Map(INITIAL_POSTS.map((p) => [p.id, p]));
+    const savedIds = new Set(saved.map((p) => p.id));
+    const normalized = saved.map((p) => {
+      const fallback = defaultMap.get(p.id);
+      return p.challengeId || !fallback?.challengeId
+        ? p
+        : { ...p, challengeId: fallback.challengeId };
+    });
+    const missingDefaults = INITIAL_POSTS.filter((p) => !savedIds.has(p.id));
+    return [...normalized, ...missingDefaults];
+  });
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
     readStorage<NotificationItem[]>('notifications', INITIAL_NOTIFICATIONS)
   );
@@ -364,6 +413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => writeStorage('saved_meal_plans', savedMealPlanRecords), [savedMealPlanRecords]);
   useEffect(() => writeStorage('challenges', challenges), [challenges]);
   useEffect(() => writeStorage('creatives', creatives), [creatives]);
+  useEffect(() => writeStorage('seasonal_dishes', seasonalDishes), [seasonalDishes]);
   useEffect(() => writeStorage('restaurants', restaurants), [restaurants]);
   useEffect(() => writeStorage('posts', posts), [posts]);
   useEffect(() => writeStorage('notifications', notifications), [notifications]);
@@ -414,6 +464,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const switchTab = useCallback((tab: TabId) => {
     setIsLandscapeMode(false);
     setRouteStack([{ name: 'tab', tab }]);
+  }, []);
+
+  const openRecipesByIngredient = useCallback((ingredientName: string) => {
+    setIsLandscapeMode(false);
+    setRecipeIngredientFilter(ingredientName);
+    setRouteStack([{ name: 'tab', tab: 'recipes' }]);
   }, []);
 
   const goBack = useCallback(() => {
@@ -714,6 +770,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [profile.avatarEmoji, profile.nickname, showToast]
   );
 
+  const addSeasonalDish = useCallback(
+    (data: Omit<SeasonalDish, 'id' | 'likes' | 'isOfficial' | 'author' | 'comments'>) => {
+      const created: SeasonalDish = {
+        ...data,
+        id: `sd-${Date.now()}`,
+        isOfficial: false,
+        author: profile.nickname,
+        likes: 1,
+        comments: [],
+      };
+      setSeasonalDishes((prev) => [created, ...prev]);
+      showToast(`已推荐时令美食「${created.name}」！`, 'success');
+    },
+    [profile.nickname, showToast]
+  );
+
+  const addSeasonalDishComment = useCallback(
+    (dishId: string, content: string) => {
+      const clean = content.trim();
+      if (!clean) return;
+      setSeasonalDishes((prev) =>
+        prev.map((dish) =>
+          dish.id === dishId
+            ? {
+                ...dish,
+                comments: [
+                  ...(dish.comments ?? []),
+                  {
+                    id: `sc-${Date.now()}`,
+                    author: profile.nickname,
+                    avatar: profile.avatarEmoji,
+                    content: clean,
+                    createdAt: '刚刚',
+                  },
+                ],
+              }
+            : dish
+        )
+      );
+      showToast('风评已发布', 'success');
+    },
+    [profile.avatarEmoji, profile.nickname, showToast]
+  );
+
   const addRestaurant = useCallback(
     (data: Omit<RestaurantSpot, 'id'>) => {
       setRestaurants((prev) => [{ ...data, id: `rest-${Date.now()}` }, ...prev]);
@@ -723,7 +823,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addPost = useCallback(
-    (data: { title: string; content: string; tags: string[]; art: FoodArtKind; recipeId?: string }) => {
+    (data: {
+      title: string;
+      content: string;
+      tags: string[];
+      art: FoodArtKind;
+      imageUrl?: string;
+      recipeId?: string;
+      challengeId?: string;
+    }) => {
       const created: CommunityPost = {
         id: `post-${Date.now()}`,
         author: profile.nickname,
@@ -734,16 +842,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         title: data.title,
         content: data.content,
         art: data.art,
+        imageUrl: data.imageUrl,
         tags: data.tags.length > 0 ? data.tags : ['#掌饭打卡'],
         recipeId: data.recipeId,
+        challengeId: data.challengeId,
         likes: 1,
         comments: [],
         createdAt: '刚刚',
-        encouragementBadge: '新鲜出炉 ✨',
+        encouragementBadge: data.challengeId ? '大赛参赛作品 🏆' : '新鲜出炉 ✨',
         isMine: true,
       };
       setPosts((prev) => [created, ...prev]);
-      showToast('作品发布成功！已同步到社区与我的作品', 'success');
+      if (data.challengeId) {
+        setChallenges((prev) =>
+          prev.map((ch) =>
+            ch.id === data.challengeId
+              ? {
+                  ...ch,
+                  joined: true,
+                  participants: ch.joined ? ch.participants : ch.participants + 1,
+                }
+              : ch
+          )
+        );
+        showToast('参赛帖子发布成功！已自动计入大赛点赞排行', 'success');
+      } else {
+        showToast('作品发布成功！已同步到社区与我的作品', 'success');
+      }
     },
     [profile.avatarEmoji, profile.city, profile.id, profile.nickname, showToast]
   );
@@ -899,6 +1024,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       recipeId: string;
       recipeName: string;
       art: FoodArtKind;
+      imageUrl?: string;
       note: string;
       moodEmoji?: string;
     }) => {
@@ -907,6 +1033,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recipeId: data.recipeId,
         recipeName: data.recipeName,
         art: data.art,
+        imageUrl: data.imageUrl,
         note: data.note,
         moodEmoji: data.moodEmoji ?? '🎉',
         createdAt: '刚刚',
@@ -1095,9 +1222,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProfile(DEFAULT_USER_PROFILE);
     setFridgeItems(INITIAL_FRIDGE_ITEMS);
     setBasketNamesState(['番茄', '鸡蛋']);
+    setRecipeIngredientFilter(null);
     setActiveMealPlans(buildInitialMealPlans());
     setChallenges(INITIAL_CHALLENGES);
     setCreatives(INITIAL_CREATIVES);
+    setSeasonalDishes(INITIAL_SEASONAL_DISHES);
     setRestaurants(INITIAL_RESTAURANTS);
     setPosts(INITIAL_POSTS);
     setNotifications(INITIAL_NOTIFICATIONS);
@@ -1142,6 +1271,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     fridgeItems,
     recentRecipeIds,
     basketNames,
+    recipeIngredientFilter,
+    setRecipeIngredientFilter,
+    openRecipesByIngredient,
     getRecipeById,
     recordRecipeView,
     getFridgeMatchForRecipe,
@@ -1163,6 +1295,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     unlockCreative,
     addCreative,
     seasonalDishes,
+    addSeasonalDish,
+    addSeasonalDishComment,
     restaurants,
     addRestaurant,
     posts,

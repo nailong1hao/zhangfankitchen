@@ -395,34 +395,53 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
         )}
       </div>
 
-      <div className={`flex flex-wrap gap-1.5 ${compact ? 'max-h-[90px] overflow-y-auto no-scrollbar' : ''}`}>
+      <div className={`flex flex-wrap gap-2 pt-1 ${compact ? 'max-h-[92px] overflow-y-auto no-scrollbar' : ''}`}>
         {availableIngredients.map((item) => {
           const picked = inPotNames.includes(item.name);
           return (
-            <button
-              key={item.name}
-              type="button"
-              onClick={() => togglePotIngredient(item.name)}
-              className={`px-2 py-1 text-xs font-medium cursor-pointer ${
-                picked ? 'zf-chip-active' : 'zf-chip'
-              }`}
-            >
-              <span>{item.emoji}</span>
-              <span className="whitespace-nowrap">{item.name}</span>
-              {item.source === 'fridge' && !picked && (
-                <span
-                  className="text-[9px] px-1"
+            <div key={item.name} className="relative inline-flex">
+              {picked && (
+                <button
+                  type="button"
+                  aria-label={`移除食材 ${item.name}`}
+                  title={`移除 ${item.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePotIngredient(item.name);
+                  }}
+                  className="absolute -top-1.5 -left-1.5 z-10 w-4 h-4 flex items-center justify-center text-white cursor-pointer transition-transform active:scale-90"
                   style={{
-                    backgroundColor: 'var(--success-soft)',
-                    color: 'var(--success)',
-                    borderRadius: 'var(--r-chip)',
+                    backgroundColor: 'var(--danger)',
+                    borderRadius: '9999px',
                   }}
                 >
-                  库存
-                </span>
+                  <X className="w-2.5 h-2.5" strokeWidth={2.8} />
+                </button>
               )}
-              {picked && <Check className="w-3 h-3" />}
-            </button>
+              <button
+                type="button"
+                onClick={() => togglePotIngredient(item.name)}
+                className={`px-2 py-1 text-xs font-medium cursor-pointer ${
+                  picked ? 'zf-chip-active pl-2.5' : 'zf-chip'
+                }`}
+              >
+                <span>{item.emoji}</span>
+                <span className="whitespace-nowrap">{item.name}</span>
+                {item.source === 'fridge' && !picked && (
+                  <span
+                    className="text-[9px] px-1"
+                    style={{
+                      backgroundColor: 'var(--success-soft)',
+                      color: 'var(--success)',
+                      borderRadius: 'var(--r-chip)',
+                    }}
+                  >
+                    库存
+                  </span>
+                )}
+                {picked && <Check className="w-3 h-3" />}
+              </button>
+            </div>
           );
         })}
       </div>

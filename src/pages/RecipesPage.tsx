@@ -55,8 +55,11 @@ const FLAVORS: FlavorTag[] = ['清淡', '家常', '香辣', '酸甜'];
 export const RecipesPage: React.FC = () => {
   const {
     recipes,
+    ingredients,
     fridgeItems,
     recentRecipeIds,
+    recipeIngredientFilter,
+    setRecipeIngredientFilter,
     getFridgeMatchForRecipe,
     isLiked,
     toggleLike,
@@ -87,9 +90,30 @@ export const RecipesPage: React.FC = () => {
     return count;
   }, [filter]);
 
+  const ingredientMatchedIdSet = useMemo(() => {
+    if (!recipeIngredientFilter) return null;
+    const cat = ingredients.find(
+      (i) =>
+        i.name === recipeIngredientFilter ||
+        i.name.includes(recipeIngredientFilter) ||
+        recipeIngredientFilter.includes(i.name)
+    );
+    return new Set(cat?.relatedRecipeIds ?? []);
+  }, [ingredients, recipeIngredientFilter]);
+
   const applyFilterToRecipes = (targetFilter: FilterState, queryText: string) => {
     const q = queryText.trim().toLowerCase();
     const list = recipes.filter((r) => {
+      if (recipeIngredientFilter) {
+        const matchByIng =
+          (ingredientMatchedIdSet?.has(r.id) ?? false) ||
+          r.ingredients.some(
+            (i) =>
+              i.name.includes(recipeIngredientFilter) ||
+              recipeIngredientFilter.includes(i.name)
+          );
+        if (!matchByIng) return false;
+      }
       if (q) {
         const hit =
           r.name.toLowerCase().includes(q) ||
@@ -144,12 +168,12 @@ export const RecipesPage: React.FC = () => {
 
   const filteredRecipes = useMemo(
     () => applyFilterToRecipes(filter, searchQuery),
-    [filter, searchQuery, recipes, recentRecipeIds]
+    [filter, searchQuery, recipes, recentRecipeIds, recipeIngredientFilter, ingredientMatchedIdSet]
   );
 
   const draftPreviewCount = useMemo(
     () => applyFilterToRecipes(draftFilter, searchQuery).length,
-    [draftFilter, searchQuery, recipes, recentRecipeIds]
+    [draftFilter, searchQuery, recipes, recentRecipeIds, recipeIngredientFilter, ingredientMatchedIdSet]
   );
 
   // 根据冰箱库存实时计算推荐专区
@@ -184,6 +208,7 @@ export const RecipesPage: React.FC = () => {
     setFilter(DEFAULT_FILTER);
     setDraftFilter(DEFAULT_FILTER);
     setSearchQuery('');
+    setRecipeIngredientFilter(null);
   };
 
   const topRecipes = filteredRecipes.slice(0, 4);
@@ -434,7 +459,7 @@ export const RecipesPage: React.FC = () => {
               {chip.label}
             </button>
           ))}
-          {activeFilterCount > 0 && (
+          {(activeFilterCount > 0 || recipeIngredientFilter) && (
             <button
               type="button"
               onClick={handleResetAll}
@@ -449,6 +474,34 @@ export const RecipesPage: React.FC = () => {
             </button>
           )}
         </div>
+
+        {/* 食材联动筛选提示条 */}
+        {recipeIngredientFilter && (
+          <div
+            className="mt-2.5 px-3 py-2 flex items-center justify-between gap-2 border"
+            style={{
+              backgroundColor: 'var(--brand-soft)',
+              borderColor: 'var(--brand)',
+              borderRadius: 'var(--r-btn)',
+            }}
+          >
+            <div className="text-[11.5px] font-semibold truncate" style={{ color: 'var(--brand-strong)' }}>
+              正在筛选包含「{recipeIngredientFilter}」的全部食谱（共 {filteredRecipes.length} 道）
+            </div>
+            <button
+              type="button"
+              onClick={() => setRecipeIngredientFilter(null)}
+              className="inline-flex items-center gap-0.5 text-[11px] font-bold shrink-0 px-2 py-0.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--brand-strong)',
+                borderRadius: 'var(--r-chip)',
+              }}
+            >
+              <X className="w-3 h-3" /> 显示全部
+            </button>
+          </div>
+        )}
       </header>
 
       {/* 主滚动列表 */}

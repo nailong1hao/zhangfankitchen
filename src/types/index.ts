@@ -246,6 +246,7 @@ export type CreativeCategory = 'drink' | 'dessert' | 'dish';
 export interface CreativeItem {
   id: string;
   category: CreativeCategory;
+  subCategory?: string;
   title: string;
   author: string;
   authorAvatar: string;
@@ -262,18 +263,31 @@ export interface CreativeItem {
   recipeId?: string;
 }
 
+export type SeasonType = '春' | '夏' | '秋' | '冬';
+
+export interface SeasonalComment {
+  id: string;
+  author: string;
+  avatar: string;
+  content: string;
+  createdAt: string;
+}
+
 export interface SeasonalDish {
   id: string;
   city: string;
   season: string;
+  seasonKey?: SeasonType;
   name: string;
   description: string;
   isOfficial: boolean;
   author?: string;
   art: FoodArtKind;
-  recipeId: string;
+  imageUrl?: string;
+  recipeId?: string;
   tags: string[];
   likes: number;
+  comments?: SeasonalComment[];
 }
 
 export interface RestaurantSpot {
@@ -308,8 +322,10 @@ export interface CommunityPost {
   title: string;
   content: string;
   art: FoodArtKind;
+  imageUrl?: string;
   tags: string[];
   recipeId?: string;
+  challengeId?: string;
   likes: number;
   comments: PostComment[];
   createdAt: string;
@@ -359,6 +375,8 @@ export interface DraftItem {
   content: string;
   tags: string[];
   art: FoodArtKind;
+  imageUrl?: string;
+  challengeId?: string;
   savedAt: string;
 }
 
@@ -376,6 +394,7 @@ export interface CheckInRecord {
   recipeId: string;
   recipeName: string;
   art: FoodArtKind;
+  imageUrl?: string;
   note: string;
   moodEmoji: string;
   createdAt: string;

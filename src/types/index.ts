@@ -512,3 +512,35 @@ export interface ToastMessage {
   text: string;
   type?: 'info' | 'success' | 'warning';
 }
+
+export type RecipeVideoKind = 'mp4' | 'bilibili';
+
+export interface RecipeVideoItem {
+  id: string;
+  recipeId: string;
+  title: string;
+  kind: RecipeVideoKind;
+  url: string;
+  bvid?: string;
+  sourceRepo: string;
+  author: string;
+  durationLabel: string;
+  tags: string[];
+}
+
+export interface SqliteTableStat {
+  table: string;
+  label: string;
+  count: number;
+}
+
+export interface SqliteDbStatus {
+  ready: boolean;
+  engine: 'sql.js-wasm' | 'loading' | 'error';
+  dbSizeBytes: number;
+  lastSyncedAt: string;
+  persistedInIndexedDB: boolean;
+  migratedFromLocalStorage: boolean;
+  tables: SqliteTableStat[];
+  errorMessage?: string;
+}

@@ -5,6 +5,7 @@ import {
   CameraOff,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   FastForward,
   Film,
   Flame,
@@ -18,11 +19,14 @@ import {
   Rewind,
   Sparkles,
   Timer,
+  Tv,
   Upload,
+  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { FoodArtKind, RecipeStep } from '../../types';
+import type { FoodArtKind, RecipeStep, RecipeVideoItem } from '../../types';
+import { getBilibiliEmbedUrl } from '../../data/videoCatalog';
 import {
   GESTURE_META,
   HAND_GESTURE_LIST,
@@ -48,7 +52,11 @@ export interface CookingVideoStageProps {
   onToggleGesture: () => void;
   /** 可选：手势触发后上报外层（如同步到 AppContext.reportGestureFeedback） */
   onGestureFeedback?: (action: HandGestureKind, label: string) => void;
+  /** 可选：当前菜谱关联的教学视频列表（来自 SQLite `recipe_videos` 或静态目录兜底） */
+  videos?: RecipeVideoItem[];
 }
+
+export type VideoSourceMode = 'builtin-mp4' | 'bilibili' | 'canvas' | 'local-mp4';
 
 type CookingSceneType = 'wok' | 'simmer' | 'steam' | 'prep';
 type HeatLevel = 'high' | 'medium' | 'low' | 'off';
@@ -71,7 +79,10 @@ function inferStepVisualProfile(step: RecipeStep | undefined): StepVisualProfile
   } else if (/小火|微火|慢炖|焖|煨/.test(text)) {
     heat = 'low';
     heatLabel = '小火慢焖';
-  } else if (/切|洗|打蛋|搅匀|腌|拌|准备|装盘|盛出|摆盘|免开火/.test(text) && !/炒|煎|煮|炖|蒸|烧/.test(text)) {
+  } else if (
+    /切|洗|打蛋|搅匀|腌|拌|准备|装盘|盛出|摆盘|免开火/.test(text) &&
+    !/炒|煎|煮|炖|蒸|烧/.test(text)
+  ) {
     heat = 'off';
     heatLabel = '备料处理';
   }
@@ -127,10 +138,42 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
   gestureEnabled,
   onToggleGesture,
   onGestureFeedback,
+  videos = [],
 }) => {
   const safeStepIdx = Math.min(Math.max(0, currentStepIdx), Math.max(0, steps.length - 1));
   const currentStep = steps[safeStepIdx];
   const simDuration = Math.max(15, Math.min(180, currentStep?.durationSec ?? 35));
+
+  const builtinMp4Videos = useMemo(
+    () => videos.filter((v) => v.kind === 'mp4'),
+    [videos]
+  );
+  const bilibiliVideos = useMemo(
+    () => videos.filter((v) => v.kind === 'bilibili' && Boolean(v.bvid)),
+    [videos]
+  );
+
+  // 4 模式视频源切换：实拍 MP4（手势全控）/ B站教学（GitHub视频库）/ 分步动画 / 本地 MP4
+  const [sourceMode, setSourceMode] = useState<VideoSourceMode>(() =>
+    builtinMp4Videos.length > 0 ? 'builtin-mp4' : 'canvas'
+  );
+  const [selectedMp4Idx, setSelectedMp4Idx] = useState(0);
+  const [selectedBiliIdx, setSelectedBiliIdx] = useState(0);
+
+  // 当切换菜谱导致视频列表变化时重置索引，并在必要时纠正不可用模式
+  useEffect(() => {
+    setSelectedMp4Idx(0);
+    setSelectedBiliIdx(0);
+    setSourceMode((prev) => {
+      if (prev === 'local-mp4') return prev;
+      if (builtinMp4Videos.length > 0) return 'builtin-mp4';
+      if (bilibiliVideos.length > 0) return 'bilibili';
+      return 'canvas';
+    });
+  }, [recipeName, builtinMp4Videos.length, bilibiliVideos.length]);
+
+  const activeBuiltinMp4 = builtinMp4Videos[selectedMp4Idx] ?? builtinMp4Videos[0] ?? null;
+  const activeBiliVideo = bilibiliVideos[selectedBiliIdx] ?? bilibiliVideos[0] ?? null;
 
   const [isPlaying, setIsPlaying] = useState(true);
   const [simElapsed, setSimElapsed] = useState(0);
@@ -138,13 +181,23 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
   const [mutedBefore, setMutedBefore] = useState(80);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
-  // 本地 MP4 视频支持
+  // 真实 <video> 控制（用于「实拍 MP4」与「本地 MP4」两种模式）
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
   const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
   const [localVideoName, setLocalVideoName] = useState<string | null>(null);
   const [videoTime, setVideoTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
+
+  const activeVideoSrc =
+    sourceMode === 'builtin-mp4'
+      ? activeBuiltinMp4?.url ?? null
+      : sourceMode === 'local-mp4'
+        ? localVideoUrl
+        : null;
+  const isNativeVideoMode =
+    (sourceMode === 'builtin-mp4' && Boolean(activeBuiltinMp4)) ||
+    (sourceMode === 'local-mp4' && Boolean(localVideoUrl));
 
   // 动态烹饪教学模拟 Canvas
   const stageCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -281,6 +334,12 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     setSimElapsed(0);
   }, [safeStepIdx]);
 
+  // 切换视频源时重置时间显示
+  useEffect(() => {
+    setVideoTime(0);
+    setVideoDuration(0);
+  }, [activeVideoSrc, sourceMode]);
+
   // 清理语音与本地 ObjectURL
   useEffect(() => {
     return () => {
@@ -306,17 +365,18 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     };
   }, [localVideoUrl]);
 
-  // 同步真实 <video> 播放状态与音量
+  // 同步真实 <video> 音量（内置实拍 MP4 默认无声轨时保持 muted 以保障自动播放，仍同步 volume 属性）
   useEffect(() => {
-    const vid = localVideoRef.current;
-    if (!vid || !localVideoUrl) return;
+    const vid = videoElRef.current;
+    if (!vid || !isNativeVideoMode) return;
     vid.volume = Math.max(0, Math.min(1, volume / 100));
-    vid.muted = volume === 0;
-  }, [volume, localVideoUrl]);
+    vid.muted = sourceMode === 'builtin-mp4' ? true : volume === 0;
+  }, [volume, isNativeVideoMode, sourceMode]);
 
+  // 同步真实 <video> 播放/暂停状态
   useEffect(() => {
-    const vid = localVideoRef.current;
-    if (!vid || !localVideoUrl) return;
+    const vid = videoElRef.current;
+    if (!vid || !isNativeVideoMode) return;
     if (isPlaying) {
       void vid.play().catch(() => {
         setIsPlaying(false);
@@ -324,11 +384,11 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     } else {
       vid.pause();
     }
-  }, [isPlaying, localVideoUrl]);
+  }, [isPlaying, isNativeVideoMode, activeVideoSrc]);
 
-  // 模拟教学视频计时推进（步尾自动标记完成并切下一步）
+  // 模拟教学视频计时推进（仅在「分步动画」模式下自动步进）
   useEffect(() => {
-    if (localVideoUrl || !isPlaying || !currentStep) return undefined;
+    if (sourceMode !== 'canvas' || !isPlaying || !currentStep) return undefined;
     const id = window.setInterval(() => {
       setSimElapsed((prev) => {
         const next = prev + 0.25;
@@ -346,7 +406,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     }, 250);
     return () => window.clearInterval(id);
   }, [
-    localVideoUrl,
+    sourceMode,
     isPlaying,
     currentStep,
     simDuration,
@@ -358,7 +418,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
 
   // 高质感 Canvas 动态分步烹饪教学模拟器渲染循环
   useEffect(() => {
-    if (localVideoUrl) return undefined;
+    if (sourceMode !== 'canvas') return undefined;
     const canvas = stageCanvasRef.current;
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
@@ -394,7 +454,6 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, cssW, cssH);
 
-      // 暖光氛围晕染
       const spotColor =
         visualProfile.heat === 'high'
           ? 'rgba(249, 115, 22, 0.24)'
@@ -416,7 +475,6 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
       ctx.fillStyle = spot;
       ctx.fillRect(0, 0, cssW, cssH);
 
-      // 细微建筑坐标格线
       ctx.strokeStyle = 'rgba(226, 232, 240, 0.05)';
       ctx.lineWidth = 1;
       for (let gx = 28; gx < cssW; gx += 32) {
@@ -477,7 +535,6 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
 
       // 3. 中央厨具与对应场景动态（翻炒 / 炖煮 / 蒸烤 / 备料）
       if (visualProfile.scene === 'wok') {
-        // 铁锅弧面 + 锅柄
         ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
         ctx.lineWidth = 3;
         ctx.beginPath();
@@ -497,7 +554,6 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         ctx.lineWidth = 1.6;
         ctx.stroke();
 
-        // 翻炒飞跃食材粒子 + 锅铲弧线
         const colors = ['#F97316', '#FACC15', '#4ADE80', '#FB7185', '#FDBA74'];
         for (let i = 0; i < 8; i++) {
           const t = (phase * 1.15 + i * 0.78) % (Math.PI * 2);
@@ -510,7 +566,6 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           ctx.fill();
         }
       } else if (visualProfile.scene === 'simmer' || visualProfile.scene === 'steam') {
-        // 汤锅/蒸锅
         const potW = vesselR * 1.65;
         const potH = vesselR * 0.88;
         ctx.fillStyle = '#1E293B';
@@ -521,14 +576,12 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         ctx.fill();
         ctx.stroke();
 
-        // 汤面微光
         ctx.fillStyle =
           visualProfile.scene === 'simmer'
             ? 'rgba(251, 146, 60, 0.45)'
             : 'rgba(125, 211, 252, 0.35)';
         ctx.fillRect(cx - potW / 2 + 5, vesselY - potH * 0.4, potW - 10, 8);
 
-        // 咕嘟气泡
         for (let i = 0; i < 6; i++) {
           const prog = (phase * 0.45 + i * 0.19) % 1;
           const bx = cx + ((i - 2.5) / 3) * (potW * 0.42);
@@ -540,7 +593,6 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           ctx.stroke();
         }
       } else {
-        // 备料砧板 + 节拍光环
         const boardW = vesselR * 1.85;
         const boardH = vesselR * 0.72;
         ctx.fillStyle = 'rgba(180, 130, 82, 0.28)';
@@ -558,7 +610,6 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         ctx.arc(cx, vesselY, vesselR * 0.44 * pulse, 0, Math.PI * 2);
         ctx.stroke();
 
-        // 备菜色块示意
         const prepColors = ['#4ADE80', '#FB7185', '#FBBF24'];
         prepColors.forEach((col, idx) => {
           ctx.fillStyle = col;
@@ -574,7 +625,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         });
       }
 
-      // 4. 上升热气曲线（所有开火场景）
+      // 4. 上升热气曲线
       if (visualProfile.heat !== 'off') {
         for (let s = 0; s < 3; s++) {
           const sx = cx + (s - 1) * (vesselR * 0.45);
@@ -602,17 +653,29 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [localVideoUrl, isPlaying, visualProfile, recipeArt]);
+  }, [sourceMode, isPlaying, visualProfile, recipeArt]);
 
-  // 快进 / 后退 N 秒（同时兼容本地真实 MP4 与内置教学模拟器）
+  // 快进 / 后退 N 秒（真控制内置实拍 MP4、本地 MP4 与分步动画模拟器）
   const seekBy = useCallback(
     (deltaSec: number) => {
-      if (localVideoUrl && localVideoRef.current) {
-        const vid = localVideoRef.current;
+      if (isNativeVideoMode && videoElRef.current) {
+        const vid = videoElRef.current;
         const maxDur = Number.isFinite(vid.duration) ? vid.duration : 0;
-        const target = Math.max(0, Math.min(maxDur || vid.currentTime + deltaSec, vid.currentTime + deltaSec));
+        const target = Math.max(
+          0,
+          Math.min(maxDur || vid.currentTime + deltaSec, vid.currentTime + deltaSec)
+        );
         vid.currentTime = target;
         setVideoTime(target);
+        return;
+      }
+
+      if (sourceMode === 'bilibili') {
+        flashStageToast(
+          '📺',
+          'B 站跨域播放器限制',
+          '请切至「实拍 MP4」体验手势快进/暂停，或直接在播放器内拖动进度'
+        );
         return;
       }
 
@@ -630,7 +693,9 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
       });
     },
     [
-      localVideoUrl,
+      isNativeVideoMode,
+      sourceMode,
+      flashStageToast,
       simDuration,
       currentStep,
       safeStepIdx,
@@ -659,16 +724,36 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
 
       switch (event.kind) {
         case 'open_palm':
-          setIsPlaying(false);
-          playAudioCue('gesture');
-          feedbackLabel = '已暂停教学视频';
-          flashStageToast('✋', '五指张开 · 暂停播放', '挥手或握拳即可继续');
+          if (sourceMode === 'bilibili') {
+            playAudioCue('gesture');
+            feedbackLabel = 'B 站外链页内点按暂停';
+            flashStageToast(
+              '✋',
+              '五指张开 · 跨域播放器提示',
+              'B 站播放器受跨域限制，切「实拍 MP4」可手势真暂停'
+            );
+          } else {
+            setIsPlaying(false);
+            playAudioCue('gesture');
+            feedbackLabel = '已暂停教学视频';
+            flashStageToast('✋', '五指张开 · 暂停播放', '握拳即可恢复播放');
+          }
           break;
         case 'fist':
-          setIsPlaying(true);
-          playAudioCue('gesture');
-          feedbackLabel = '已开始/继续播放';
-          flashStageToast('✊', '握拳确认 · 继续播放', currentStep?.title ?? recipeName);
+          if (sourceMode === 'bilibili') {
+            playAudioCue('gesture');
+            feedbackLabel = 'B 站外链页内点按播放';
+            flashStageToast(
+              '✊',
+              '握拳确认 · 跨域播放器提示',
+              '左右挥手可切换步骤，竖大拇指可开启语音计时'
+            );
+          } else {
+            setIsPlaying(true);
+            playAudioCue('gesture');
+            feedbackLabel = '已开始/继续播放';
+            flashStageToast('✊', '握拳确认 · 继续播放', currentStep?.title ?? recipeName);
+          }
           break;
         case 'swipe_left': {
           if (currentStep) {
@@ -712,17 +797,33 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           break;
         }
         case 'victory':
-          seekBy(10);
-          playAudioCue('gesture');
-          feedbackLabel = '快进 10 秒';
-          flashStageToast('✌️', '比耶手势 · 快进 10 秒', '已跳过 10 秒进度');
+          if (sourceMode === 'bilibili') {
+            playAudioCue('gesture');
+            feedbackLabel = 'B 站外链不支持跨域快进';
+            flashStageToast(
+              '✌️',
+              '比耶手势 · B 站跨域限制',
+              '切至「实拍 MP4」可手势真快进 +10 秒'
+            );
+          } else {
+            seekBy(10);
+            playAudioCue('gesture');
+            feedbackLabel = '快进 10 秒';
+            flashStageToast('✌️', '比耶手势 · 快进 10 秒', '已跳过 10 秒进度');
+          }
           break;
         case 'swipe_up': {
           const targetVol = Math.min(100, volume + 15);
           setVolume(targetVol);
           playAudioCue('volume', targetVol);
           feedbackLabel = `音量 ${targetVol}%`;
-          flashStageToast('👆', `音量 +15% → ${targetVol}%`, '联动语音播报与视频音量');
+          flashStageToast(
+            '👆',
+            `音量 +15% → ${targetVol}%`,
+            sourceMode === 'bilibili'
+              ? '已联动语音播报与系统提示音'
+              : '联动语音播报与视频音量'
+          );
           break;
         }
         case 'swipe_down': {
@@ -730,7 +831,13 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           setVolume(targetVol);
           playAudioCue('volume', targetVol);
           feedbackLabel = `音量 ${targetVol}%`;
-          flashStageToast('👇', `音量 -15% → ${targetVol}%`, '联动语音播报与视频音量');
+          flashStageToast(
+            '👇',
+            `音量 -15% → ${targetVol}%`,
+            sourceMode === 'bilibili'
+              ? '已联动语音播报与系统提示音'
+              : '联动语音播报与视频音量'
+          );
           break;
         }
         case 'thumb_up':
@@ -749,6 +856,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
       onGestureFeedback?.(event.kind, feedbackLabel);
     },
     [
+      sourceMode,
       currentStep,
       flashStageToast,
       onAutoCompleteStep,
@@ -803,6 +911,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     const url = URL.createObjectURL(file);
     setLocalVideoUrl(url);
     setLocalVideoName(file.name);
+    setSourceMode('local-mp4');
     setVideoTime(0);
     setVideoDuration(0);
     setIsPlaying(true);
@@ -810,29 +919,34 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     e.target.value = '';
   };
 
-  const handleExitLocalVideo = () => {
-    if (localVideoUrl) {
-      URL.revokeObjectURL(localVideoUrl);
+  const handleModeSelect = (nextMode: VideoSourceMode) => {
+    if (nextMode === 'local-mp4') {
+      setSourceMode('local-mp4');
+      if (!localVideoUrl) {
+        fileInputRef.current?.click();
+      } else {
+        setIsPlaying(true);
+      }
+      return;
     }
-    setLocalVideoUrl(null);
-    setLocalVideoName(null);
-    setVideoTime(0);
-    setVideoDuration(0);
-    setIsPlaying(true);
+    setSourceMode(nextMode);
+    if (nextMode === 'builtin-mp4' || nextMode === 'canvas') {
+      setIsPlaying(true);
+    }
   };
 
-  const activeElapsed = localVideoUrl ? videoTime : simElapsed;
-  const activeDuration = localVideoUrl
+  const activeElapsed = isNativeVideoMode ? videoTime : simElapsed;
+  const activeDuration = isNativeVideoMode
     ? Math.max(1, videoDuration)
     : simDuration;
   const progressPct = Math.min(100, (activeElapsed / activeDuration) * 100);
 
   const handleProgressScrub = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextSec = Number(e.target.value);
-    if (localVideoUrl && localVideoRef.current) {
-      localVideoRef.current.currentTime = nextSec;
+    if (isNativeVideoMode && videoElRef.current) {
+      videoElRef.current.currentTime = nextSec;
       setVideoTime(nextSec);
-    } else {
+    } else if (sourceMode === 'canvas') {
       setSimElapsed(nextSec);
     }
   };
@@ -848,11 +962,178 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     }
   };
 
+  const modeTabs: Array<{
+    id: VideoSourceMode;
+    label: string;
+    subLabel: string;
+    icon: React.ReactNode;
+    available: boolean;
+  }> = [
+    {
+      id: 'builtin-mp4',
+      label: '实拍 MP4',
+      subLabel: '手势全控',
+      icon: <Video className="w-3 h-3 shrink-0" />,
+      available: builtinMp4Videos.length > 0,
+    },
+    {
+      id: 'bilibili',
+      label: 'B站教学',
+      subLabel: bilibiliVideos.length > 0 ? `GitHub(${bilibiliVideos.length})` : '站外搜',
+      icon: <Tv className="w-3 h-3 shrink-0" />,
+      available: true,
+    },
+    {
+      id: 'canvas',
+      label: '分步动画',
+      subLabel: '火候演示',
+      icon: <Flame className="w-3 h-3 shrink-0" />,
+      available: true,
+    },
+    {
+      id: 'local-mp4',
+      label: '本地 MP4',
+      subLabel: localVideoUrl ? '已导入' : '导入文件',
+      icon: <Upload className="w-3 h-3 shrink-0" />,
+      available: true,
+    },
+  ];
+
+  // 顶部 4 模式切换栏
+  const renderSourceModeBar = () => (
+    <div
+      className="px-2.5 py-2 border-b space-y-1.5"
+      style={{
+        backgroundColor: 'var(--bg-elevated)',
+        borderColor: 'var(--border)',
+      }}
+    >
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar" role="tablist" aria-label="教学视频源切换">
+        {modeTabs.map((tab) => {
+          const active = sourceMode === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              disabled={!tab.available}
+              onClick={() => handleModeSelect(tab.id)}
+              className="px-2 py-1 text-[10.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all disabled:opacity-40"
+              style={{
+                backgroundColor: active ? 'var(--brand)' : 'var(--bg-soft)',
+                color: active ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-primary)',
+                border: `1px solid ${active ? 'var(--brand)' : 'var(--border)'}`,
+                borderRadius: 'var(--r-chip)',
+              }}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+              <span
+                className="text-[9px] opacity-85"
+                style={{
+                  color: active ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-muted)',
+                }}
+              >
+                · {tab.subLabel}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* B 站教学模式下的多视频切换与 GitHub 来源标注 */}
+      {sourceMode === 'bilibili' && activeBiliVideo && (
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <span
+              className="text-[10px] font-semibold px-1.5 py-0.5 truncate max-w-full"
+              style={{
+                backgroundColor: 'var(--brand-soft)',
+                color: 'var(--brand-strong)',
+                borderRadius: 'var(--r-chip)',
+              }}
+            >
+              视频来源：GitHub {activeBiliVideo.sourceRepo} · {activeBiliVideo.bvid}
+            </span>
+            {bilibiliVideos.length > 1 && (
+              <div className="flex items-center gap-1">
+                {bilibiliVideos.map((bv, idx) => (
+                  <button
+                    key={bv.id}
+                    type="button"
+                    onClick={() => setSelectedBiliIdx(idx)}
+                    className="px-1.5 py-0.5 text-[9.5px] font-semibold cursor-pointer"
+                    style={{
+                      backgroundColor:
+                        idx === selectedBiliIdx ? 'var(--brand)' : 'var(--bg-soft)',
+                      color:
+                        idx === selectedBiliIdx
+                          ? 'var(--text-on-brand, #FFFFFF)'
+                          : 'var(--text-secondary)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--r-chip)',
+                    }}
+                  >
+                    教程 {idx + 1} · {bv.author}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <a
+            href={activeBiliVideo.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[10px] font-semibold shrink-0 underline"
+            style={{ color: 'var(--brand)' }}
+          >
+            <span>在 B 站打开</span>
+            <ExternalLink className="w-2.5 h-2.5" />
+          </a>
+        </div>
+      )}
+
+      {/* 实拍 MP4 模式下的视频信息提示 */}
+      {sourceMode === 'builtin-mp4' && activeBuiltinMp4 && (
+        <div className="flex items-center justify-between gap-2 text-[10px]">
+          <span className="truncate font-medium" style={{ color: 'var(--text-secondary)' }}>
+            🎬 {activeBuiltinMp4.title}（{activeBuiltinMp4.durationLabel} · 循环实拍 · 无音轨静默，音量联动语音播报）
+          </span>
+          {builtinMp4Videos.length > 1 && (
+            <div className="flex items-center gap-1 shrink-0">
+              {builtinMp4Videos.map((mv, idx) => (
+                <button
+                  key={mv.id}
+                  type="button"
+                  onClick={() => setSelectedMp4Idx(idx)}
+                  className="px-1.5 py-0.5 text-[9.5px] font-semibold cursor-pointer"
+                  style={{
+                    backgroundColor:
+                      idx === selectedMp4Idx ? 'var(--brand)' : 'var(--bg-soft)',
+                    color:
+                      idx === selectedMp4Idx
+                        ? 'var(--text-on-brand, #FFFFFF)'
+                        : 'var(--text-secondary)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--r-chip)',
+                  }}
+                >
+                  片段 {idx + 1}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   // 主视频舞台（横屏/竖屏共享）
   const renderVideoViewport = () => (
     <div
       className={`relative overflow-hidden select-none ${
-        isLandscape ? 'flex-1 h-full min-h-[240px]' : 'w-full aspect-video'
+        isLandscape ? 'flex-1 min-h-[210px]' : 'w-full aspect-video'
       }`}
       style={{
         backgroundColor: '#0F172A',
@@ -868,24 +1149,113 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         className="hidden"
       />
 
-      {/* A. 真实导入的本地 MP4 视频 */}
-      {localVideoUrl ? (
+      {/* 模式 A & D：真实 <video>（内置实拍 MP4 或导入本地 MP4，手势 100% 真控） */}
+      {isNativeVideoMode && activeVideoSrc && (
         <video
-          ref={localVideoRef}
-          src={localVideoUrl}
+          key={activeVideoSrc}
+          ref={videoElRef}
+          src={activeVideoSrc}
+          loop={sourceMode === 'builtin-mp4'}
+          muted={sourceMode === 'builtin-mp4' ? true : volume === 0}
           playsInline
+          autoPlay
           onLoadedMetadata={(e) => {
             setVideoDuration(e.currentTarget.duration || 0);
             e.currentTarget.volume = Math.max(0, Math.min(1, volume / 100));
-            e.currentTarget.muted = volume === 0;
+            e.currentTarget.muted =
+              sourceMode === 'builtin-mp4' ? true : volume === 0;
           }}
           onTimeUpdate={(e) => setVideoTime(e.currentTarget.currentTime)}
-          onEnded={() => setIsPlaying(false)}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+          onEnded={() => {
+            if (sourceMode !== 'builtin-mp4') setIsPlaying(false);
+          }}
           onClick={() => setIsPlaying((p) => !p)}
-          className="w-full h-full object-contain bg-black cursor-pointer"
+          className="w-full h-full object-cover bg-black cursor-pointer"
         />
-      ) : (
-        /* B. 内置高质感 Canvas 分步烹饪教学视频模拟器 */
+      )}
+
+      {/* 模式 D 未选文件时的上传引导卡 */}
+      {sourceMode === 'local-mp4' && !localVideoUrl && (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 text-center bg-slate-900">
+          <Upload className="w-7 h-7 text-sky-400" />
+          <div className="space-y-1">
+            <div className="text-xs font-bold text-white">
+              导入手机或电脑本地 MP4 教学视频
+            </div>
+            <div className="text-[10px] text-slate-300">
+              导入后支持 MediaPipe 隔空手势真控播放、暂停、快进 ±10 秒与音量
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+            style={{
+              backgroundColor: 'var(--brand)',
+              borderRadius: 'var(--r-btn)',
+            }}
+          >
+            选择视频文件
+          </button>
+        </div>
+      )}
+
+      {/* 模式 B：B站教学（GitHub zjc17/cook.zhangjc.tech 精选外链播放器） */}
+      {sourceMode === 'bilibili' && (
+        activeBiliVideo?.bvid ? (
+          <iframe
+            key={activeBiliVideo.bvid}
+            src={getBilibiliEmbedUrl(activeBiliVideo.bvid)}
+            title={`${recipeName} - ${activeBiliVideo.title}`}
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            allowFullScreen
+            referrerPolicy="no-referrer"
+            className="w-full h-full border-0 bg-black"
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 text-center bg-slate-900">
+            <Tv className="w-7 h-7 text-sky-400" />
+            <div className="space-y-1 max-w-[280px]">
+              <div className="text-xs font-bold text-white">
+                GitHub 精选库暂无「{recipeName}」专属 BV 号
+              </div>
+              <div className="text-[10px] text-slate-300">
+                可切回「实拍 MP4」体验手势全控跟做，或直接去 B 站搜索相关教程
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {builtinMp4Videos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSourceMode('builtin-mp4')}
+                  className="px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--brand)',
+                    borderRadius: 'var(--r-btn)',
+                  }}
+                >
+                  切到实拍 MP4
+                </button>
+              )}
+              <a
+                href={`https://search.bilibili.com/all?keyword=${encodeURIComponent(recipeName)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 text-[11px] font-semibold text-slate-100 bg-slate-800 border border-slate-600 inline-flex items-center gap-1"
+                style={{ borderRadius: 'var(--r-btn)' }}
+              >
+                <span>B 站搜索</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+        )
+      )}
+
+      {/* 模式 C：内置高质感 Canvas 分步烹饪教学视频模拟器 */}
+      {sourceMode === 'canvas' && (
         <canvas
           ref={stageCanvasRef}
           onClick={() => setIsPlaying((p) => !p)}
@@ -893,27 +1263,44 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         />
       )}
 
-      {/* 顶部信息栏：火候/视频模式徽标 + 导入 MP4 + 横竖屏切换 */}
+      {/* 顶部悬浮信息条：状态徽标 + 本地 MP4 更换 + 手势与横竖屏按钮 */}
       <div className="absolute top-2 inset-x-2 z-10 flex items-center justify-between gap-1.5 pointer-events-none">
         <div className="flex items-center gap-1.5 min-w-0 pointer-events-auto">
           <span
             className="px-2 py-0.5 text-[10px] font-semibold inline-flex items-center gap-1 truncate"
             style={{
-              backgroundColor: 'rgba(15, 23, 42, 0.72)',
+              backgroundColor: 'rgba(15, 23, 42, 0.76)',
               color: '#F8FAFC',
               border: '1px solid rgba(255, 255, 255, 0.16)',
               borderRadius: 'var(--r-chip)',
               backdropFilter: 'blur(8px)',
             }}
           >
-            {localVideoUrl ? (
+            {sourceMode === 'builtin-mp4' && (
               <>
-                <Film className="w-3 h-3 text-sky-400 shrink-0" />
-                <span className="truncate max-w-[110px]">
-                  {localVideoName ?? '本地教学视频'}
+                <Video className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span className="truncate max-w-[140px]">
+                  实拍 MP4 · 手势全控
                 </span>
               </>
-            ) : (
+            )}
+            {sourceMode === 'bilibili' && (
+              <>
+                <Tv className="w-3 h-3 text-sky-400 shrink-0" />
+                <span className="truncate max-w-[150px]">
+                  {activeBiliVideo?.bvid ?? 'B站教学'}
+                </span>
+              </>
+            )}
+            {sourceMode === 'local-mp4' && (
+              <>
+                <Film className="w-3 h-3 text-sky-400 shrink-0" />
+                <span className="truncate max-w-[120px]">
+                  {localVideoName ?? '本地 MP4'}
+                </span>
+              </>
+            )}
+            {sourceMode === 'canvas' && (
               <>
                 <Flame className="w-3 h-3 text-amber-400 shrink-0" />
                 <span>
@@ -923,34 +1310,20 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
             )}
           </span>
 
-          {localVideoUrl ? (
-            <button
-              type="button"
-              onClick={handleExitLocalVideo}
-              className="px-2 py-0.5 text-[10px] font-semibold cursor-pointer"
-              style={{
-                backgroundColor: 'rgba(30, 41, 59, 0.78)',
-                color: '#E2E8F0',
-                border: '1px solid rgba(255, 255, 255, 0.16)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
-              切回分步动画
-            </button>
-          ) : (
+          {sourceMode === 'local-mp4' && localVideoUrl && (
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-2 py-0.5 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-opacity hover:opacity-90"
+              className="px-2 py-0.5 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
               style={{
-                backgroundColor: 'rgba(30, 41, 59, 0.78)',
+                backgroundColor: 'rgba(30, 41, 59, 0.82)',
                 color: '#F8FAFC',
                 border: '1px solid rgba(255, 255, 255, 0.18)',
                 borderRadius: 'var(--r-chip)',
               }}
             >
               <Upload className="w-2.5 h-2.5" />
-              导入本地 MP4
+              更换视频
             </button>
           )}
         </div>
@@ -1126,162 +1499,163 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         </div>
       )}
 
-      {/* 底部大字步骤字幕 + 风险提醒 + 播放控制条 */}
-      <div
-        className="absolute bottom-0 inset-x-0 z-10 px-2.5 pb-2 pt-6 space-y-1.5"
-        style={{
-          background:
-            'linear-gradient(180deg, rgba(15,23,42,0) 0%, rgba(15,23,42,0.78) 45%, rgba(15,23,42,0.95) 100%)',
-        }}
-      >
-        {/* 竖屏时字幕直接叠在视频下方（横屏时右侧栏专门展示大字步骤，避免遮画面） */}
-        {!isLandscape && currentStep && (
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="zf-num px-1.5 py-0.5 text-[10px] font-bold bg-sky-500/25 text-sky-200 rounded">
-                  STEP {String(currentStep.stepNumber).padStart(2, '0')}/
-                  {String(steps.length).padStart(2, '0')}
-                </span>
-                <span className="text-xs font-bold text-white truncate">
-                  {currentStep.title}
-                </span>
+      {/* 底部大字步骤字幕 + 风险提醒 + 播放控制条（B站模式下隐藏遮挡层，让出官方播放器控件） */}
+      {sourceMode !== 'bilibili' && (
+        <div
+          className="absolute bottom-0 inset-x-0 z-10 px-2.5 pb-2 pt-6 space-y-1.5"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(15,23,42,0) 0%, rgba(15,23,42,0.78) 45%, rgba(15,23,42,0.95) 100%)',
+          }}
+        >
+          {!isLandscape && currentStep && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="zf-num px-1.5 py-0.5 text-[10px] font-bold bg-sky-500/25 text-sky-200 rounded">
+                    STEP {String(currentStep.stepNumber).padStart(2, '0')}/
+                    {String(steps.length).padStart(2, '0')}
+                  </span>
+                  <span className="text-xs font-bold text-white truncate">
+                    {currentStep.title}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={speakCurrentStep}
+                  className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200 bg-white/10 rounded cursor-pointer"
+                >
+                  <Volume2 className="w-3 h-3" />
+                  {isSpeaking ? '朗读中' : '语音朗读'}
+                </button>
               </div>
+
+              <p className="text-[11px] leading-snug text-slate-100/95 line-clamp-2">
+                {currentStep.detail}
+              </p>
+
+              {currentStep.warning && (
+                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 bg-red-500/25 border border-red-400/40 rounded">
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{currentStep.warning}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 进度条 */}
+          <div className="flex items-center gap-2">
+            <span className="zf-num text-[10px] text-slate-300 shrink-0">
+              {formatSec(activeElapsed)}
+            </span>
+            <div className="relative flex-1 flex items-center">
+              <input
+                type="range"
+                aria-label="教学视频进度"
+                min={0}
+                max={activeDuration}
+                step={0.5}
+                value={Math.min(activeElapsed, activeDuration)}
+                onChange={handleProgressScrub}
+                className="w-full h-1.5 accent-sky-400 cursor-pointer"
+              />
+            </div>
+            <span className="zf-num text-[10px] text-slate-300 shrink-0">
+              {formatSec(activeDuration)}
+            </span>
+          </div>
+
+          {/* 播放/快退/快进/切步/音量控制行 */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={speakCurrentStep}
-                className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200 bg-white/10 rounded cursor-pointer"
+                onClick={() => onStepChange(Math.max(0, safeStepIdx - 1))}
+                disabled={safeStepIdx <= 0}
+                aria-label="上一步"
+                className="w-7 h-7 flex items-center justify-center rounded text-white bg-white/10 disabled:opacity-35 cursor-pointer"
               >
-                <Volume2 className="w-3 h-3" />
-                {isSpeaking ? '朗读中' : '语音朗读'}
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => seekBy(-10)}
+                aria-label="后退 10 秒"
+                className="w-7 h-7 flex items-center justify-center rounded text-white bg-white/10 cursor-pointer"
+              >
+                <Rewind className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                aria-label={isPlaying ? '暂停播放' : '开始播放'}
+                className="w-8 h-7 flex items-center justify-center rounded text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--brand)' }}
+              >
+                {isPlaying ? (
+                  <Pause className="w-3.5 h-3.5" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 ml-0.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => seekBy(10)}
+                aria-label="快进 10 秒"
+                className="w-7 h-7 flex items-center justify-center rounded text-white bg-white/10 cursor-pointer"
+              >
+                <FastForward className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentStep) onAutoCompleteStep?.(currentStep.stepNumber);
+                  onStepChange(Math.min(steps.length - 1, safeStepIdx + 1));
+                }}
+                disabled={safeStepIdx >= steps.length - 1}
+                aria-label="下一步"
+                className="w-7 h-7 flex items-center justify-center rounded text-white bg-white/10 disabled:opacity-35 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-[11px] leading-snug text-slate-100/95 line-clamp-2">
-              {currentStep.detail}
-            </p>
-
-            {currentStep.warning && (
-              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 bg-red-500/25 border border-red-400/40 rounded">
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                <span className="truncate">{currentStep.warning}</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 步骤进度条 */}
-        <div className="flex items-center gap-2">
-          <span className="zf-num text-[10px] text-slate-300 shrink-0">
-            {formatSec(activeElapsed)}
-          </span>
-          <div className="relative flex-1 flex items-center">
-            <input
-              type="range"
-              aria-label="教学视频进度"
-              min={0}
-              max={activeDuration}
-              step={0.5}
-              value={Math.min(activeElapsed, activeDuration)}
-              onChange={handleProgressScrub}
-              className="w-full h-1.5 accent-sky-400 cursor-pointer"
-            />
-          </div>
-          <span className="zf-num text-[10px] text-slate-300 shrink-0">
-            {formatSec(activeDuration)}
-          </span>
-        </div>
-
-        {/* 播放/快退/快进/切步/音量控制行 */}
-        <div className="flex items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onStepChange(Math.max(0, safeStepIdx - 1))}
-              disabled={safeStepIdx <= 0}
-              aria-label="上一步"
-              className="w-7 h-7 flex items-center justify-center rounded text-white bg-white/10 disabled:opacity-35 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => seekBy(-10)}
-              aria-label="后退 10 秒"
-              className="w-7 h-7 flex items-center justify-center rounded text-white bg-white/10 cursor-pointer"
-            >
-              <Rewind className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPlaying((p) => !p)}
-              aria-label={isPlaying ? '暂停播放' : '开始播放'}
-              className="w-8 h-7 flex items-center justify-center rounded text-white cursor-pointer"
-              style={{ backgroundColor: 'var(--brand)' }}
-            >
-              {isPlaying ? (
-                <Pause className="w-3.5 h-3.5" />
-              ) : (
-                <Play className="w-3.5 h-3.5 ml-0.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => seekBy(10)}
-              aria-label="快进 10 秒"
-              className="w-7 h-7 flex items-center justify-center rounded text-white bg-white/10 cursor-pointer"
-            >
-              <FastForward className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (currentStep) onAutoCompleteStep?.(currentStep.stepNumber);
-                onStepChange(Math.min(steps.length - 1, safeStepIdx + 1));
-              }}
-              disabled={safeStepIdx >= steps.length - 1}
-              aria-label="下一步"
-              className="w-7 h-7 flex items-center justify-center rounded text-white bg-white/10 disabled:opacity-35 cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* 真实音量条（0–100% 联动语音与提示音） */}
-          <div className="flex items-center gap-1.5 min-w-0">
-            <button
-              type="button"
-              onClick={toggleMute}
-              aria-label={volume === 0 ? '取消静音' : '静音'}
-              className="w-6 h-6 flex items-center justify-center text-slate-200 cursor-pointer shrink-0"
-            >
-              {volume === 0 ? (
-                <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5 text-sky-300" />
-              )}
-            </button>
-            <input
-              type="range"
-              aria-label="视频与语音音量"
-              min={0}
-              max={100}
-              step={5}
-              value={volume}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                setVolume(next);
-              }}
-              onMouseUp={() => playAudioCue('volume')}
-              onTouchEnd={() => playAudioCue('volume')}
-              className="w-16 sm:w-20 h-1 accent-sky-400 cursor-pointer"
-            />
-            <span className="zf-num text-[10px] font-semibold text-slate-200 w-7 text-right shrink-0">
-              {volume}%
-            </span>
+            {/* 真实音量条（0–100% 联动语音与提示音） */}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={volume === 0 ? '取消静音' : '静音'}
+                className="w-6 h-6 flex items-center justify-center text-slate-200 cursor-pointer shrink-0"
+              >
+                {volume === 0 ? (
+                  <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-sky-300" />
+                )}
+              </button>
+              <input
+                type="range"
+                aria-label="视频与语音音量"
+                min={0}
+                max={100}
+                step={5}
+                value={volume}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setVolume(next);
+                }}
+                onMouseUp={() => playAudioCue('volume')}
+                onTouchEnd={() => playAudioCue('volume')}
+                className="w-16 sm:w-20 h-1 accent-sky-400 cursor-pointer"
+              />
+              <span className="zf-num text-[10px] font-semibold text-slate-200 w-7 text-right shrink-0">
+                {volume}%
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 
@@ -1306,7 +1680,9 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           >
             <span className="text-xs leading-none">{meta.emoji}</span>
             <span className="truncate">
-              {compact ? meta.cookingActionLabel : `${meta.shortLabel}·${meta.cookingActionLabel.slice(0, 4)}`}
+              {compact
+                ? meta.cookingActionLabel
+                : `${meta.shortLabel}·${meta.cookingActionLabel.slice(0, 4)}`}
             </span>
           </button>
         );
@@ -1321,7 +1697,10 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         aria-label={`${recipeName} 横屏烹饪教学播放器`}
         className="zf-card p-2.5 flex flex-row gap-2.5 h-full min-h-[260px] overflow-hidden"
       >
-        {renderVideoViewport()}
+        <div className="flex-1 min-w-0 h-full flex flex-col gap-1.5 overflow-hidden">
+          {renderSourceModeBar()}
+          {renderVideoViewport()}
+        </div>
 
         {/* 横屏右侧随厨信息 & 语音计时 & 隔空手势兜底栏 */}
         <div className="w-[236px] shrink-0 flex flex-col justify-between gap-2 overflow-y-auto no-scrollbar">
@@ -1343,7 +1722,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                   borderRadius: 'var(--r-chip)',
                 }}
               >
-                STEP {String((currentStep?.stepNumber ?? 1)).padStart(2, '0')}/
+                STEP {String(currentStep?.stepNumber ?? 1).padStart(2, '0')}/
                 {String(steps.length).padStart(2, '0')}
               </span>
               <button
@@ -1448,9 +1827,10 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
       aria-label={`${recipeName} 分步教学视频播放器`}
       className="zf-card overflow-hidden"
     >
+      {renderSourceModeBar()}
       {renderVideoViewport()}
 
-      {/* 播放器下方随厨功能条：步进胶囊 + 语音计时 + 隔空手势/模拟兜底开关 */}
+      {/* 播放器下方随厨功能条：B站跨域手势提示 + 步进胶囊 + 语音计时 + 隔空手势/模拟兜底开关 */}
       <div
         className="px-3 py-2.5 space-y-2 border-t"
         style={{
@@ -1458,8 +1838,24 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           borderColor: 'var(--border)',
         }}
       >
+        {sourceMode === 'bilibili' && (
+          <div
+            className="px-2.5 py-1.5 text-[10px] leading-snug flex items-center justify-between gap-2"
+            style={{
+              backgroundColor: 'var(--bg-soft)',
+              color: 'var(--text-secondary)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--r-btn)',
+            }}
+          >
+            <span>
+              B 站跨域播放器中，隔空手势仍可控制<strong>切步（左右挥）· 语音计时（竖拇指）· 音量提示（上下挥）</strong>；如需手势全控视频进度可切回「实拍 MP4」。
+            </span>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          {/* 语音计时胶囊 */}
+          {/* 语音计时胶囊与步骤微调 */}
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -1492,8 +1888,25 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 borderRadius: 'var(--r-chip)',
               }}
             >
-              音量+
+              音量+ ({volume}%)
             </button>
+
+            {sourceMode === 'bilibili' && currentStep && (
+              <button
+                type="button"
+                onClick={speakCurrentStep}
+                className="px-2 py-1 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-soft)',
+                  color: 'var(--brand)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--r-chip)',
+                }}
+              >
+                <Volume2 className="w-3 h-3" />
+                <span>{isSpeaking ? '朗读中' : '播报本步'}</span>
+              </button>
+            )}
           </div>
 
           {/* 模拟手势兜底展开切换 */}

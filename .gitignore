@@ -25,7 +25,8 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Local index & generated MediaPipe WASM copies
+# Local index & generated MediaPipe / sql.js WASM copies
 .codegraph/
 public/mediapipe/wasm/
+public/sqlite/
 public/version.json

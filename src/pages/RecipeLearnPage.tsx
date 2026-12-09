@@ -31,6 +31,7 @@ import { useApp } from '../context/AppContext';
 import { ChefMascot } from '../components/FoodArt';
 import { MeasureVisual } from '../components/kitchen/MeasureVisual';
 import { CookingVideoStage } from '../components/gesture/CookingVideoStage';
+import { getFallbackVideosForRecipe } from '../data/videoCatalog';
 import type { HandGestureKind } from '../services/handGestureEngine';
 import type { RecipeIngredient } from '../types';
 
@@ -131,6 +132,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
     setGestureMode,
     reportGestureFeedback,
     getRecipeById,
+    getVideosForRecipe,
     recordRecipeView,
     isLiked,
     toggleLike,
@@ -179,6 +181,21 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   const liked = isLiked('recipes', recipe.id);
   const faved = isFavorited('recipes', recipe.id);
   const scaleFactor = servings / Math.max(1, recipe.baseServings);
+
+  const recipeVideos = useMemo(() => {
+    const dbVideos = getVideosForRecipe(recipe.id);
+    const fallbackVideos = getFallbackVideosForRecipe(recipe.id, recipe.cookMethod);
+    const merged = [...dbVideos];
+    const seenUrls = new Set(dbVideos.map((v) => `${v.kind}:${v.url}`));
+    for (const item of fallbackVideos) {
+      const key = `${item.kind}:${item.url}`;
+      if (!seenUrls.has(key)) {
+        seenUrls.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [getVideosForRecipe, recipe.id, recipe.cookMethod]);
 
   const mainIngredients = useMemo(
     () => recipe.ingredients.filter((i) => !i.isSeasoning),
@@ -821,6 +838,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             gestureEnabled={gestureEnabled}
             onToggleGesture={handleToggleGesture}
             onGestureFeedback={handleGestureFeedback}
+            videos={recipeVideos}
           />
         </div>
 
@@ -970,6 +988,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             gestureEnabled={gestureEnabled}
             onToggleGesture={handleToggleGesture}
             onGestureFeedback={handleGestureFeedback}
+            videos={recipeVideos}
           />
 
           {/* 杂志批注：小厨秘诀 */}

@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Check,
   CloudDownload,
+  Database,
+  Download,
   Eye,
   EyeOff,
   Flame,
@@ -17,6 +19,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -52,6 +55,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     resetOnboarding,
     clearLocalCache,
     showToast,
+    sqliteStatus,
+    exportSqliteDatabase,
+    importSqliteDatabase,
+    refreshSqliteStats,
+    resetSqliteDatabase,
   } = useApp();
 
   const [mode, setMode] = useState<'personalization' | 'system'>(initialMode);
@@ -60,6 +68,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [apiModel, setApiModel] = useState(profile.apiModel || 'gpt-4o-mini');
   const [showKey, setShowKey] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmResetSqlite, setConfirmResetSqlite] = useState(false);
+  const [importingSqlite, setImportingSqlite] = useState(false);
+  const [resettingSqlite, setResettingSqlite] = useState(false);
+  const sqliteFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // 在线热更新与 Service Worker 状态
   const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
@@ -82,6 +94,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setApiKey(profile.apiKey);
     setApiModel(profile.apiModel || 'gpt-4o-mini');
     setConfirmClear(false);
+    setConfirmResetSqlite(false);
+    refreshSqliteStats();
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker
@@ -1109,6 +1123,230 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {applyingUpdate ? '正在刷新…' : '立即刷新至最新版'}
                   </button>
                 </div>
+              </section>
+
+              {/* SQLite 端侧关系数据库 */}
+              <section className="zf-card p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="zf-eyebrow">LOCAL SQLITE · WASM + INDEXEDDB</div>
+                    <h4
+                      className="text-[14px] font-bold zf-display mt-0.5 flex items-center gap-1.5"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <Database className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                      SQLite 端侧关系数据库
+                    </h4>
+                    <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      由 sql.js WASM 驱动真实 SQLite 关系库，并将完整二进制库自动持久化至 IndexedDB。
+                    </p>
+                  </div>
+                  <span
+                    className="px-2 py-0.5 text-[10px] font-bold shrink-0"
+                    style={{
+                      borderRadius: 'var(--r-chip)',
+                      backgroundColor:
+                        sqliteStatus.engine === 'error'
+                          ? 'var(--danger-soft)'
+                          : sqliteStatus.ready
+                            ? 'var(--success-soft)'
+                            : 'var(--brand-soft)',
+                      color:
+                        sqliteStatus.engine === 'error'
+                          ? 'var(--danger)'
+                          : sqliteStatus.ready
+                            ? 'var(--success)'
+                            : 'var(--brand-strong)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {sqliteStatus.engine === 'error'
+                      ? '异常'
+                      : sqliteStatus.ready
+                        ? '运行中'
+                        : '初始化中'}
+                  </span>
+                </div>
+
+                <div
+                  className="p-3 space-y-2 text-[11.5px]"
+                  style={{
+                    borderRadius: 'var(--r-btn)',
+                    backgroundColor: 'var(--bg-soft)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>存储引擎</span>
+                    <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      sql.js WASM + IndexedDB 持久化
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>数据库体积</span>
+                    <span className="font-mono font-bold zf-num" style={{ color: 'var(--text-primary)' }}>
+                      {sqliteStatus.dbSizeBytes > 0
+                        ? `${(sqliteStatus.dbSizeBytes / 1024).toFixed(1)} KB`
+                        : '计算中…'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>持久化状态</span>
+                    <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      {sqliteStatus.persistedInIndexedDB ? '已落盘 IndexedDB' : '等待首次落盘'}
+                      {sqliteStatus.lastSyncedAt ? ` · ${sqliteStatus.lastSyncedAt}` : ''}
+                    </span>
+                  </div>
+                  {sqliteStatus.migratedFromLocalStorage && (
+                    <div className="text-[11px] font-medium" style={{ color: 'var(--success)' }}>
+                      ✓ 已自动迁移旧 localStorage 数据至 SQLite 关系表
+                    </div>
+                  )}
+                  {sqliteStatus.errorMessage && (
+                    <div className="text-[11px] font-medium" style={{ color: 'var(--danger)' }}>
+                      {sqliteStatus.errorMessage}
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                        核心关系表真实行数（SELECT COUNT(*)）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={refreshSqliteStats}
+                        className="text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        style={{ color: 'var(--brand)' }}
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        刷新统计
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {sqliteStatus.tables
+                        .filter((t) =>
+                          [
+                            'ingredients',
+                            'fridge_items',
+                            'recipes',
+                            'recipe_videos',
+                            'check_ins',
+                            'community_posts',
+                            'challenges',
+                            'creatives',
+                            'chat_messages',
+                          ].includes(t.table)
+                        )
+                        .map((stat) => (
+                          <div
+                            key={stat.table}
+                            className="px-2 py-1.5 flex items-center justify-between gap-1"
+                            style={{
+                              borderRadius: '6px',
+                              backgroundColor: 'var(--bg-card)',
+                              border: '1px solid var(--border)',
+                            }}
+                          >
+                            <span
+                              className="text-[10.5px] truncate"
+                              style={{ color: 'var(--text-muted)' }}
+                              title={stat.table}
+                            >
+                              {stat.label}
+                            </span>
+                            <span
+                              className="text-[11px] font-mono font-bold zf-num"
+                              style={{ color: 'var(--text-primary)' }}
+                            >
+                              {stat.count}
+                            </span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                </div>
+
+                <input
+                  ref={sqliteFileInputRef}
+                  type="file"
+                  accept=".sqlite,.db,application/x-sqlite3,application/octet-stream"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    setImportingSqlite(true);
+                    void importSqliteDatabase(file).finally(() => setImportingSqlite(false));
+                  }}
+                />
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={!sqliteStatus.ready}
+                    onClick={exportSqliteDatabase}
+                    className="flex-1 py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-secondary disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    导出 .sqlite 文件
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importingSqlite}
+                    onClick={() => sqliteFileInputRef.current?.click()}
+                    className="flex-1 py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-secondary disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {importingSqlite ? '导入中…' : '导入恢复'}
+                  </button>
+                </div>
+
+                {!confirmResetSqlite ? (
+                  <button
+                    type="button"
+                    disabled={!sqliteStatus.ready || resettingSqlite}
+                    onClick={() => setConfirmResetSqlite(true)}
+                    className="w-full py-2 text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-secondary disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    重置库为初始种子数据
+                  </button>
+                ) : (
+                  <div
+                    className="p-2.5 space-y-2"
+                    style={{
+                      borderRadius: 'var(--r-btn)',
+                      backgroundColor: 'var(--bg-soft)',
+                      border: '1px solid var(--border-strong)',
+                    }}
+                  >
+                    <p className="text-[11.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                      确认重建 SQLite 数据库并恢复内置食谱、食材与视频种子吗？
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetSqlite(false)}
+                        className="flex-1 py-1.5 text-[11.5px] font-semibold cursor-pointer zf-btn-secondary"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resettingSqlite}
+                        onClick={() => {
+                          setResettingSqlite(true);
+                          setConfirmResetSqlite(false);
+                          void resetSqliteDatabase().finally(() => setResettingSqlite(false));
+                        }}
+                        className="flex-1 py-1.5 text-[11.5px] font-bold cursor-pointer zf-btn-primary"
+                      >
+                        确认重置库
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
 
               {/* 本地缓存与重置 */}

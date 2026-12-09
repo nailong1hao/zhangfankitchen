@@ -1,8 +1,16 @@
-/* 掌饭小厨 Service Worker：在线热更新 + MediaPipe 本地持久缓存 */
+/* 掌饭小厨 Service Worker：在线热更新 + MediaPipe / SQLite WASM / 本地视频缓存 */
 const PAGES_CACHE = 'zhangfan-pages-v1';
 const STATIC_CACHE = 'zhangfan-static-v1';
 const MEDIAPIPE_CACHE = 'zhangfan-mediapipe-v1';
-const KEEP_CACHES = new Set([PAGES_CACHE, STATIC_CACHE, MEDIAPIPE_CACHE]);
+const SQLITE_CACHE = 'zhangfan-sqlite-v1';
+const VIDEOS_CACHE = 'zhangfan-videos-v1';
+const KEEP_CACHES = new Set([
+  PAGES_CACHE,
+  STATIC_CACHE,
+  MEDIAPIPE_CACHE,
+  SQLITE_CACHE,
+  VIDEOS_CACHE,
+]);
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {
@@ -59,14 +67,61 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. MediaPipe 模型与 WASM（~37MB）：Cache First，首次拉取后持久缓存
+  // 2. MediaPipe 模型与 WASM：Cache First，首次拉取后持久缓存
   if (url.pathname.includes('/mediapipe/')) {
     event.respondWith(
       caches.open(MEDIAPIPE_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
         if (cached) return cached;
         const response = await fetch(request);
-        if (response && response.ok) {
+        if (response && response.status === 200) {
+          cache.put(request, response.clone());
+        }
+        return response;
+      })
+    );
+    return;
+  }
+
+  // 2.5 sql.js SQLite WASM 引擎资产：Cache First，首次拉取后持久缓存
+  if (url.pathname.includes('/sqlite/')) {
+    event.respondWith(
+      caches.open(SQLITE_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response && response.status === 200) {
+          cache.put(request, response.clone());
+        }
+        return response;
+      })
+    );
+    return;
+  }
+
+  // 2.6 本地示范做菜视频资源：稳定缓存（跳过 Range 206 写入异常）
+  if (url.pathname.includes('/videos/')) {
+    if (request.headers.has('range')) {
+      event.respondWith(
+        fetch(request).catch(async () => {
+          const cached = await caches.match(url.pathname);
+          return (
+            cached ||
+            new Response(null, {
+              status: 503,
+              statusText: 'Video Offline',
+            })
+          );
+        })
+      );
+      return;
+    }
+    event.respondWith(
+      caches.open(VIDEOS_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response && response.status === 200) {
           cache.put(request, response.clone());
         }
         return response;

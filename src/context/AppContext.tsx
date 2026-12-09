@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_HOME_FILTER_TAGS,
   DEFAULT_MOOD_TAGS,
@@ -21,6 +21,40 @@ import {
   THEMES,
   UI_STYLES,
 } from '../data/mockData';
+import { RECIPE_VIDEO_CATALOG } from '../data/videoCatalog';
+import {
+  bootstrapSqliteData,
+  type HydratedAppState,
+  readHydratedState,
+  seedFullDatabase,
+  syncChallengesToDb,
+  syncChatMessagesToDb,
+  syncCheckInsToDb,
+  syncCreativesToDb,
+  syncCustomIngredientsToDb,
+  syncDraftsToDb,
+  syncFavoritesLikesToDb,
+  syncFridgeItemsToDb,
+  syncHomeFilterTagsToDb,
+  syncKvToDb,
+  syncMoodTagsToDb,
+  syncOrdersToDb,
+  syncPostsToDb,
+  syncProfileToDb,
+  syncRecipeVideosToDb,
+  syncRestaurantsToDb,
+  syncSeasonalDishesToDb,
+  syncThemeAndStyleToDb,
+} from '../db/repositories';
+import {
+  emitSqliteStatus,
+  exportDatabaseBytes,
+  flushSqliteToIndexedDB,
+  getSqliteStatus,
+  importDatabaseBytes,
+  resetDatabase,
+  subscribeSqliteStatus,
+} from '../db/sqliteEngine';
 import type {
   BadgeItem,
   CartItem,
@@ -48,10 +82,12 @@ import type {
   NotificationItem,
   OrderItem,
   Recipe,
+  RecipeVideoItem,
   RestaurantSpot,
   RouteView,
   SeasonalDish,
   ShowcaseItem,
+  SqliteDbStatus,
   TabId,
   ThemeConfig,
   ThemeId,
@@ -293,6 +329,15 @@ export interface AppContextValue {
   toasts: ToastMessage[];
   showToast: (text: string, type?: ToastMessage['type']) => void;
   clearLocalCache: () => void;
+
+  // 端侧真 SQLite 数据库（sql.js WASM + IndexedDB）
+  sqliteStatus: SqliteDbStatus;
+  recipeVideos: RecipeVideoItem[];
+  getVideosForRecipe: (recipeId: string) => RecipeVideoItem[];
+  exportSqliteDatabase: () => void;
+  importSqliteDatabase: (file: File) => Promise<void>;
+  refreshSqliteStats: () => void;
+  resetSqliteDatabase: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -315,7 +360,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [isLandscapeMode, setIsLandscapeMode] = useState(false);
 
-  const [recipes] = useState<Recipe[]>(INITIAL_RECIPES);
+  const [recipes, setRecipes] = useState<Recipe[]>(INITIAL_RECIPES);
+  const [recipeVideos, setRecipeVideos] = useState<RecipeVideoItem[]>(RECIPE_VIDEO_CATALOG);
   const [customIngredients, setCustomIngredients] = useState<Ingredient[]>(() =>
     readStorage<Ingredient[]>('custom_ingredients', [])
   );
@@ -429,6 +475,113 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     readStorage<ChatMessage[]>('chat', INITIAL_CHAT)
   );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [sqliteStatus, setSqliteStatus] = useState<SqliteDbStatus>(() => getSqliteStatus());
+  const [hydrationTick, setHydrationTick] = useState(0);
+
+  const sqliteReadyRef = useRef(false);
+  const isHydratingRef = useRef(false);
+
+  const buildDefaultSeedState = useCallback((): HydratedAppState => {
+    const initialPlans = buildInitialMealPlans();
+    return {
+      themeId: 'modern-glass-light',
+      uiStyleId: 'modern',
+      profile: DEFAULT_USER_PROFILE,
+      customIngredients: [],
+      fridgeItems: INITIAL_FRIDGE_ITEMS,
+      recentRecipeIds: ['r-tomato-egg', 'r-chicken-grain-bowl'],
+      basketNames: ['番茄', '鸡蛋'],
+      moodTags: DEFAULT_MOOD_TAGS,
+      homeFilterTags: DEFAULT_HOME_FILTER_TAGS,
+      activeMealPlans: initialPlans,
+      savedMealPlanRecords: {
+        [initialPlans['fat-loss'].id]: initialPlans['fat-loss'],
+      },
+      challenges: INITIAL_CHALLENGES,
+      creatives: INITIAL_CREATIVES,
+      seasonalDishes: INITIAL_SEASONAL_DISHES,
+      restaurants: INITIAL_RESTAURANTS,
+      posts: INITIAL_POSTS,
+      notifications: INITIAL_NOTIFICATIONS,
+      cart: [],
+      orders: [],
+      drafts: INITIAL_DRAFTS,
+      favorites: DEFAULT_FAVORITES,
+      likes: DEFAULT_LIKES,
+      checkIns: INITIAL_CHECKINS,
+      chatMessages: INITIAL_CHAT,
+      recipes: INITIAL_RECIPES,
+      recipeVideos: RECIPE_VIDEO_CATALOG,
+    };
+  }, []);
+
+  const applyHydratedState = useCallback((next: HydratedAppState) => {
+    isHydratingRef.current = true;
+    setThemeIdState(next.themeId);
+    setUiStyleIdState(next.uiStyleId);
+    setProfile(next.profile);
+    setCustomIngredients(next.customIngredients);
+    setFridgeItems(next.fridgeItems);
+    setRecentRecipeIds(next.recentRecipeIds);
+    setBasketNamesState(next.basketNames);
+    setMoodTags(next.moodTags);
+    setHomeFilterTags(next.homeFilterTags);
+    setActiveMealPlans(next.activeMealPlans);
+    setSavedMealPlanRecords(next.savedMealPlanRecords);
+    setChallenges(next.challenges);
+    setCreatives(next.creatives);
+    setSeasonalDishes(next.seasonalDishes);
+    setRestaurants(next.restaurants);
+    setPosts(next.posts);
+    setNotifications(next.notifications);
+    setCart(next.cart);
+    setOrders(next.orders);
+    setDrafts(next.drafts);
+    setFavorites(next.favorites);
+    setLikes(next.likes);
+    setCheckIns(next.checkIns);
+    setChatMessages(next.chatMessages);
+    setRecipes(next.recipes);
+    setRecipeVideos(next.recipeVideos);
+    setRouteStack((prev) => {
+      const currentTop = prev[prev.length - 1];
+      if (!next.profile.onboarded) {
+        return [{ name: 'onboarding' }];
+      }
+      if (currentTop?.name === 'onboarding') {
+        return [{ name: 'tab', tab: 'home' }];
+      }
+      return prev;
+    });
+    setHydrationTick((t) => t + 1);
+  }, []);
+
+  // 订阅 SQLite 引擎状态变化（体积、同步时间、表行数等）
+  useEffect(() => {
+    return subscribeSqliteStatus((status) => {
+      setSqliteStatus(status);
+    });
+  }, []);
+
+  // 首屏后异步初始化端侧真 SQLite（sql.js WASM + IndexedDB）并水合状态
+  useEffect(() => {
+    let cancelled = false;
+    const defaults = buildDefaultSeedState();
+    bootstrapSqliteData(defaults)
+      .then((hydrated) => {
+        if (cancelled) return;
+        sqliteReadyRef.current = true;
+        applyHydratedState(hydrated);
+        setSqliteStatus(getSqliteStatus());
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSqliteStatus(getSqliteStatus());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyHydratedState, buildDefaultSeedState]);
 
   const currentTheme = useMemo(
     () => THEMES.find((t) => t.id === themeId) ?? THEMES[0],
@@ -451,7 +604,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       meta.setAttribute('content', currentTheme.themeColor);
     }
     writeStorage('theme_v2', themeId);
-  }, [themeId, currentTheme]);
+    if (sqliteReadyRef.current && !isHydratingRef.current) {
+      syncThemeAndStyleToDb(themeId, uiStyleId);
+    }
+  }, [themeId, uiStyleId, currentTheme]);
 
   // 同步 HTML 界面风格属性
   useEffect(() => {
@@ -459,29 +615,102 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     writeStorage('style_v2', uiStyleId);
   }, [uiStyleId]);
 
-  // 持久化核心业务数据
-  useEffect(() => writeStorage('profile', profile), [profile]);
-  useEffect(() => writeStorage('custom_ingredients', customIngredients), [customIngredients]);
-  useEffect(() => writeStorage('fridge', fridgeItems), [fridgeItems]);
-  useEffect(() => writeStorage('recent_recipes', recentRecipeIds), [recentRecipeIds]);
-  useEffect(() => writeStorage('basket', basketNames), [basketNames]);
-  useEffect(() => writeStorage('mood_tags', moodTags), [moodTags]);
-  useEffect(() => writeStorage('home_filter_tags', homeFilterTags), [homeFilterTags]);
-  useEffect(() => writeStorage('meal_plans', activeMealPlans), [activeMealPlans]);
-  useEffect(() => writeStorage('saved_meal_plans', savedMealPlanRecords), [savedMealPlanRecords]);
-  useEffect(() => writeStorage('challenges', challenges), [challenges]);
-  useEffect(() => writeStorage('creatives', creatives), [creatives]);
-  useEffect(() => writeStorage('seasonal_dishes', seasonalDishes), [seasonalDishes]);
-  useEffect(() => writeStorage('restaurants', restaurants), [restaurants]);
-  useEffect(() => writeStorage('posts', posts), [posts]);
-  useEffect(() => writeStorage('notifications', notifications), [notifications]);
-  useEffect(() => writeStorage('cart', cart), [cart]);
-  useEffect(() => writeStorage('orders', orders), [orders]);
-  useEffect(() => writeStorage('drafts', drafts), [drafts]);
-  useEffect(() => writeStorage('favorites', favorites), [favorites]);
-  useEffect(() => writeStorage('likes', likes), [likes]);
-  useEffect(() => writeStorage('checkins', checkIns), [checkIns]);
-  useEffect(() => writeStorage('chat', chatMessages), [chatMessages]);
+  // 持久化核心业务数据（localStorage 轻量启动缓存 + SQLite 关系表实时落盘）
+  useEffect(() => {
+    writeStorage('profile', profile);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncProfileToDb(profile);
+  }, [profile]);
+  useEffect(() => {
+    writeStorage('custom_ingredients', customIngredients);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncCustomIngredientsToDb(customIngredients);
+  }, [customIngredients]);
+  useEffect(() => {
+    writeStorage('fridge', fridgeItems);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncFridgeItemsToDb(fridgeItems);
+  }, [fridgeItems]);
+  useEffect(() => {
+    writeStorage('recent_recipes', recentRecipeIds);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncKvToDb('recent_recipe_ids', recentRecipeIds);
+  }, [recentRecipeIds]);
+  useEffect(() => {
+    writeStorage('basket', basketNames);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncKvToDb('basket_names', basketNames);
+  }, [basketNames]);
+  useEffect(() => {
+    writeStorage('mood_tags', moodTags);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncMoodTagsToDb(moodTags);
+  }, [moodTags]);
+  useEffect(() => {
+    writeStorage('home_filter_tags', homeFilterTags);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncHomeFilterTagsToDb(homeFilterTags);
+  }, [homeFilterTags]);
+  useEffect(() => {
+    writeStorage('meal_plans', activeMealPlans);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncKvToDb('active_meal_plans', activeMealPlans);
+  }, [activeMealPlans]);
+  useEffect(() => {
+    writeStorage('saved_meal_plans', savedMealPlanRecords);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncKvToDb('saved_meal_plans', savedMealPlanRecords);
+  }, [savedMealPlanRecords]);
+  useEffect(() => {
+    writeStorage('challenges', challenges);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncChallengesToDb(challenges);
+  }, [challenges]);
+  useEffect(() => {
+    writeStorage('creatives', creatives);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncCreativesToDb(creatives);
+  }, [creatives]);
+  useEffect(() => {
+    writeStorage('seasonal_dishes', seasonalDishes);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncSeasonalDishesToDb(seasonalDishes);
+  }, [seasonalDishes]);
+  useEffect(() => {
+    writeStorage('restaurants', restaurants);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncRestaurantsToDb(restaurants);
+  }, [restaurants]);
+  useEffect(() => {
+    writeStorage('posts', posts);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncPostsToDb(posts);
+  }, [posts]);
+  useEffect(() => {
+    writeStorage('notifications', notifications);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncKvToDb('notifications', notifications);
+  }, [notifications]);
+  useEffect(() => {
+    writeStorage('cart', cart);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncKvToDb('cart', cart);
+  }, [cart]);
+  useEffect(() => {
+    writeStorage('orders', orders);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncOrdersToDb(orders);
+  }, [orders]);
+  useEffect(() => {
+    writeStorage('drafts', drafts);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncDraftsToDb(drafts);
+  }, [drafts]);
+  useEffect(() => {
+    writeStorage('favorites', favorites);
+    writeStorage('likes', likes);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncFavoritesLikesToDb(favorites, likes);
+  }, [favorites, likes]);
+  useEffect(() => {
+    writeStorage('checkins', checkIns);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncCheckInsToDb(checkIns);
+  }, [checkIns]);
+  useEffect(() => {
+    writeStorage('chat', chatMessages);
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncChatMessagesToDb(chatMessages);
+  }, [chatMessages]);
+  useEffect(() => {
+    if (sqliteReadyRef.current && !isHydratingRef.current) syncRecipeVideosToDb(recipeVideos);
+  }, [recipeVideos]);
+
+  // 水合周期结束后解除跳过标记，后续变更全部写入 SQLite
+  useEffect(() => {
+    if (hydrationTick > 0) {
+      isHydratingRef.current = false;
+    }
+  }, [hydrationTick]);
 
   const showToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1377,41 +1606,99 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [fridgeItems, getFridgeMatchForRecipe, profile, recipes]
   );
 
+  const getVideosForRecipe = useCallback(
+    (recipeId: string) => recipeVideos.filter((v) => v.recipeId === recipeId),
+    [recipeVideos]
+  );
+
+  const refreshSqliteStats = useCallback(() => {
+    setSqliteStatus(emitSqliteStatus());
+  }, []);
+
+  const exportSqliteDatabase = useCallback(() => {
+    const bytes = exportDatabaseBytes();
+    if (!bytes) {
+      showToast('SQLite 数据库尚未就绪，请稍后再试', 'warning');
+      return;
+    }
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const blob = new Blob([copy.buffer], { type: 'application/x-sqlite3' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'zhangfan-kitchen.sqlite';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('已导出 zhangfan-kitchen.sqlite 数据库文件', 'success');
+  }, [showToast]);
+
+  const importSqliteDatabase = useCallback(
+    async (file: File) => {
+      try {
+        const buffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        await importDatabaseBytes(bytes);
+        const defaults = buildDefaultSeedState();
+        const hydrated = readHydratedState(defaults);
+        sqliteReadyRef.current = true;
+        applyHydratedState(hydrated);
+        setSqliteStatus(getSqliteStatus());
+        showToast('已从 .sqlite 文件恢复全部数据', 'success');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '导入文件解析失败';
+        showToast(`导入 SQLite 失败：${msg}`, 'warning');
+      }
+    },
+    [applyHydratedState, buildDefaultSeedState, showToast]
+  );
+
+  const resetSqliteDatabase = useCallback(async () => {
+    try {
+      const defaults = buildDefaultSeedState();
+      await resetDatabase();
+      seedFullDatabase(defaults, false);
+      await flushSqliteToIndexedDB();
+      sqliteReadyRef.current = true;
+      const hydrated = readHydratedState(defaults);
+      applyHydratedState(hydrated);
+      setSqliteStatus(getSqliteStatus());
+      showToast('SQLite 数据库已重置为初始种子数据', 'info');
+    } catch {
+      showToast('重置 SQLite 数据库失败，请稍后重试', 'warning');
+    }
+  }, [applyHydratedState, buildDefaultSeedState, showToast]);
+
   const clearLocalCache = useCallback(() => {
     Object.keys(localStorage).forEach((key) => {
       if (key.startsWith(STORAGE_PREFIX)) {
         localStorage.removeItem(key);
       }
     });
-    setThemeIdState('modern-glass-light');
-    setUiStyleIdState('modern');
-    setProfile(DEFAULT_USER_PROFILE);
-    setCustomIngredients([]);
-    setFridgeItems(INITIAL_FRIDGE_ITEMS);
-    setBasketNamesState(['番茄', '鸡蛋']);
+    const defaults = buildDefaultSeedState();
+    applyHydratedState(defaults);
     setRecipeIngredientFilter(null);
-    setMoodTags(DEFAULT_MOOD_TAGS);
-    setHomeFilterTags(DEFAULT_HOME_FILTER_TAGS);
     setGestureEnabledState(false);
     setGestureModeState('global');
     setLastGestureFeedback(null);
-    setActiveMealPlans(buildInitialMealPlans());
-    setChallenges(INITIAL_CHALLENGES);
-    setCreatives(INITIAL_CREATIVES);
-    setSeasonalDishes(INITIAL_SEASONAL_DISHES);
-    setRestaurants(INITIAL_RESTAURANTS);
-    setPosts(INITIAL_POSTS);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setCart([]);
-    setOrders([]);
-    setDrafts(INITIAL_DRAFTS);
-    setFavorites(DEFAULT_FAVORITES);
-    setLikes(DEFAULT_LIKES);
-    setCheckIns(INITIAL_CHECKINS);
-    setChatMessages(INITIAL_CHAT);
     setRouteStack([{ name: 'onboarding' }]);
-    showToast('已清空本地缓存并恢复初始体验', 'info');
-  }, [showToast]);
+
+    void (async () => {
+      try {
+        await resetDatabase();
+        seedFullDatabase(defaults, false);
+        await flushSqliteToIndexedDB();
+        sqliteReadyRef.current = true;
+        setSqliteStatus(getSqliteStatus());
+      } catch {
+        // 忽略重置异常
+      }
+    })();
+
+    showToast('已清空本地缓存并重建 SQLite 种子数据', 'info');
+  }, [applyHydratedState, buildDefaultSeedState, showToast]);
 
   const value: AppContextValue = {
     themeId,
@@ -1516,6 +1803,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toasts,
     showToast,
     clearLocalCache,
+    sqliteStatus,
+    recipeVideos,
+    getVideosForRecipe,
+    exportSqliteDatabase,
+    importSqliteDatabase,
+    refreshSqliteStats,
+    resetSqliteDatabase,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

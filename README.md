@@ -41,16 +41,20 @@
 ### 5. 核心创新：MediaPipe Hand Landmarker 隔空手势控制屏幕与横屏跟做视频
 - **本地离线 MediaPipe 视觉识别**：集成 `@mediapipe/tasks-vision` 与本地 WASM / `hand_landmarker.task` 模型（GPU 优先、自动降级 CPU），具备 21 个手部关键点实时骨架预览、静态姿态防抖蓄力与触发冷却机制。
 - **全局隔空手势控屏**：在首页顶栏一键开启全局隔空手势，支持上下挥手顺滑滚屏、向左挥手切换底部主菜单、向右挥手返回上一页、握拳确认当前焦点主项。
-- **横屏全屏跟做视频 + 隔空操控**：食谱学习页内置横屏/竖屏自适应视频舞台，支持**导入本地 MP4 烹饪视频**，全程支持隔空手势控制播放/暂停、切换上/下一步、调节音量、快进 10 秒与启动语音计时；在无摄像头或弱光环境下自动提供一键模拟手势兜底面板，确保全场景零门槛体验。
+- **横屏全屏跟做视频 + 隔空操控**：食谱学习页内置横屏/竖屏自适应视频舞台，支持 **GitHub 开源菜谱双模教学视频（本地轻量实拍 MP4 + B 站教学 BV 号外嵌/跳转双模切换）** 与**导入本地 MP4 烹饪视频**，全程支持隔空手势控制播放/暂停、切换上/下一步、调节音量、快进 10 秒与启动语音计时；在无摄像头或弱光环境下自动提供一键模拟手势兜底面板，确保全场景零门槛体验。
 
-### 6. 社区、侧边栏抽屉与双模小厨助手
+### 6. 端侧真 SQLite 关系数据库（sql.js WASM + IndexedDB）
+- **标准 SQLite 关系模型（`src/db/schema.sql`）**：通过 `sql.js` WebAssembly 引擎在浏览器与 Android WebView 端侧运行真实 SQLite 数据库，包含 `app_meta`、`user_profile`、`ingredients`（252+ 食材）、`fridge_items`、`recipes`、`recipe_ingredients`、`recipe_steps`、`recipe_videos`（菜谱教学视频目录）、`mood_tags`、`home_filter_tags`、`check_ins`、`community_posts`、`challenges`、`creatives`、`seasonal_dishes`、`restaurants`、`orders`、`drafts`、`favorites_likes`、`chat_messages`、`kv_store` 等关系表。
+- **IndexedDB 二进制持久落盘与平滑迁移**：`src/db/sqliteEngine.ts` 自动将完整 `.sqlite` 二进制持久化至 IndexedDB（`zhangfan_sqlite_idb`）；首次启动自动检测并平滑迁移旧版 `zhangfan_v1_*` `localStorage` 数据；支持在「我的 → 设置 → AI 接口与系统 → SQLite 端侧关系数据库」实时查看各表 `SELECT COUNT(*)` 统计，以及一键 **导出 `.sqlite` 文件**、**导入恢复** 与 **重置种子库**。
+
+### 7. 社区、侧边栏抽屉与双模小厨助手
 - 鼓励不攀比双列瀑布流社区、市集购物车/订单与 `+` 发布；
 - 「我的」右上角 `≡` 抽屉集成全量扩展入口与个人橱窗；
 - 小厨 AI 助手内置离线智能引擎（感知冰箱食材与口味忌口），并支持在设置中配置 OpenAI 兼容 API Key 切换真 AI 对话。
 
-### 7. 在线壳热更新与离线加速缓存
+### 8. 在线壳热更新与离线加速缓存
 - **Capacitor 在线壳模式**：Android APK 直接加载线上 Netlify 地址，Web 端推送发版后手机端无需重新安装 APK 即可自动同步新界面与功能，断网时优雅展示本地兜底页 `offline.html`。
-- **Service Worker 分层缓存**：页面导航与 `version.json` 采用 **Network First** 保证第一时间获取新版本；`/mediapipe/*`（7.46MB 手势模型与 WASM）与带哈希的 `/assets/*` 采用 **Cache First** 持久缓存到本地，二次打开秒开且省流量。
+- **Service Worker 分层缓存**：页面导航与 `version.json` 采用 **Network First** 保证第一时间获取新版本；`/mediapipe/*`（7.46MB 手势模型与 WASM）、`/sqlite/*`（sql.js WASM）、`/videos/*`（示范做菜视频）与带哈希的 `/assets/*` 采用 **Cache First** 持久缓存到本地，二次打开秒开且省流量。
 - **手动检查更新**：支持在「我的 → 设置 → AI 接口与系统 → 版本与在线热更新」随时查看当前 `buildId`、检测线上最新版并一键清理页面缓存无缝刷新。
 
 ---

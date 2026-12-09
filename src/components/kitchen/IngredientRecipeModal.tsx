@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import {
+  Check,
   ChevronRight,
   Clock,
   Flame,
@@ -81,16 +82,18 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
 
   const handleQuickAddFridge = () => {
     if (fridgeEntry) {
-      showToast(`冰箱里已经有「${fridgeEntry.name}」（剩 ${fridgeEntry.remainingDays} 天）`, 'info');
+      const daysLabel =
+        fridgeEntry.remainingDays <= 0 ? '今日到期' : `预计保鲜 ${fridgeEntry.remainingDays} 天`;
+      showToast(`冰箱已有「${fridgeEntry.name}」（${daysLabel}）`, 'info');
       return;
     }
+    const defaultDays = catalogItem?.defaultShelfDays ?? 7;
     addFridgeItem({
       ingredientId: catalogItem?.id,
       name: ingredientName,
       category: displayCategory,
       emoji: displayEmoji,
-      quantity: `1 ${catalogItem?.unit ?? '份'}`,
-      remainingDays: catalogItem?.defaultShelfDays ?? 3,
+      remainingDays: displayCategory === '调料' ? defaultDays : Math.min(30, Math.max(1, defaultDays)),
       inputType: displayCategory === '调料' ? 'seasoning' : 'fresh',
     });
   };
@@ -98,23 +101,36 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
   return (
     <div
       className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade"
-      style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+      style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
       onClick={onClose}
     >
       <div
-        className="w-full max-h-[82%] flex flex-col animate-zf-pop overflow-hidden"
+        className="zf-modal w-full max-h-[82%] flex flex-col animate-zf-pop overflow-hidden"
         style={{
           backgroundColor: 'var(--bg-page)',
-          borderTop: 'var(--border-w) solid var(--border-strong)',
-          borderTopLeftRadius: 'var(--r-modal)',
-          borderTopRightRadius: 'var(--r-modal)',
-          boxShadow: 'var(--shadow-float)',
+          borderBottom: 'none',
+          borderLeft: 'none',
+          borderRight: 'none',
+          borderBottomLeftRadius: 0,
+          borderBottomRightRadius: 0,
         }}
         onClick={(e) => e.stopPropagation()}
       >
+        {/* 顶部拖拽指示条 */}
+        <div
+          className="shrink-0 flex justify-center pt-2.5 pb-1"
+          style={{ backgroundColor: 'var(--bg-card)' }}
+        >
+          <span
+            aria-hidden="true"
+            className="w-10 h-1 rounded-full"
+            style={{ backgroundColor: 'var(--border-strong)' }}
+          />
+        </div>
+
         {/* 头部信息 */}
         <div
-          className="shrink-0 px-4 pt-3.5 pb-3.5 border-b"
+          className="shrink-0 px-4 pt-1.5 pb-3.5 border-b"
           style={{
             backgroundColor: 'var(--bg-card)',
             borderColor: 'var(--border)',
@@ -133,8 +149,8 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                 {displayEmoji}
               </div>
               <div className="min-w-0">
-                <div className="zf-eyebrow">INGREDIENT PAIRING</div>
-                <div className="flex items-center gap-2 mt-0.5">
+                <div className="zf-eyebrow">QUICK RECIPE MATCH</div>
+                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                   <h3 className="zf-display text-base font-bold truncate" style={{ color: 'var(--text-primary)' }}>
                     {ingredientName}
                   </h3>
@@ -149,6 +165,18 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                   >
                     {displayCategory}
                   </span>
+                  {fridgeEntry && (
+                    <span
+                      className="text-[10px] font-semibold px-1.5 py-0.5 shrink-0"
+                      style={{
+                        backgroundColor: 'var(--success-soft)',
+                        color: 'var(--success)',
+                        borderRadius: 'var(--r-chip)',
+                      }}
+                    >
+                      冰箱已有
+                    </span>
+                  )}
                 </div>
                 <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--text-secondary)' }}>
                   {displayHint}
@@ -158,7 +186,11 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                     className="zf-num text-[11px] mt-0.5 font-medium"
                     style={{ color: fridgeEntry.remainingDays <= 2 ? 'var(--danger)' : 'var(--success)' }}
                   >
-                    库存 {fridgeEntry.quantity} · 剩余 {fridgeEntry.remainingDays} 天
+                    {fridgeEntry.remainingDays <= 0
+                      ? '冰箱已有 · 今日到期，建议优先烹饪'
+                      : fridgeEntry.remainingDays <= 2
+                        ? `冰箱已有 · 剩余 ${fridgeEntry.remainingDays} 天 · 建议优先消耗`
+                        : `冰箱已有 · 预计保鲜 ${fridgeEntry.remainingDays} 天`}
                   </p>
                 )}
               </div>
@@ -179,14 +211,14 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
             </button>
           </div>
 
-          {/* 快捷动作 */}
+          {/* 快捷动作：清晰区分「菜篮子（做菜待选）」与「我的食材（冰箱已有）」 */}
           <div className="grid grid-cols-2 gap-2 mt-3">
             <button
               type="button"
               onClick={() => {
                 toggleBasketItem(ingredientName);
                 showToast(
-                  inBasket ? `已将「${ingredientName}」移出菜篮子` : `已将「${ingredientName}」放进菜篮子`,
+                  inBasket ? `已将「${ingredientName}」移出菜篮子` : `已将「${ingredientName}」加入菜篮子`,
                   'success'
                 );
               }}
@@ -194,8 +226,8 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                 inBasket ? 'zf-btn-primary' : 'zf-btn-secondary'
               }`}
             >
-              <ShoppingBasket className="w-3.5 h-3.5" />
-              {inBasket ? '已在菜篮子 · 移出' : '放进菜篮子搭配'}
+              {inBasket ? <Check className="w-3.5 h-3.5" /> : <ShoppingBasket className="w-3.5 h-3.5" />}
+              {inBasket ? '已在菜篮子 · 移出' : '加入菜篮子'}
             </button>
             <button
               type="button"
@@ -204,7 +236,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
               style={{ color: fridgeEntry ? 'var(--success)' : 'var(--text-primary)' }}
             >
               {fridgeEntry ? <Refrigerator className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-              {fridgeEntry ? '已在我的冰箱' : '一键存入冰箱'}
+              {fridgeEntry ? '冰箱已有' : '加入我的食材'}
             </button>
           </div>
         </div>
@@ -213,7 +245,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 no-scrollbar">
           <div className="flex items-center justify-between pb-1 border-b" style={{ borderColor: 'var(--border)' }}>
             <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-              可用「{ingredientName}」制作的食谱
+              可用「{ingredientName}」做的推荐菜谱
             </span>
             <span className="zf-num text-[11px]" style={{ color: 'var(--text-muted)' }}>
               共 {relatedRecipes.length} 道
@@ -232,7 +264,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                   onClose();
                   navigate({ name: 'recipe-learn', recipeId: recipe.id });
                 }}
-                className="zf-card p-2.5 flex items-center gap-3 cursor-pointer"
+                className="zf-card zf-modern-hover p-2.5 flex items-center gap-3 cursor-pointer"
               >
                 <FoodArt kind={recipe.art} className="w-20 h-20 shrink-0" />
                 <div className="flex-1 min-w-0">
@@ -287,7 +319,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                         borderRadius: 'var(--r-chip)',
                       }}
                     >
-                      库存 {match.matched.length}/{match.totalMain}
+                      冰箱已有 {match.matched.length}/{match.totalMain}
                     </span>
                   </div>
                 </div>

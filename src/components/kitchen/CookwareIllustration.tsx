@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 
 export type GameCookware = '炒锅' | '汤锅' | '烤箱';
 
@@ -24,6 +25,9 @@ export const CookwareIllustration: React.FC<CookwareIllustrationProps> = ({
   onRemoveItem,
   compact = false,
 }) => {
+  const { currentTheme } = useApp();
+  const isDark = Boolean(currentTheme.isDark);
+
   return (
     <div
       className={`relative w-full flex flex-col items-center justify-center select-none ${
@@ -90,8 +94,8 @@ export const CookwareIllustration: React.FC<CookwareIllustrationProps> = ({
               {/* 铸铁炒锅器身 */}
               <path
                 d="M68 84 Q78 140 140 140 Q202 140 212 84 Z"
-                fill="var(--surface-contrast)"
-                fillOpacity="0.9"
+                fill={isDark ? '#273652' : 'var(--surface-contrast)'}
+                fillOpacity="0.92"
                 stroke="var(--text-primary)"
                 strokeWidth="1.6"
               />
@@ -303,9 +307,10 @@ export const CookwareIllustration: React.FC<CookwareIllustrationProps> = ({
                   title={`移除 ${item.name}`}
                   aria-label={`移除锅中食材 ${item.name}`}
                   onClick={() => onRemoveItem?.(item.name)}
-                  className="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 flex items-center justify-center text-white cursor-pointer transition-transform active:scale-90"
+                  className="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 flex items-center justify-center cursor-pointer transition-transform active:scale-90"
                   style={{
                     backgroundColor: 'var(--danger)',
+                    color: 'var(--text-on-brand, #FFFFFF)',
                     borderRadius: '9999px',
                   }}
                 >
@@ -318,9 +323,10 @@ export const CookwareIllustration: React.FC<CookwareIllustrationProps> = ({
           )}
           {droppedItems.length > 4 && (
             <span
-              className="zf-num text-[10px] font-bold px-1.5 py-0.5 text-white"
+              className="zf-num text-[10px] font-bold px-1.5 py-0.5"
               style={{
                 backgroundColor: 'var(--brand)',
+                color: 'var(--text-on-brand, #FFFFFF)',
                 borderRadius: 'var(--r-chip)',
               }}
             >

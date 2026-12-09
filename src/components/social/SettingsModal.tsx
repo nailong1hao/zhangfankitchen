@@ -7,17 +7,20 @@ import {
   Flame,
   LayoutGrid,
   Minus,
+  Moon,
   Palette,
   Plus,
   RotateCcw,
   Settings,
+  Sparkles,
+  Sun,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { DISLIKE_OPTIONS, PERSONA_OPTIONS } from '../../data/mockData';
-import type { DietGoal, SaltLevel, SpiceLevel, ThemeId, UiStyleId } from '../../types';
+import type { DietGoal, SaltLevel, SpiceLevel, ThemeConfig, ThemeId, UiStyleId } from '../../types';
 
 const SPICE_OPTIONS: SpiceLevel[] = ['不辣', '微辣', '中辣', '特辣', '爆辣'];
 const SALT_OPTIONS: SaltLevel[] = ['清淡', '适中', '浓郁'];
@@ -68,8 +71,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!open) return null;
 
+  const modernThemes = themes.filter((t) => t.tone === 'modern');
   const warmThemes = themes.filter((t) => t.tone === 'warm');
   const coolThemes = themes.filter((t) => t.tone === 'cool');
+  const isModernStyle = uiStyleId === 'modern';
 
   const handleSelectStyle = (id: UiStyleId, name: string) => {
     setUiStyleId(id);
@@ -115,13 +120,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const isCustomAiActive = Boolean(profile.apiKey.trim() && profile.apiBaseUrl.trim());
 
   const renderStyleMiniPreview = (id: UiStyleId) => {
+    if (id === 'modern') {
+      return (
+        <div
+          className="w-full h-14 p-1.5 flex flex-col justify-between mb-2 relative overflow-hidden"
+          style={{
+            background: 'linear-gradient(145deg, var(--bg-page) 0%, var(--bg-soft) 100%)',
+            border: '1px solid var(--glass-border, var(--border-strong))',
+            borderRadius: '11px',
+            boxShadow: 'var(--shadow-card)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span
+              className="h-1.5 w-9 block rounded-full"
+              style={{ backgroundColor: 'var(--text-primary)', opacity: 0.78 }}
+            />
+            <span
+              className="h-2.5 w-7 block rounded-full"
+              style={{
+                backgroundColor: 'var(--brand)',
+                backgroundImage: 'var(--gradient-btn)',
+              }}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            <span
+              className="h-3 block"
+              style={{
+                backgroundColor: 'var(--glass-bg, var(--bg-card))',
+                border: '1px solid var(--glass-border, var(--border))',
+                borderRadius: '6px',
+              }}
+            />
+            <span
+              className="h-3 block"
+              style={{
+                backgroundColor: 'var(--brand-soft)',
+                border: '1px solid var(--glass-border, var(--border))',
+                borderRadius: '6px',
+              }}
+            />
+          </div>
+          {/* 悬浮毛玻璃胶囊底部导航示意 */}
+          <div
+            className="mx-auto w-[78%] h-2.5 px-1.5 flex items-center justify-around rounded-full"
+            style={{
+              backgroundColor: 'var(--glass-bg-strong, var(--bg-card))',
+              border: '1px solid var(--glass-border, var(--border-strong))',
+              boxShadow: '0 2px 6px rgba(15, 23, 42, 0.14)',
+            }}
+          >
+            <span className="w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--text-muted)', opacity: 0.65 }} />
+            <span className="w-3.5 h-1 rounded-full" style={{ backgroundColor: 'var(--brand)' }} />
+            <span className="w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--text-muted)', opacity: 0.65 }} />
+          </div>
+        </div>
+      );
+    }
+
     const r = id === 'editorial' ? '3px' : id === 'architectural' ? '6px' : '0px';
     const bw = id === 'swiss' ? '1.5px' : '1px';
     const sh = id === 'swiss' ? '2px 2px 0 var(--ink-strong)' : 'none';
     const btnBg = id === 'architectural' ? 'var(--surface-contrast)' : 'var(--brand)';
     return (
       <div
-        className="w-full h-11 p-1.5 flex flex-col justify-between mb-2"
+        className="w-full h-14 p-1.5 flex flex-col justify-between mb-2"
         style={{
           backgroundColor: 'var(--bg-page)',
           border: `${bw} solid var(--border-strong)`,
@@ -131,14 +195,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       >
         <div className="flex items-center justify-between">
           <span
-            className="h-1.5 w-8 block"
+            className="h-1.5 w-9 block"
             style={{
               backgroundColor: 'var(--text-primary)',
               borderRadius: id === 'swiss' ? '0px' : '1px',
             }}
           />
           <span
-            className="h-2.5 w-5 block"
+            className="h-2.5 w-6 block"
             style={{
               backgroundColor: btnBg,
               borderRadius: r,
@@ -147,7 +211,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
         <div className="grid grid-cols-2 gap-1">
           <span
-            className="h-3.5 block"
+            className="h-4 block"
             style={{
               backgroundColor: 'var(--bg-card)',
               border: `${bw} solid var(--border)`,
@@ -155,7 +219,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }}
           />
           <span
-            className="h-3.5 block"
+            className="h-4 block"
             style={{
               backgroundColor: 'var(--bg-soft)',
               border: `${bw} solid var(--border)`,
@@ -163,7 +227,126 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }}
           />
         </div>
+        <span
+          className="w-full h-1.5 block"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            borderTop: `${bw} solid var(--border-strong)`,
+          }}
+        />
       </div>
+    );
+  };
+
+  const renderThemeSwatchCard = (t: ThemeConfig, fullSpan = false) => {
+    const active = themeId === t.id;
+    const isDark = Boolean(t.isDark);
+    const isModernTheme = t.tone === 'modern';
+    const titleColor = isDark ? '#F1F5F9' : t.tone === 'cool' ? '#141D1B' : '#1C1917';
+    const subColor = isDark ? '#94A3B8' : t.tone === 'cool' ? '#495668' : '#575049';
+
+    return (
+      <button
+        key={t.id}
+        type="button"
+        onClick={() => handleSelectTheme(t.id, t.name)}
+        className={`relative p-3 text-left transition-all cursor-pointer ${fullSpan ? 'col-span-2' : ''}`}
+        style={{
+          backgroundColor: t.preview.bg,
+          border: `${active ? '1.5px' : '1px'} solid ${active ? t.preview.brand : t.preview.border}`,
+          borderRadius: 'var(--r-btn)',
+          boxShadow: active ? `0 0 0 1px ${t.preview.brand}33` : 'none',
+        }}
+      >
+        {isModernTheme ? (
+          /* 现代色盘迷你界面卡片示意：深/浅玻璃卡 + 亮色按钮 */
+          <div
+            className="w-full p-1.5 mb-2 flex items-center justify-between gap-1.5"
+            style={{
+              backgroundColor: t.preview.card,
+              border: `1px solid ${t.preview.border}`,
+              borderRadius: '8px',
+            }}
+          >
+            <div className="space-y-1 flex-1 min-w-0">
+              <span
+                className="block h-1.5 w-10 rounded-full"
+                style={{ backgroundColor: isDark ? '#E2E8F0' : '#1E293B', opacity: 0.85 }}
+              />
+              <span
+                className="block h-1 w-7 rounded-full"
+                style={{ backgroundColor: isDark ? '#94A3B8' : '#64748B', opacity: 0.6 }}
+              />
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <span
+                className="w-2 h-2 rounded-full block"
+                style={{ backgroundColor: t.preview.accent }}
+              />
+              <span
+                className="h-3 w-6 rounded-full block"
+                style={{ backgroundColor: t.preview.brand }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="w-4 h-2.5 block" style={{ backgroundColor: t.preview.brand }} />
+            <span className="w-3.5 h-2.5 block" style={{ backgroundColor: t.preview.accent }} />
+            <span
+              className="w-3.5 h-2.5 block"
+              style={{ backgroundColor: t.preview.soft, border: `1px solid ${t.preview.border}` }}
+            />
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5 pr-5">
+          <div className="text-[13px] font-bold zf-display truncate" style={{ color: titleColor }}>
+            {t.name}
+          </div>
+          {isDark && (
+            <span
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-bold rounded-full shrink-0"
+              style={{
+                backgroundColor: 'rgba(148, 163, 184, 0.2)',
+                color: '#E2E8F0',
+                border: '1px solid rgba(148, 163, 184, 0.35)',
+              }}
+            >
+              <Moon className="w-2.5 h-2.5" />
+              暗色
+            </span>
+          )}
+          {isModernTheme && !isDark && (
+            <span
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-bold rounded-full shrink-0"
+              style={{
+                backgroundColor: 'rgba(15, 23, 42, 0.06)',
+                color: '#334155',
+                border: '1px solid rgba(15, 23, 42, 0.1)',
+              }}
+            >
+              <Sun className="w-2.5 h-2.5" />
+              亮色
+            </span>
+          )}
+        </div>
+        <div className="text-[10px] mt-0.5 line-clamp-1" style={{ color: subColor }}>
+          {t.subtitle}
+        </div>
+        {active && (
+          <span
+            className="absolute top-2 right-2 w-4 h-4 flex items-center justify-center"
+            style={{
+              backgroundColor: t.preview.brand,
+              color: '#FFFFFF',
+              borderRadius: 'var(--r-chip)',
+            }}
+          >
+            <Check className="w-2.5 h-2.5" strokeWidth={3} />
+          </span>
+        )}
+      </button>
     );
   };
 
@@ -182,7 +365,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div
           className="px-4 pt-4 pb-3 border-b shrink-0"
           style={{
-            backgroundColor: 'var(--bg-card)',
+            backgroundColor: isModernStyle ? 'var(--glass-bg-strong, var(--bg-card))' : 'var(--bg-card)',
+            backdropFilter: isModernStyle ? 'blur(var(--glass-blur, 18px)) saturate(170%)' : undefined,
             borderColor: 'var(--border)',
             borderBottomWidth: 'var(--border-w)',
           }}
@@ -257,11 +441,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar pb-safe">
           {mode === 'personalization' ? (
             <>
-              {/* 模块 1：3 种界面风格实时切换 */}
+              {/* 模块 1：4 种界面风格实时切换（2x2 精致网格） */}
               <section className="zf-card p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="zf-eyebrow">INTERFACE STYLE</div>
+                    <div className="zf-eyebrow">INTERFACE STYLE · 4 SYSTEMS</div>
                     <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
                       界面风格体系
                     </h4>
@@ -269,7 +453,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <LayoutGrid className="w-4 h-4" style={{ color: 'var(--brand)' }} />
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
                   {uiStyles.map((st) => {
                     const active = uiStyleId === st.id;
                     return (
@@ -277,7 +461,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         key={st.id}
                         type="button"
                         onClick={() => handleSelectStyle(st.id, st.name)}
-                        className="relative p-2 text-left transition-all cursor-pointer"
+                        className="relative p-2.5 text-left transition-all cursor-pointer"
                         style={{
                           backgroundColor: active ? 'var(--brand-soft)' : 'var(--bg-card)',
                           border: `var(--border-w) solid ${active ? 'var(--brand)' : 'var(--border)'}`,
@@ -285,16 +469,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }}
                       >
                         {renderStyleMiniPreview(st.id)}
-                        <div className="text-[12px] font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>
-                          {st.name}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[12.5px] font-bold leading-tight truncate" style={{ color: 'var(--text-primary)' }}>
+                            {st.name}
+                          </span>
+                          {st.id === 'modern' && (
+                            <span
+                              className="px-1.5 py-0.2 text-[9px] font-semibold rounded-full shrink-0"
+                              style={{
+                                backgroundColor: 'var(--brand)',
+                                color: 'var(--text-on-brand, #FFFFFF)',
+                              }}
+                            >
+                              新
+                            </span>
+                          )}
                         </div>
-                        <div className="text-[9px] tracking-wider uppercase mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                        <div className="text-[9.5px] tracking-wider uppercase mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
                           {st.enName}
                         </div>
                         {active && (
                           <span
-                            className="absolute top-1.5 right-1.5 w-4 h-4 flex items-center justify-center text-white"
-                            style={{ backgroundColor: 'var(--brand)', borderRadius: 'var(--r-chip)' }}
+                            className="absolute top-2 right-2 w-4 h-4 flex items-center justify-center"
+                            style={{
+                              backgroundColor: 'var(--brand)',
+                              color: 'var(--text-on-brand, #FFFFFF)',
+                              borderRadius: 'var(--r-chip)',
+                            }}
                           >
                             <Check className="w-2.5 h-2.5" strokeWidth={3} />
                           </span>
@@ -308,111 +509,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </p>
               </section>
 
-              {/* 模块 2：4 套低饱和冷暖色盘实时切换 */}
-              <section className="zf-card p-4 space-y-3">
+              {/* 模块 2：6 套主题色盘实时切换（现代专属 + 低饱和暖调 + 低饱和冷调） */}
+              <section className="zf-card p-4 space-y-3.5">
                 <div>
-                  <div className="zf-eyebrow">COLOR PALETTE</div>
+                  <div className="zf-eyebrow">COLOR PALETTE · 6 THEMES</div>
                   <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    冷暖低饱和色盘
+                    主题色盘与暗色模式
                   </h4>
                 </div>
 
-                {/* 暖色 */}
-                <div className="space-y-2">
+                {/* 现代专属：晴空微光 / 午夜琉璃 */}
+                {modernThemes.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold flex items-center justify-between" style={{ color: 'var(--text-secondary)' }}>
+                      <span className="inline-flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--brand)' }} />
+                        现代专属 · 晴空微光 / 午夜琉璃
+                      </span>
+                      <span className="zf-eyebrow">MODERN</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {modernThemes.map((t) => renderThemeSwatchCard(t))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 低饱和暖调（3套） */}
+                <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
                   <div className="text-[11px] font-semibold flex items-center justify-between" style={{ color: 'var(--text-secondary)' }}>
-                    <span>暖色系 · 陶土、亚麻与蜜黄</span>
+                    <span>低饱和暖调 · 陶土、亚麻与蜜黄（{warmThemes.length}套）</span>
                     <span className="zf-eyebrow">WARM</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
-                    {warmThemes.map((t, idx) => {
-                      const active = themeId === t.id;
-                      const fullSpan = warmThemes.length % 2 === 1 && idx === warmThemes.length - 1;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => handleSelectTheme(t.id, t.name)}
-                          className={`relative p-3 text-left transition-all cursor-pointer ${fullSpan ? 'col-span-2' : ''}`}
-                          style={{
-                            backgroundColor: t.preview.bg,
-                            border: `${active ? '1.5px' : '1px'} solid ${active ? t.preview.brand : t.preview.border}`,
-                            borderRadius: 'var(--r-btn)',
-                          }}
-                        >
-                          <div className="flex items-center gap-1.5 mb-2">
-                            <span className="w-4 h-2.5 block" style={{ backgroundColor: t.preview.brand }} />
-                            <span className="w-3.5 h-2.5 block" style={{ backgroundColor: t.preview.accent }} />
-                            <span
-                              className="w-3.5 h-2.5 block"
-                              style={{ backgroundColor: t.preview.soft, border: `1px solid ${t.preview.border}` }}
-                            />
-                          </div>
-                          <div className="text-[13px] font-bold zf-display" style={{ color: '#1C1917' }}>
-                            {t.name}
-                          </div>
-                          <div className="text-[10px] mt-0.5 line-clamp-1" style={{ color: '#575049' }}>
-                            {t.subtitle}
-                          </div>
-                          {active && (
-                            <span
-                              className="absolute top-2 right-2 w-4 h-4 flex items-center justify-center text-white"
-                              style={{ backgroundColor: t.preview.brand, borderRadius: 'var(--r-chip)' }}
-                            >
-                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                    {warmThemes.map((t, idx) =>
+                      renderThemeSwatchCard(t, warmThemes.length % 2 === 1 && idx === warmThemes.length - 1)
+                    )}
                   </div>
                 </div>
 
-                {/* 冷色 */}
-                <div className="space-y-2 pt-1 border-t" style={{ borderColor: 'var(--border)' }}>
-                  <div className="text-[11px] font-semibold flex items-center justify-between pt-2" style={{ color: 'var(--text-secondary)' }}>
-                    <span>冷色系 · 深海岩蓝</span>
+                {/* 低饱和冷调（1套） */}
+                <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <div className="text-[11px] font-semibold flex items-center justify-between" style={{ color: 'var(--text-secondary)' }}>
+                    <span>低饱和冷调 · 深海岩蓝（{coolThemes.length}套）</span>
                     <span className="zf-eyebrow">COOL</span>
                   </div>
                   <div className={coolThemes.length === 1 ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'}>
-                    {coolThemes.map((t) => {
-                      const active = themeId === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => handleSelectTheme(t.id, t.name)}
-                          className="relative p-3 text-left transition-all cursor-pointer"
-                          style={{
-                            backgroundColor: t.preview.bg,
-                            border: `${active ? '1.5px' : '1px'} solid ${active ? t.preview.brand : t.preview.border}`,
-                            borderRadius: 'var(--r-btn)',
-                          }}
-                        >
-                          <div className="flex items-center gap-1.5 mb-2">
-                            <span className="w-4 h-2.5 block" style={{ backgroundColor: t.preview.brand }} />
-                            <span className="w-3.5 h-2.5 block" style={{ backgroundColor: t.preview.accent }} />
-                            <span
-                              className="w-3.5 h-2.5 block"
-                              style={{ backgroundColor: t.preview.soft, border: `1px solid ${t.preview.border}` }}
-                            />
-                          </div>
-                          <div className="text-[13px] font-bold zf-display" style={{ color: '#141D1B' }}>
-                            {t.name}
-                          </div>
-                          <div className="text-[10px] mt-0.5 line-clamp-1" style={{ color: '#495668' }}>
-                            {t.subtitle}
-                          </div>
-                          {active && (
-                            <span
-                              className="absolute top-2 right-2 w-4 h-4 flex items-center justify-center text-white"
-                              style={{ backgroundColor: t.preview.brand, borderRadius: 'var(--r-chip)' }}
-                            >
-                              <Check className="w-2.5 h-2.5" strokeWidth={3} />
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                    {coolThemes.map((t) => renderThemeSwatchCard(t))}
                   </div>
                 </div>
               </section>
@@ -787,9 +929,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onClose();
                           clearLocalCache();
                         }}
-                        className="flex-1 py-2 text-[12px] font-bold text-white cursor-pointer"
+                        className="flex-1 py-2 text-[12px] font-bold cursor-pointer"
                         style={{
                           backgroundColor: 'var(--danger)',
+                          color: 'var(--text-on-brand, #FFFFFF)',
                           borderRadius: 'var(--r-btn)',
                         }}
                       >

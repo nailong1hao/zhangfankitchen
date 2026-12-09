@@ -231,7 +231,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
             className="text-[10px] font-semibold px-2 py-0.5 shrink-0 whitespace-nowrap"
             style={{
               backgroundColor: 'var(--brand)',
-              color: '#FFFFFF',
+              color: 'var(--text-on-brand, #FFFFFF)',
               borderRadius: 'var(--r-chip)',
             }}
           >
@@ -343,14 +343,17 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
       {/* 烹饪中遮罩 */}
       {isCooking && (
         <div
-          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 backdrop-blur-xs animate-zf-fade"
-          style={{ backgroundColor: 'rgba(250, 248, 245, 0.86)' }}
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 animate-zf-fade"
+          style={{
+            backgroundColor: 'var(--glass-bg-strong, var(--nav-bg))',
+            backdropFilter: 'blur(12px)',
+          }}
         >
           <div
             className="w-10 h-10 flex items-center justify-center animate-pulse"
             style={{
               backgroundColor: 'var(--brand)',
-              color: '#FFFFFF',
+              color: 'var(--text-on-brand, #FFFFFF)',
               borderRadius: 'var(--r-btn)',
             }}
           >
@@ -409,9 +412,10 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                     e.stopPropagation();
                     togglePotIngredient(item.name);
                   }}
-                  className="absolute -top-1.5 -left-1.5 z-10 w-4 h-4 flex items-center justify-center text-white cursor-pointer transition-transform active:scale-90"
+                  className="absolute -top-1.5 -left-1.5 z-10 w-4 h-4 flex items-center justify-center cursor-pointer transition-transform active:scale-90"
                   style={{
                     backgroundColor: 'var(--danger)',
+                    color: 'var(--text-on-brand, #FFFFFF)',
                     borderRadius: '9999px',
                   }}
                 >
@@ -479,9 +483,10 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
             >
               {chosen && (
                 <span
-                  className="absolute top-1 right-1 w-3.5 h-3.5 flex items-center justify-center text-white"
+                  className="absolute top-1 right-1 w-3.5 h-3.5 flex items-center justify-center"
                   style={{
                     backgroundColor: 'var(--brand)',
+                    color: 'var(--text-on-brand, #FFFFFF)',
                     borderRadius: 'var(--r-chip)',
                   }}
                 >

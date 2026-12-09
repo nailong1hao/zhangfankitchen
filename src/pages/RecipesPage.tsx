@@ -54,6 +54,7 @@ const FLAVORS: FlavorTag[] = ['清淡', '家常', '香辣', '酸甜'];
 
 export const RecipesPage: React.FC = () => {
   const {
+    uiStyleId,
     recipes,
     ingredients,
     fridgeItems,
@@ -69,9 +70,11 @@ export const RecipesPage: React.FC = () => {
     switchTab,
   } = useApp();
 
+  const isModern = uiStyleId === 'modern';
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<FilterState>(DEFAULT_FILTER);
   const [draftFilter, setDraftFilter] = useState<FilterState>(DEFAULT_FILTER);
+  const [draftIngredientFilter, setDraftIngredientFilter] = useState<string | null>(null);
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
 
   const expiringNames = useMemo(
@@ -81,6 +84,7 @@ export const RecipesPage: React.FC = () => {
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
+    if (recipeIngredientFilter) count += 1;
     if (filter.sort !== 'recommend') count += 1;
     if (filter.cookMethod !== 'all') count += 1;
     if (filter.timeLimit !== 'all') count += 1;
@@ -88,29 +92,97 @@ export const RecipesPage: React.FC = () => {
     if (filter.difficulty !== 'all') count += 1;
     if (filter.flavor !== 'all') count += 1;
     return count;
-  }, [filter]);
+  }, [filter, recipeIngredientFilter]);
 
-  const ingredientMatchedIdSet = useMemo(() => {
-    if (!recipeIngredientFilter) return null;
+  const activeFilterTags = useMemo(() => {
+    const tags: Array<{
+      id: string;
+      label: string;
+      isIngredient?: boolean;
+      onRemove: () => void;
+    }> = [];
+
+    if (recipeIngredientFilter) {
+      tags.push({
+        id: 'ingredient',
+        label: `含食材：${recipeIngredientFilter}`,
+        isIngredient: true,
+        onRemove: () => setRecipeIngredientFilter(null),
+      });
+    }
+    if (filter.cookMethod !== 'all') {
+      tags.push({
+        id: 'cookMethod',
+        label: `烹饪方式：${filter.cookMethod}`,
+        onRemove: () => setFilter((f) => ({ ...f, cookMethod: 'all' })),
+      });
+    }
+    if (filter.timeLimit !== 'all') {
+      const timeLabel = TIME_OPTIONS.find((t) => t.id === filter.timeLimit)?.label ?? `${filter.timeLimit}分钟内`;
+      tags.push({
+        id: 'timeLimit',
+        label: `耗时：${timeLabel}`,
+        onRemove: () => setFilter((f) => ({ ...f, timeLimit: 'all' })),
+      });
+    }
+    if (filter.audience !== 'all') {
+      tags.push({
+        id: 'audience',
+        label: `人群：${filter.audience}`,
+        onRemove: () => setFilter((f) => ({ ...f, audience: 'all' })),
+      });
+    }
+    if (filter.difficulty !== 'all') {
+      tags.push({
+        id: 'difficulty',
+        label: `难度：${filter.difficulty}`,
+        onRemove: () => setFilter((f) => ({ ...f, difficulty: 'all' })),
+      });
+    }
+    if (filter.flavor !== 'all') {
+      tags.push({
+        id: 'flavor',
+        label: `口味：${filter.flavor}`,
+        onRemove: () => setFilter((f) => ({ ...f, flavor: 'all' })),
+      });
+    }
+    if (filter.sort !== 'recommend') {
+      const sortLabel = SORT_OPTIONS.find((s) => s.id === filter.sort)?.label ?? filter.sort;
+      tags.push({
+        id: 'sort',
+        label: `排序：${sortLabel}`,
+        onRemove: () => setFilter((f) => ({ ...f, sort: 'recommend' })),
+      });
+    }
+    return tags;
+  }, [filter, recipeIngredientFilter, setRecipeIngredientFilter]);
+
+  const getIngredientMatchedIdSet = (ingredientName: string | null) => {
+    if (!ingredientName) return null;
     const cat = ingredients.find(
       (i) =>
-        i.name === recipeIngredientFilter ||
-        i.name.includes(recipeIngredientFilter) ||
-        recipeIngredientFilter.includes(i.name)
+        i.name === ingredientName ||
+        i.name.includes(ingredientName) ||
+        ingredientName.includes(i.name)
     );
     return new Set(cat?.relatedRecipeIds ?? []);
-  }, [ingredients, recipeIngredientFilter]);
+  };
 
-  const applyFilterToRecipes = (targetFilter: FilterState, queryText: string) => {
+  const applyFilterToRecipes = (
+    targetFilter: FilterState,
+    queryText: string,
+    targetIngredientFilter: string | null
+  ) => {
     const q = queryText.trim().toLowerCase();
+    const matchedIds = getIngredientMatchedIdSet(targetIngredientFilter);
     const list = recipes.filter((r) => {
-      if (recipeIngredientFilter) {
+      if (targetIngredientFilter) {
         const matchByIng =
-          (ingredientMatchedIdSet?.has(r.id) ?? false) ||
+          (matchedIds?.has(r.id) ?? false) ||
           r.ingredients.some(
             (i) =>
-              i.name.includes(recipeIngredientFilter) ||
-              recipeIngredientFilter.includes(i.name)
+              i.name.includes(targetIngredientFilter) ||
+              targetIngredientFilter.includes(i.name)
           );
         if (!matchByIng) return false;
       }
@@ -167,13 +239,13 @@ export const RecipesPage: React.FC = () => {
   };
 
   const filteredRecipes = useMemo(
-    () => applyFilterToRecipes(filter, searchQuery),
-    [filter, searchQuery, recipes, recentRecipeIds, recipeIngredientFilter, ingredientMatchedIdSet]
+    () => applyFilterToRecipes(filter, searchQuery, recipeIngredientFilter),
+    [filter, searchQuery, recipes, ingredients, recentRecipeIds, recipeIngredientFilter]
   );
 
   const draftPreviewCount = useMemo(
-    () => applyFilterToRecipes(draftFilter, searchQuery).length,
-    [draftFilter, searchQuery, recipes, recentRecipeIds, recipeIngredientFilter, ingredientMatchedIdSet]
+    () => applyFilterToRecipes(draftFilter, searchQuery, draftIngredientFilter).length,
+    [draftFilter, searchQuery, recipes, ingredients, recentRecipeIds, draftIngredientFilter]
   );
 
   // 根据冰箱库存实时计算推荐专区
@@ -196,17 +268,20 @@ export const RecipesPage: React.FC = () => {
 
   const openFilterDrawer = () => {
     setDraftFilter(filter);
+    setDraftIngredientFilter(recipeIngredientFilter);
     setShowFilterDrawer(true);
   };
 
   const handleConfirmFilter = () => {
     setFilter(draftFilter);
+    setRecipeIngredientFilter(draftIngredientFilter);
     setShowFilterDrawer(false);
   };
 
   const handleResetAll = () => {
     setFilter(DEFAULT_FILTER);
     setDraftFilter(DEFAULT_FILTER);
+    setDraftIngredientFilter(null);
     setSearchQuery('');
     setRecipeIngredientFilter(null);
   };
@@ -301,7 +376,7 @@ export const RecipesPage: React.FC = () => {
                     borderRadius: 'var(--r-chip)',
                   }}
                 >
-                  库存 {match.matched.length}/{match.totalMain}
+                  冰箱已有 {match.matched.length}/{match.totalMain}
                 </span>
               )}
             </div>
@@ -329,7 +404,19 @@ export const RecipesPage: React.FC = () => {
       {/* 顶栏搜索 + 右侧漏斗多维筛选按钮（3-1） */}
       <header
         className="shrink-0 pt-safe px-4 pb-3 border-b"
-        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
+        style={
+          isModern
+            ? {
+                backgroundColor: 'var(--glass-bg-strong)',
+                backdropFilter: 'blur(var(--glass-blur, 18px)) saturate(175%)',
+                WebkitBackdropFilter: 'blur(var(--glass-blur, 18px)) saturate(175%)',
+                borderColor: 'var(--glass-border, var(--border))',
+              }
+            : {
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border)',
+              }
+        }
       >
         <div className="flex items-end justify-between mb-2.5">
           <div>
@@ -391,7 +478,7 @@ export const RecipesPage: React.FC = () => {
               <span
                 className="zf-num min-w-[16px] h-4 px-1 text-[10px] font-bold flex items-center justify-center"
                 style={{
-                  backgroundColor: '#FFFFFF',
+                  backgroundColor: 'var(--bg-card)',
                   color: 'var(--brand-strong)',
                   borderRadius: 'var(--r-chip)',
                 }}
@@ -401,6 +488,75 @@ export const RecipesPage: React.FC = () => {
             )}
           </button>
         </div>
+
+        {/* 醒目「已选筛选标签条」：每一项均可点击 × 独立取消，右侧一键清空全部 */}
+        {activeFilterTags.length > 0 && (
+          <div
+            className="mt-2.5 px-2.5 py-2 flex items-center gap-2 border"
+            style={{
+              backgroundColor: 'var(--bg-soft)',
+              borderColor: recipeIngredientFilter ? 'var(--brand)' : 'var(--border-strong)',
+              borderRadius: 'var(--r-btn)',
+            }}
+            aria-label="已选筛选条件"
+          >
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {activeFilterTags.map((tag) => (
+                <span
+                  key={tag.id}
+                  className="shrink-0 inline-flex items-center gap-1 pl-2 pr-1 py-0.5 text-[11px] font-semibold"
+                  style={
+                    tag.isIngredient
+                      ? {
+                          backgroundColor: 'var(--brand)',
+                          color: 'var(--text-on-brand, #FFFFFF)',
+                          borderRadius: 'var(--r-chip)',
+                        }
+                      : {
+                          backgroundColor: 'var(--brand-soft)',
+                          color: 'var(--brand-strong)',
+                          border: '1px solid var(--brand)',
+                          borderRadius: 'var(--r-chip)',
+                        }
+                  }
+                >
+                  <span>{tag.label}</span>
+                  <button
+                    type="button"
+                    onClick={tag.onRemove}
+                    aria-label={`取消筛选：${tag.label}`}
+                    className="w-4 h-4 inline-flex items-center justify-center rounded-full cursor-pointer transition-opacity hover:opacity-80"
+                    style={
+                      tag.isIngredient
+                        ? {
+                            backgroundColor: 'rgba(255, 255, 255, 0.22)',
+                            color: 'var(--text-on-brand, #FFFFFF)',
+                          }
+                        : {
+                            backgroundColor: 'var(--bg-card)',
+                            color: 'var(--brand-strong)',
+                          }
+                    }
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold cursor-pointer"
+              style={{
+                backgroundColor: 'var(--danger-soft)',
+                color: 'var(--danger)',
+                borderRadius: 'var(--r-chip)',
+              }}
+            >
+              <RotateCcw className="w-3 h-3" /> 清空全部
+            </button>
+          </div>
+        )}
 
         {/* 快捷场景标签 */}
         <div className="flex items-center gap-1.5 mt-2.5 overflow-x-auto no-scrollbar">
@@ -459,49 +615,7 @@ export const RecipesPage: React.FC = () => {
               {chip.label}
             </button>
           ))}
-          {(activeFilterCount > 0 || recipeIngredientFilter) && (
-            <button
-              type="button"
-              onClick={handleResetAll}
-              className="shrink-0 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold cursor-pointer"
-              style={{
-                backgroundColor: 'var(--danger-soft)',
-                color: 'var(--danger)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
-              <RotateCcw className="w-3 h-3" /> 清空
-            </button>
-          )}
         </div>
-
-        {/* 食材联动筛选提示条 */}
-        {recipeIngredientFilter && (
-          <div
-            className="mt-2.5 px-3 py-2 flex items-center justify-between gap-2 border"
-            style={{
-              backgroundColor: 'var(--brand-soft)',
-              borderColor: 'var(--brand)',
-              borderRadius: 'var(--r-btn)',
-            }}
-          >
-            <div className="text-[11.5px] font-semibold truncate" style={{ color: 'var(--brand-strong)' }}>
-              正在筛选包含「{recipeIngredientFilter}」的全部食谱（共 {filteredRecipes.length} 道）
-            </div>
-            <button
-              type="button"
-              onClick={() => setRecipeIngredientFilter(null)}
-              className="inline-flex items-center gap-0.5 text-[11px] font-bold shrink-0 px-2 py-0.5 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                color: 'var(--brand-strong)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
-              <X className="w-3 h-3" /> 显示全部
-            </button>
-          </div>
-        )}
       </header>
 
       {/* 主滚动列表 */}
@@ -585,9 +699,10 @@ export const RecipesPage: React.FC = () => {
                       <FoodArt kind={recipe.art} className="w-full h-24" />
                       {usesExpiring && (
                         <span
-                          className="absolute top-1.5 left-1.5 text-[9px] font-semibold px-1.5 py-0.5 text-white"
+                          className="absolute top-1.5 left-1.5 text-[9px] font-semibold px-1.5 py-0.5"
                           style={{
                             backgroundColor: 'var(--danger)',
+                            color: 'var(--text-on-brand, #FFFFFF)',
                             borderRadius: 'var(--r-chip)',
                           }}
                         >
@@ -657,23 +772,30 @@ export const RecipesPage: React.FC = () => {
       {showFilterDrawer && (
         <div
           className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade"
-          style={{ backgroundColor: 'rgba(20, 18, 16, 0.5)' }}
+          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
           onClick={() => setShowFilterDrawer(false)}
         >
           <div
-            className="w-full max-h-[86%] flex flex-col overflow-hidden animate-zf-pop"
+            className="zf-modal w-full max-h-[86%] flex flex-col overflow-hidden animate-zf-pop"
             style={{
-              backgroundColor: 'var(--bg-page)',
-              borderTop: 'var(--border-w) solid var(--border-strong)',
-              borderTopLeftRadius: 'var(--r-modal)',
-              borderTopRightRadius: 'var(--r-modal)',
-              boxShadow: 'var(--shadow-float)',
+              borderBottomLeftRadius: 0,
+              borderBottomRightRadius: 0,
+              borderLeft: 'none',
+              borderRight: 'none',
+              borderBottom: 'none',
             }}
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="shrink-0 pt-2 pb-1 flex justify-center">
+              <span
+                className="w-10 h-1 rounded-full"
+                style={{ backgroundColor: 'var(--border-strong)' }}
+              />
+            </div>
+
             <div
-              className="shrink-0 px-4 py-3.5 border-b flex items-center justify-between"
-              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
+              className="shrink-0 px-4 pb-3 pt-1 border-b flex items-center justify-between"
+              style={{ borderColor: 'var(--border)' }}
             >
               <div>
                 <div className="zf-eyebrow">MULTI-FILTER</div>
@@ -684,6 +806,7 @@ export const RecipesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowFilterDrawer(false)}
+                aria-label="关闭筛选抽屉"
                 className="w-8 h-8 flex items-center justify-center cursor-pointer"
                 style={{
                   backgroundColor: 'var(--bg-soft)',
@@ -696,16 +819,59 @@ export const RecipesPage: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-4 no-scrollbar">
+              {/* 外部食材联动筛选状态提示与取消 */}
+              {draftIngredientFilter && (
+                <div
+                  className="px-3 py-2 flex items-center justify-between gap-2 border"
+                  style={{
+                    backgroundColor: 'var(--brand-soft)',
+                    borderColor: 'var(--brand)',
+                    borderRadius: 'var(--r-btn)',
+                  }}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold" style={{ color: 'var(--brand-strong)' }}>
+                      当前含食材限定：{draftIngredientFilter}
+                    </div>
+                    <div className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                      可单独取消，或点左下角「重置全部」一并清除
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDraftIngredientFilter(null)}
+                    className="shrink-0 inline-flex items-center gap-0.5 px-2 py-1 text-[10.5px] font-bold cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--bg-card)',
+                      color: 'var(--brand-strong)',
+                      borderRadius: 'var(--r-chip)',
+                    }}
+                  >
+                    <X className="w-3 h-3" /> 取消食材
+                  </button>
+                </div>
+              )}
+
               <div>
-                <div className="text-xs font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
-                  排序依据
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                    排序依据
+                  </span>
+                  <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                    再次点击可恢复「综合推荐」
+                  </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {SORT_OPTIONS.map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setDraftFilter((d) => ({ ...d, sort: opt.id }))}
+                      onClick={() =>
+                        setDraftFilter((d) => ({
+                          ...d,
+                          sort: d.sort === opt.id && opt.id !== 'recommend' ? 'recommend' : opt.id,
+                        }))
+                      }
                       className={`py-2 px-3 text-xs font-semibold justify-center cursor-pointer ${
                         draftFilter.sort === opt.id ? 'zf-chip-active' : 'zf-chip'
                       }`}
@@ -829,14 +995,19 @@ export const RecipesPage: React.FC = () => {
 
             <div
               className="shrink-0 px-4 py-3 border-t pb-safe flex items-center gap-2.5"
-              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
+              style={{ borderColor: 'var(--border)' }}
             >
               <button
                 type="button"
-                onClick={() => setDraftFilter(DEFAULT_FILTER)}
-                className="zf-btn-secondary px-5 py-2.5 text-xs font-semibold cursor-pointer"
+                onClick={() => {
+                  setDraftFilter(DEFAULT_FILTER);
+                  setDraftIngredientFilter(null);
+                }}
+                className="zf-btn-secondary px-4 py-2.5 text-xs font-semibold cursor-pointer inline-flex items-center gap-1"
+                title="重置全部筛选条件（含食材筛选与排序）"
               >
-                重置
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{draftIngredientFilter ? '重置全部（含食材）' : '重置全部'}</span>
               </button>
               <button
                 type="button"

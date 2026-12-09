@@ -30,6 +30,7 @@ const QUICK_TOPICS = [
 
 export const CommunityPage: React.FC = () => {
   const {
+    uiStyleId,
     profile,
     posts,
     notifications,
@@ -42,6 +43,8 @@ export const CommunityPage: React.FC = () => {
     toggleFavorite,
     toggleFriend,
   } = useApp();
+
+  const isModernStyle = uiStyleId === 'modern';
 
   const [tab, setTab] = useState<CommunityTab>('discover');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -233,7 +236,9 @@ export const CommunityPage: React.FC = () => {
       <header
         className="shrink-0 pt-safe px-3.5 pb-2 border-b z-20"
         style={{
-          backgroundColor: 'var(--bg-card)',
+          backgroundColor: isModernStyle ? 'var(--glass-bg-strong, var(--bg-card))' : 'var(--bg-card)',
+          backdropFilter: isModernStyle ? 'blur(var(--glass-blur, 18px)) saturate(175%)' : undefined,
+          WebkitBackdropFilter: isModernStyle ? 'blur(var(--glass-blur, 18px)) saturate(175%)' : undefined,
           borderColor: 'var(--border)',
           borderBottomWidth: 'var(--border-w)',
         }}
@@ -308,8 +313,12 @@ export const CommunityPage: React.FC = () => {
               <Store className="w-[16px] h-[16px]" strokeWidth={1.9} />
               {cartCount > 0 && (
                 <span
-                  className="absolute -top-1.5 -right-1.5 min-w-[15px] h-[15px] px-1 text-[9px] font-bold text-white flex items-center justify-center zf-num"
-                  style={{ backgroundColor: 'var(--brand)', borderRadius: 'var(--r-chip)' }}
+                  className="absolute -top-1.5 -right-1.5 min-w-[15px] h-[15px] px-1 text-[9px] font-bold flex items-center justify-center zf-num"
+                  style={{
+                    backgroundColor: 'var(--brand)',
+                    color: 'var(--text-on-brand, #FFFFFF)',
+                    borderRadius: 'var(--r-chip)',
+                  }}
                 >
                   {cartCount}
                 </span>
@@ -331,9 +340,10 @@ export const CommunityPage: React.FC = () => {
               <Bell className="w-[16px] h-[16px]" strokeWidth={1.9} />
               {unreadNotificationCount > 0 && (
                 <span
-                  className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 text-[9.5px] font-bold text-white flex items-center justify-center zf-num"
+                  className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 text-[9.5px] font-bold flex items-center justify-center zf-num"
                   style={{
                     backgroundColor: 'var(--danger)',
+                    color: 'var(--text-on-brand, #FFFFFF)',
                     borderRadius: 'var(--r-chip)',
                     border: '1px solid var(--bg-card)',
                   }}
@@ -404,7 +414,9 @@ export const CommunityPage: React.FC = () => {
               <button
                 key={topic}
                 type="button"
-                onClick={() => setActiveTopic(topic)}
+                onClick={() =>
+                  setActiveTopic((prev) => (prev === topic && topic !== '全部' ? '全部' : topic))
+                }
                 className={`px-2.5 py-1 text-[11.5px] font-medium shrink-0 cursor-pointer ${
                   active ? 'zf-chip-active' : 'zf-chip'
                 }`}
@@ -457,13 +469,16 @@ export const CommunityPage: React.FC = () => {
         )}
       </div>
 
-      {/* 底部居中建筑感矩形「+ 发布」按钮（与右下角 FloatingChef 徽标条成对呼应） */}
+      {/* 底部居中「+ 发布」按钮（modern 风格自动呈现圆润柔光胶囊） */}
       <button
         type="button"
         onClick={() => setPublishOpen(true)}
         aria-label="发布社区作品"
         className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-4 h-9 zf-btn-primary cursor-pointer"
-        style={{ boxShadow: 'var(--shadow-float)' }}
+        style={{
+          boxShadow: isModernStyle ? 'var(--glow-brand, var(--shadow-float))' : 'var(--shadow-float)',
+          borderRadius: isModernStyle ? '999px' : undefined,
+        }}
       >
         <Plus className="w-4 h-4" strokeWidth={2.4} />
         <span className="text-[12.5px] font-semibold tracking-wider">发布</span>
@@ -472,8 +487,8 @@ export const CommunityPage: React.FC = () => {
       {/* 好友/互动消息弹窗 */}
       {notifOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-          style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+          className="absolute inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
+          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
           onClick={() => setNotifOpen(false)}
         >
           <div

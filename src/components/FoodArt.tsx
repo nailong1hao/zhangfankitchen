@@ -1,4 +1,5 @@
 import React from 'react';
+import { useApp } from '../context/AppContext';
 import type { FoodArtKind } from '../types';
 
 interface FoodArtProps {
@@ -51,7 +52,18 @@ export const FoodArt: React.FC<FoodArtProps> = ({
   rounded,
   showSteam = false,
 }) => {
-  const pal = EDITORIAL_PALETTES[kind] ?? EDITORIAL_PALETTES['tomato-egg'];
+  const { currentTheme } = useApp();
+  const isDark = Boolean(currentTheme.isDark);
+  const basePal = EDITORIAL_PALETTES[kind] ?? EDITORIAL_PALETTES['tomato-egg'];
+  const pal = isDark
+    ? {
+        ...basePal,
+        paper: 'var(--art-bg-1, #1A263D)',
+        wash: 'var(--art-bg-2, #233250)',
+        vessel: '#1C2A44',
+        ink: '#D5E0EE',
+      }
+    : basePal;
 
   const renderStillLife = () => {
     switch (kind) {
@@ -206,7 +218,12 @@ export const FoodArt: React.FC<FoodArtProps> = ({
         borderRadius: rounded ? undefined : 'var(--r-media)',
       }}
     >
-      <svg viewBox="0 0 200 144" className="w-full h-full block" aria-hidden="true">
+      <svg
+        viewBox="0 0 200 144"
+        className="w-full h-full block"
+        style={isDark ? { filter: 'brightness(1.14) saturate(1.08)' } : undefined}
+        aria-hidden="true"
+      >
         {/* 细网格参考线 */}
         <line x1="16" y1="16" x2="184" y2="16" stroke={pal.ink} strokeWidth="0.6" strokeOpacity="0.14" />
         <line x1="16" y1="128" x2="184" y2="128" stroke={pal.ink} strokeWidth="0.6" strokeOpacity="0.14" />
@@ -250,6 +267,9 @@ export const ChefMascot: React.FC<ChefMascotProps> = ({
   size = 40,
   className = '',
 }) => {
+  const { uiStyleId } = useApp();
+  const frameRadius = uiStyleId === 'modern' ? 12 : uiStyleId === 'swiss' ? 1 : 4;
+
   return (
     <svg
       width={size}
@@ -264,7 +284,7 @@ export const ChefMascot: React.FC<ChefMascotProps> = ({
         y="3"
         width="42"
         height="42"
-        rx="4"
+        rx={frameRadius}
         fill="var(--bg-soft)"
         stroke="var(--border-strong)"
         strokeWidth="1.4"

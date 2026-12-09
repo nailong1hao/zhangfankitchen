@@ -392,9 +392,10 @@ export const SeasonalEatPage: React.FC = () => {
                       )}
                       <div className="absolute top-2.5 left-3 flex items-center gap-1.5">
                         <span
-                          className="px-2 py-0.5 text-[10px] font-bold text-white"
+                          className="px-2 py-0.5 text-[10px] font-bold"
                           style={{
                             backgroundColor: dish.isOfficial ? 'var(--brand)' : 'var(--surface-contrast)',
+                            color: dish.isOfficial ? 'var(--text-on-brand, #FFFFFF)' : 'var(--surface-contrast-text)',
                             borderRadius: 'var(--r-chip)',
                           }}
                         >

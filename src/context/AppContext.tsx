@@ -1,8 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  DEFAULT_HOME_FILTER_TAGS,
+  DEFAULT_MOOD_TAGS,
   DEFAULT_USER_PROFILE,
   FITNESS_GOAL_META,
   FITNESS_MEAL_POOL,
+  inferIngredientCategory,
   INITIAL_CHALLENGES,
   INITIAL_CHECKINS,
   INITIAL_CREATIVES,
@@ -33,10 +36,15 @@ import type {
   FitnessGoalType,
   FoodArtKind,
   FridgeItem,
+  GestureFeedback,
+  GestureMode,
+  HomeFilterTag,
   Ingredient,
+  IngredientCategory,
   MarketItem,
   MealOption,
   MealSlot,
+  MoodTagItem,
   NotificationItem,
   OrderItem,
   Recipe,
@@ -128,7 +136,7 @@ const INITIAL_CHAT: ChatMessage[] = [
 ];
 
 export interface AppContextValue {
-  // 主题与界面风格（3 种风格 × 4 套低饱和冷暖色盘）
+  // 主题与界面风格（4 种风格 × 6 套现代及低饱和冷暖色盘）
   themeId: ThemeId;
   currentTheme: ThemeConfig;
   themes: ThemeConfig[];
@@ -161,6 +169,15 @@ export interface AppContextValue {
   // 食谱与食材/冰箱
   recipes: Recipe[];
   ingredients: Ingredient[];
+  addCustomIngredient: (data: {
+    name: string;
+    category?: IngredientCategory;
+    emoji?: string;
+    defaultShelfDays?: number;
+    unit?: string;
+    nutritionHint?: string;
+    relatedRecipeIds?: string[];
+  }) => Ingredient;
   fridgeItems: FridgeItem[];
   recentRecipeIds: string[];
   basketNames: string[];
@@ -176,6 +193,22 @@ export interface AppContextValue {
   toggleBasketItem: (name: string) => void;
   setBasketNames: (names: string[]) => void;
   clearBasket: () => void;
+
+  // 首页标签化筛选与心情标签
+  moodTags: MoodTagItem[];
+  addMoodTag: (label: string, hint?: string) => MoodTagItem | null;
+  removeMoodTag: (id: string) => void;
+  homeFilterTags: HomeFilterTag[];
+  addHomeFilterTag: (label: string) => HomeFilterTag | null;
+  removeHomeFilterTag: (id: string) => void;
+
+  // 全局手势控屏状态
+  gestureEnabled: boolean;
+  setGestureEnabled: (enabled: boolean) => void;
+  gestureMode: GestureMode;
+  setGestureMode: (mode: GestureMode) => void;
+  lastGestureFeedback: GestureFeedback | null;
+  reportGestureFeedback: (action: string, label: string) => void;
 
   // 健身一日食谱
   activeMealPlans: Record<FitnessGoalType, DailyMealPlan>;
@@ -266,12 +299,13 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [themeId, setThemeIdState] = useState<ThemeId>(() => {
-    const saved = readStorage<string>('theme', 'warm-caramel');
-    return THEMES.some((t) => t.id === saved) ? (saved as ThemeId) : 'warm-caramel';
+    const saved = readStorage<string>('theme_v2', 'modern-glass-light');
+    return THEMES.some((t) => t.id === saved) ? (saved as ThemeId) : 'modern-glass-light';
   });
-  const [uiStyleId, setUiStyleIdState] = useState<UiStyleId>(() =>
-    readStorage<UiStyleId>('style', 'editorial')
-  );
+  const [uiStyleId, setUiStyleIdState] = useState<UiStyleId>(() => {
+    const saved = readStorage<string>('style_v2', 'modern');
+    return UI_STYLES.some((s) => s.id === saved) ? (saved as UiStyleId) : 'modern';
+  });
   const [profile, setProfile] = useState<UserProfile>(() =>
     readStorage<UserProfile>('profile', DEFAULT_USER_PROFILE)
   );
@@ -282,7 +316,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLandscapeMode, setIsLandscapeMode] = useState(false);
 
   const [recipes] = useState<Recipe[]>(INITIAL_RECIPES);
-  const [ingredients] = useState<Ingredient[]>(INITIAL_INGREDIENTS);
+  const [customIngredients, setCustomIngredients] = useState<Ingredient[]>(() =>
+    readStorage<Ingredient[]>('custom_ingredients', [])
+  );
+  const ingredients = useMemo<Ingredient[]>(() => {
+    const builtInNames = new Set(INITIAL_INGREDIENTS.map((item) => item.name));
+    const uniqueCustom = customIngredients.filter((item) => !builtInNames.has(item.name));
+    return [...uniqueCustom, ...INITIAL_INGREDIENTS];
+  }, [customIngredients]);
   const [fridgeItems, setFridgeItems] = useState<FridgeItem[]>(() =>
     readStorage<FridgeItem[]>('fridge', INITIAL_FRIDGE_ITEMS)
   );
@@ -293,6 +334,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     readStorage<string[]>('basket', ['番茄', '鸡蛋'])
   );
   const [recipeIngredientFilter, setRecipeIngredientFilter] = useState<string | null>(null);
+
+  const [moodTags, setMoodTags] = useState<MoodTagItem[]>(() =>
+    readStorage<MoodTagItem[]>('mood_tags', DEFAULT_MOOD_TAGS)
+  );
+  const [homeFilterTags, setHomeFilterTags] = useState<HomeFilterTag[]>(() =>
+    readStorage<HomeFilterTag[]>('home_filter_tags', DEFAULT_HOME_FILTER_TAGS)
+  );
+
+  const [gestureEnabled, setGestureEnabledState] = useState<boolean>(false);
+  const [gestureMode, setGestureModeState] = useState<GestureMode>('global');
+  const [lastGestureFeedback, setLastGestureFeedback] = useState<GestureFeedback | null>(null);
 
   const [activeMealPlans, setActiveMealPlans] = useState<Record<FitnessGoalType, DailyMealPlan>>(
     () => readStorage<Record<FitnessGoalType, DailyMealPlan>>('meal_plans', buildInitialMealPlans())
@@ -388,27 +440,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [uiStyleId]
   );
 
-  // 同步 HTML 主题属性与状态栏颜色
+  // 同步 HTML 主题属性、色彩模式与状态栏颜色
   useEffect(() => {
+    const colorScheme = currentTheme.isDark ? 'dark' : 'light';
     document.documentElement.dataset.theme = themeId;
+    document.documentElement.dataset.colorScheme = colorScheme;
+    document.documentElement.style.colorScheme = colorScheme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute('content', currentTheme.themeColor);
     }
-    writeStorage('theme', themeId);
+    writeStorage('theme_v2', themeId);
   }, [themeId, currentTheme]);
 
   // 同步 HTML 界面风格属性
   useEffect(() => {
     document.documentElement.dataset.style = uiStyleId;
-    writeStorage('style', uiStyleId);
+    writeStorage('style_v2', uiStyleId);
   }, [uiStyleId]);
 
   // 持久化核心业务数据
   useEffect(() => writeStorage('profile', profile), [profile]);
+  useEffect(() => writeStorage('custom_ingredients', customIngredients), [customIngredients]);
   useEffect(() => writeStorage('fridge', fridgeItems), [fridgeItems]);
   useEffect(() => writeStorage('recent_recipes', recentRecipeIds), [recentRecipeIds]);
   useEffect(() => writeStorage('basket', basketNames), [basketNames]);
+  useEffect(() => writeStorage('mood_tags', moodTags), [moodTags]);
+  useEffect(() => writeStorage('home_filter_tags', homeFilterTags), [homeFilterTags]);
   useEffect(() => writeStorage('meal_plans', activeMealPlans), [activeMealPlans]);
   useEffect(() => writeStorage('saved_meal_plans', savedMealPlanRecords), [savedMealPlanRecords]);
   useEffect(() => writeStorage('challenges', challenges), [challenges]);
@@ -583,10 +641,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [fridgeItems]
   );
 
+  const addCustomIngredient = useCallback(
+    (data: {
+      name: string;
+      category?: IngredientCategory;
+      emoji?: string;
+      defaultShelfDays?: number;
+      unit?: string;
+      nutritionHint?: string;
+      relatedRecipeIds?: string[];
+    }): Ingredient => {
+      const cleanName = data.name.trim();
+      const existing = ingredients.find((item) => item.name === cleanName);
+      if (existing) {
+        showToast(`食材大全中已有「${cleanName}」`, 'info');
+        return existing;
+      }
+      const inferred = inferIngredientCategory(cleanName);
+      const created: Ingredient = {
+        id: `ing-custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        name: cleanName || '自定义食材',
+        category: data.category ?? inferred.category,
+        emoji: data.emoji?.trim() || inferred.emoji,
+        defaultShelfDays: data.defaultShelfDays ?? inferred.defaultShelfDays,
+        unit: data.unit?.trim() || '份',
+        nutritionHint: data.nutritionHint?.trim() || '自定义食材，灵活搭配家常好味',
+        relatedRecipeIds: data.relatedRecipeIds ?? [],
+        isCustom: true,
+      };
+      setCustomIngredients((prev) => [created, ...prev]);
+      showToast(`已将「${created.name}」收录进食材大全`, 'success');
+      return created;
+    },
+    [ingredients, showToast]
+  );
+
   const addFridgeItem = useCallback(
     (item: Omit<FridgeItem, 'id' | 'addedAt'>) => {
       const created: FridgeItem = {
         ...item,
+        quantity: item.quantity?.trim() ?? '',
         id: `fr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         addedAt: '刚刚',
       };
@@ -599,7 +693,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateFridgeItem = useCallback(
     (id: string, patch: Partial<FridgeItem>) => {
       setFridgeItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
-      showToast('食材保质期/数量已更新', 'success');
+      showToast('食材保质期已更新', 'success');
     },
     [showToast]
   );
@@ -611,6 +705,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [showToast]
   );
+
+  const addMoodTag = useCallback(
+    (label: string, hint?: string): MoodTagItem | null => {
+      const cleanLabel = label.trim();
+      if (!cleanLabel) return null;
+      if (moodTags.some((t) => t.label === cleanLabel)) {
+        showToast(`心情标签「${cleanLabel}」已存在`, 'info');
+        return null;
+      }
+      const created: MoodTagItem = {
+        id: `mood-custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        label: cleanLabel,
+        hint: hint?.trim() || `按「${cleanLabel}」此刻状态，为你挑选合拍的家常治愈菜`,
+        keywords: [cleanLabel],
+        isCustom: true,
+      };
+      setMoodTags((prev) => [...prev, created]);
+      showToast(`已添加心情标签「${cleanLabel}」`, 'success');
+      return created;
+    },
+    [moodTags, showToast]
+  );
+
+  const removeMoodTag = useCallback(
+    (id: string) => {
+      setMoodTags((prev) => prev.filter((t) => t.id !== id));
+      showToast('已移除该心情标签', 'info');
+    },
+    [showToast]
+  );
+
+  const addHomeFilterTag = useCallback(
+    (label: string): HomeFilterTag | null => {
+      const cleanLabel = label.trim();
+      if (!cleanLabel) return null;
+      if (homeFilterTags.some((t) => t.label === cleanLabel)) {
+        showToast(`筛选标签「${cleanLabel}」已存在`, 'info');
+        return null;
+      }
+      const created: HomeFilterTag = {
+        id: `hf-custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        label: cleanLabel,
+        group: 'custom',
+        keywords: [cleanLabel],
+        isCustom: true,
+      };
+      setHomeFilterTags((prev) => [...prev, created]);
+      showToast(`已添加首页标签「${cleanLabel}」`, 'success');
+      return created;
+    },
+    [homeFilterTags, showToast]
+  );
+
+  const removeHomeFilterTag = useCallback(
+    (id: string) => {
+      setHomeFilterTags((prev) => prev.filter((t) => t.id !== id));
+      showToast('已移除该筛选标签', 'info');
+    },
+    [showToast]
+  );
+
+  const setGestureEnabled = useCallback((enabled: boolean) => {
+    setGestureEnabledState(enabled);
+  }, []);
+
+  const setGestureMode = useCallback((mode: GestureMode) => {
+    setGestureModeState(mode);
+  }, []);
+
+  const reportGestureFeedback = useCallback((action: string, label: string) => {
+    setLastGestureFeedback({ action, label, ts: Date.now() });
+  }, []);
 
   const toggleBasketItem = useCallback((name: string) => {
     setBasketNamesState((prev) =>
@@ -1217,12 +1383,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.removeItem(key);
       }
     });
-    setThemeIdState('warm-caramel');
-    setUiStyleIdState('editorial');
+    setThemeIdState('modern-glass-light');
+    setUiStyleIdState('modern');
     setProfile(DEFAULT_USER_PROFILE);
+    setCustomIngredients([]);
     setFridgeItems(INITIAL_FRIDGE_ITEMS);
     setBasketNamesState(['番茄', '鸡蛋']);
     setRecipeIngredientFilter(null);
+    setMoodTags(DEFAULT_MOOD_TAGS);
+    setHomeFilterTags(DEFAULT_HOME_FILTER_TAGS);
+    setGestureEnabledState(false);
+    setGestureModeState('global');
+    setLastGestureFeedback(null);
     setActiveMealPlans(buildInitialMealPlans());
     setChallenges(INITIAL_CHALLENGES);
     setCreatives(INITIAL_CREATIVES);
@@ -1268,6 +1440,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addShowcaseItem,
     recipes,
     ingredients,
+    addCustomIngredient,
     fridgeItems,
     recentRecipeIds,
     basketNames,
@@ -1283,6 +1456,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleBasketItem,
     setBasketNames,
     clearBasket,
+    moodTags,
+    addMoodTag,
+    removeMoodTag,
+    homeFilterTags,
+    addHomeFilterTag,
+    removeHomeFilterTag,
+    gestureEnabled,
+    setGestureEnabled,
+    gestureMode,
+    setGestureMode,
+    lastGestureFeedback,
+    reportGestureFeedback,
     activeMealPlans,
     savedMealPlanRecords,
     getMealPlan,

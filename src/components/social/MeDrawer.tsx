@@ -539,7 +539,10 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
             >
               <div
                 className="w-36 h-36 mx-auto border border-dashed flex flex-col items-center justify-center gap-2"
-                style={{ borderColor: 'rgba(255,255,255,0.45)', borderRadius: 'var(--r-btn)' }}
+                style={{
+                  borderColor: 'color-mix(in srgb, var(--surface-contrast-text) 45%, transparent)',
+                  borderRadius: 'var(--r-btn)',
+                }}
               >
                 <QrCode className="w-12 h-12 opacity-90" />
                 <span className="text-[10.5px] opacity-75">对准条码或好友名片</span>
@@ -584,8 +587,8 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
           <div className="space-y-2.5">
             {[
               {
-                q: '如何切换 3 种界面风格与 4 套冷暖色盘？',
-                a: '在「我的 → 右上角 ≡ → 个性化设置」中可实时切换杂志编辑/器物轻奢/瑞士直角风格及 4 套低饱和冷暖色盘。',
+                q: '如何切换 4 种界面风格与 6 套主题色盘（含暗色模式）？',
+                a: '在「我的 → 右上角 ≡ → 个性化设置」或首页右上角快捷外观浮层中，可实时切换现代柔光 / 杂志编辑 / 器物轻奢 / 瑞士直角风格，以及晴空微光、午夜琉璃（暗色）与 4 套低饱和冷暖色盘。',
               },
               {
                 q: '小厨 AI 助手需要配置 API 吗？',
@@ -775,7 +778,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                             style={{
                               borderRadius: 'var(--r-chip)',
                               backgroundColor: item.highlightBadge ? 'var(--brand)' : 'var(--bg-soft)',
-                              color: item.highlightBadge ? '#FFFFFF' : 'var(--text-secondary)',
+                              color: item.highlightBadge ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-secondary)',
                               border: '1px solid var(--border)',
                             }}
                           >

@@ -24,3 +24,7 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local index & generated MediaPipe WASM copies
+.codegraph/
+public/mediapipe/wasm/

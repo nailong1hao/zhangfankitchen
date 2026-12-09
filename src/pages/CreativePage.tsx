@@ -334,7 +334,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                       !item.isPaid
                         ? {
                             backgroundColor: 'var(--success)',
-                            color: '#FFFFFF',
+                            color: 'var(--text-on-brand, #FFFFFF)',
                             borderRadius: 'var(--r-chip)',
                           }
                         : item.unlocked
@@ -444,13 +444,17 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                 <X size={15} />
               </button>
               <span
-                className="absolute bottom-3 left-4 px-2 py-0.5 text-[10.5px] font-bold text-white zf-num"
+                className="absolute bottom-3 left-4 px-2 py-0.5 text-[10.5px] font-bold zf-num"
                 style={{
                   backgroundColor: !activeItem.isPaid
                     ? 'var(--success)'
                     : activeItem.unlocked
                       ? 'var(--brand)'
                       : 'var(--surface-contrast)',
+                  color:
+                    !activeItem.isPaid || activeItem.unlocked
+                      ? 'var(--text-on-brand, #FFFFFF)'
+                      : 'var(--surface-contrast-text)',
                   borderRadius: 'var(--r-chip)',
                 }}
               >

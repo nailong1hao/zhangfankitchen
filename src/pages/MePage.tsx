@@ -48,6 +48,7 @@ export const MePage: React.FC = () => {
     updateProfile,
     addShowcaseItem,
     currentTheme,
+    uiStyleId,
     currentUiStyle,
     badges,
     posts,
@@ -62,6 +63,8 @@ export const MePage: React.FC = () => {
     navigate,
     showToast,
   } = useApp();
+
+  const isModernStyle = uiStyleId === 'modern';
 
   const [mainTab, setMainTab] = useState<MeMainTab>('works');
   const [subCat, setSubCat] = useState<FavoriteCategory>('recipes');
@@ -357,7 +360,15 @@ export const MePage: React.FC = () => {
         <section
           className="pt-safe px-4 pb-4 border-b"
           style={{
-            backgroundColor: 'var(--bg-card)',
+            backgroundColor: isModernStyle
+              ? 'var(--glass-bg-strong, var(--bg-card))'
+              : 'var(--bg-card)',
+            backdropFilter: isModernStyle
+              ? 'blur(var(--glass-blur, 18px)) saturate(175%)'
+              : undefined,
+            WebkitBackdropFilter: isModernStyle
+              ? 'blur(var(--glass-blur, 18px)) saturate(175%)'
+              : undefined,
             borderColor: 'var(--border)',
             borderBottomWidth: 'var(--border-w)',
           }}
@@ -390,8 +401,12 @@ export const MePage: React.FC = () => {
               <Menu className="w-[18px] h-[18px]" strokeWidth={1.9} />
               {cartCount > 0 && (
                 <span
-                  className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 text-[9.5px] font-bold text-white flex items-center justify-center zf-num"
-                  style={{ backgroundColor: 'var(--danger)', borderRadius: 'var(--r-chip)' }}
+                  className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 text-[9.5px] font-bold flex items-center justify-center zf-num"
+                  style={{
+                    backgroundColor: 'var(--danger)',
+                    color: 'var(--text-on-brand, #FFFFFF)',
+                    borderRadius: 'var(--r-chip)',
+                  }}
                 >
                   {cartCount}
                 </span>
@@ -437,34 +452,43 @@ export const MePage: React.FC = () => {
             style={{ borderColor: 'var(--border)' }}
           >
             <div className="flex items-center gap-5">
-              <div>
+              <button
+                type="button"
+                onClick={() => showToast(`已关注 ${profile.followingCount} 位掌饭厨友`, 'info')}
+                className="text-left cursor-pointer transition-opacity active:opacity-70"
+              >
                 <div className="text-[15px] font-bold zf-num leading-none" style={{ color: 'var(--text-primary)' }}>
                   {profile.followingCount}
                 </div>
                 <div className="text-[10.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
                   关注
                 </div>
-              </div>
-              <div>
+              </button>
+              <button
+                type="button"
+                onClick={() => showToast(`已有 ${profile.followersCount} 位粉丝关注了你的厨房`, 'info')}
+                className="text-left cursor-pointer transition-opacity active:opacity-70"
+              >
                 <div className="text-[15px] font-bold zf-num leading-none" style={{ color: 'var(--text-primary)' }}>
                   {profile.followersCount}
                 </div>
                 <div className="text-[10.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
                   粉丝
                 </div>
-              </div>
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setDrawerSubPanel('friends');
                   setDrawerOpen(true);
                 }}
-                className="text-left cursor-pointer"
+                className="text-left cursor-pointer transition-opacity active:opacity-70"
               >
-                <div className="text-[15px] font-bold zf-num leading-none" style={{ color: 'var(--brand)' }}>
-                  {profile.friendsCount}
+                <div className="text-[15px] font-bold zf-num leading-none flex items-center gap-0.5" style={{ color: 'var(--brand)' }}>
+                  <span>{profile.friendsCount}</span>
+                  <ChevronRight className="w-3 h-3 opacity-75" />
                 </div>
-                <div className="text-[10.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                <div className="text-[10.5px] mt-1 font-medium" style={{ color: 'var(--brand-strong)' }}>
                   好友
                 </div>
               </button>
@@ -561,9 +585,17 @@ export const MePage: React.FC = () => {
 
         {/* 四大主 Tab：作品 | 收藏 | 点赞 | 打卡（细线下划线） */}
         <div
-          className="sticky top-0 z-10 mt-3 px-4 pt-2 border-b backdrop-blur-md"
+          className="sticky top-0 z-10 mt-3 px-4 pt-2 border-b"
           style={{
-            backgroundColor: 'var(--nav-bg)',
+            backgroundColor: isModernStyle
+              ? 'var(--glass-bg-strong, var(--nav-bg))'
+              : 'var(--nav-bg)',
+            backdropFilter: isModernStyle
+              ? 'blur(var(--glass-blur, 18px)) saturate(175%)'
+              : undefined,
+            WebkitBackdropFilter: isModernStyle
+              ? 'blur(var(--glass-blur, 18px)) saturate(175%)'
+              : undefined,
             borderColor: 'var(--border)',
             borderBottomWidth: 'var(--border-w)',
           }}
@@ -809,8 +841,8 @@ export const MePage: React.FC = () => {
       {/* 勋章说明弹窗 */}
       {selectedBadge && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-5 animate-zf-fade"
-          style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+          className="absolute inset-0 z-50 flex items-center justify-center p-5 animate-zf-fade"
+          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
           onClick={() => setSelectedBadge(null)}
         >
           <div
@@ -870,8 +902,8 @@ export const MePage: React.FC = () => {
       {/* 编辑主页弹窗 */}
       {editProfileOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-          style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+          className="absolute inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
+          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
           onClick={() => setEditProfileOpen(false)}
         >
           <form
@@ -971,8 +1003,8 @@ export const MePage: React.FC = () => {
       {/* 我的橱窗弹窗 */}
       {showcaseOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-          style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+          className="absolute inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
+          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
           onClick={() => setShowcaseOpen(false)}
         >
           <div

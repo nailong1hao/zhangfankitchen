@@ -8,12 +8,18 @@ import type {
   FoodArtKind,
   FridgeItem,
   FriendItem,
+  HomeFilterTag,
+  InferredIngredientMeta,
   Ingredient,
   MarketItem,
   MealOption,
   MealSlot,
+  MeasureVisualInfo,
+  MeasureVisualType,
+  MoodTagItem,
   MoodType,
   NotificationItem,
+  OperationBanner,
   PersonaOption,
   Recipe,
   RestaurantSpot,
@@ -21,10 +27,20 @@ import type {
   ShowcaseItem,
   ThemeConfig,
   UiStyleMeta,
+  UnitOption,
   UserProfile,
 } from '../types';
 
+export type { MeasureVisualType };
+
 export const UI_STYLES: UiStyleMeta[] = [
+  {
+    id: 'modern',
+    name: '现代柔光',
+    enName: 'Modern Glass',
+    desc: 'iOS 柔光毛玻璃与大圆角层次，悬浮胶囊导航与灵动微动效',
+    radiusPreview: 'rounded-2xl',
+  },
   {
     id: 'editorial',
     name: '杂志编辑风',
@@ -49,6 +65,44 @@ export const UI_STYLES: UiStyleMeta[] = [
 ];
 
 export const THEMES: ThemeConfig[] = [
+  {
+    id: 'modern-glass-light',
+    tone: 'modern',
+    toneLabel: '现代亮色',
+    isDark: false,
+    name: '晴空微光',
+    subtitle: '冷白雾面与晴空现代蓝',
+    description: '通透冷白雾面底配清爽现代蓝与柔暖珊瑚双层次强调，轻盈通透展现毛玻璃质感',
+    themeColor: '#1D6CF2',
+    preview: {
+      bg: '#F2F6FC',
+      card: '#FFFFFF',
+      soft: '#E7EEF8',
+      brand: '#1D6CF2',
+      strong: '#1353C7',
+      accent: '#F06A4A',
+      border: '#D6E2F0',
+    },
+  },
+  {
+    id: 'modern-glass-dark',
+    tone: 'modern',
+    toneLabel: '现代暗色',
+    isDark: true,
+    name: '午夜琉璃',
+    subtitle: '午夜深靛与暗色玻璃微光',
+    description: '深邃午夜炭黑配半透明暗色琉璃卡层，高对比清晰文字与清朗星蓝珊瑚微光点缀',
+    themeColor: '#0A0F1A',
+    preview: {
+      bg: '#0A0F1A',
+      card: '#131B2C',
+      soft: '#1A2438',
+      brand: '#3B82F6',
+      strong: '#60A5FA',
+      accent: '#FF8A65',
+      border: '#2B3A54',
+    },
+  },
   {
     id: 'warm-caramel',
     tone: 'warm',
@@ -1133,7 +1187,7 @@ export const INITIAL_RECIPES: Recipe[] = [
 ];
 
 export const INITIAL_INGREDIENTS: Ingredient[] = [
-  // 鲜蔬
+  // ==================== 鲜蔬（80种） ====================
   { id: 'ing-tomato', name: '番茄', category: '鲜蔬', emoji: '🍅', defaultShelfDays: 3, unit: '个', nutritionHint: '富含番茄红素与维C', relatedRecipeIds: ['r-tomato-egg', 'r-fried-tomato-egg', 'r-tomato-beef-soup'] },
   { id: 'ing-broccoli', name: '西兰花', category: '鲜蔬', emoji: '🥦', defaultShelfDays: 4, unit: '朵', nutritionHint: '高纤维高维C减脂好搭档', relatedRecipeIds: ['r-garlic-broccoli', 'r-chicken-grain-bowl'] },
   { id: 'ing-potato', name: '土豆', category: '鲜蔬', emoji: '🥔', defaultShelfDays: 10, unit: '个', nutritionHint: '优质饱腹淀粉来源', relatedRecipeIds: ['r-hot-sour-potato', 'r-tomato-beef-soup'] },
@@ -1144,33 +1198,637 @@ export const INITIAL_INGREDIENTS: Ingredient[] = [
   { id: 'ing-scallion', name: '小葱', category: '鲜蔬', emoji: '🧅', defaultShelfDays: 4, unit: '把', nutritionHint: '提香点睛家常必备', relatedRecipeIds: ['r-tomato-egg', 'r-steamed-fish'] },
   { id: 'ing-chestnut', name: '板栗仁', category: '鲜蔬', emoji: '🌰', defaultShelfDays: 7, unit: '袋', nutritionHint: '秋日粉糯健脾养胃', relatedRecipeIds: ['r-chestnut-chicken'] },
   { id: 'ing-mango', name: '芒果', category: '鲜蔬', emoji: '🥭', defaultShelfDays: 4, unit: '个', nutritionHint: '热带果香维A充足', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-cucumber', name: '黄瓜', category: '鲜蔬', emoji: '🥒', defaultShelfDays: 4, unit: '根', nutritionHint: '补水脆爽超低卡', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-carrot', name: '胡萝卜', category: '鲜蔬', emoji: '🥕', defaultShelfDays: 10, unit: '根', nutritionHint: '富含β-胡萝卜素护眼', relatedRecipeIds: ['r-tomato-beef-soup'] },
+  { id: 'ing-white-radish', name: '白萝卜', category: '鲜蔬', emoji: '🥕', defaultShelfDays: 10, unit: '根', nutritionHint: '清甜润燥炖汤解腻', relatedRecipeIds: ['r-tomato-beef-soup'] },
+  { id: 'ing-spinach', name: '菠菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 3, unit: '把', nutritionHint: '叶酸与膳食纤维丰富', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-romaine', name: '油麦菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 3, unit: '把', nutritionHint: '脆嫩清香快炒百搭', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-bokchoy', name: '小白菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 3, unit: '把', nutritionHint: '高钙低卡家常绿蔬', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-napa-cabbage', name: '大白菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 7, unit: '颗', nutritionHint: '水分充足秋冬百搭', relatedRecipeIds: [] },
+  { id: 'ing-baby-cabbage', name: '娃娃菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 6, unit: '袋', nutritionHint: '清甜鲜嫩上汤必备', relatedRecipeIds: [] },
+  { id: 'ing-cabbage', name: '圆白菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 7, unit: '颗', nutritionHint: '耐储存手撕爆炒爽脆', relatedRecipeIds: ['r-hot-sour-potato'] },
+  { id: 'ing-purple-cabbage', name: '紫甘蓝', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 7, unit: '颗', nutritionHint: '富含花青素沙拉增色', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-choy-sum', name: '菜心', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 3, unit: '把', nutritionHint: '白灼清炒清甜爽口', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-water-spinach', name: '空心菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 2, unit: '把', nutritionHint: '蒜蓉大火快炒脆嫩', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-kailan', name: '芥兰', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 3, unit: '把', nutritionHint: '脆甜微甘高维C', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-chrysanthemum', name: '茼蒿', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 3, unit: '把', nutritionHint: '自带清香涮煮皆宜', relatedRecipeIds: [] },
+  { id: 'ing-celery', name: '芹菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 5, unit: '把', nutritionHint: '高膳食纤维清脆爽口', relatedRecipeIds: [] },
+  { id: 'ing-west-celery', name: '西芹', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 6, unit: '根', nutritionHint: '汁多脆嫩清炒减脂', relatedRecipeIds: [] },
+  { id: 'ing-chives', name: '韭菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 3, unit: '把', nutritionHint: '辛香开胃炒蛋绝配', relatedRecipeIds: ['r-tomato-egg'] },
+  { id: 'ing-garlic-bolt', name: '蒜苔', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 6, unit: '把', nutritionHint: '爽脆辛香下饭好手', relatedRecipeIds: [] },
+  { id: 'ing-garlic-sprout', name: '蒜苗', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 4, unit: '把', nutritionHint: '炒肉提香增色', relatedRecipeIds: [] },
+  { id: 'ing-asparagus', name: '芦笋', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 4, unit: '把', nutritionHint: '富含天冬酰胺轻食优选', relatedRecipeIds: ['r-chicken-grain-bowl'] },
+  { id: 'ing-eggplant', name: '茄子', category: '鲜蔬', emoji: '🍆', defaultShelfDays: 5, unit: '根', nutritionHint: '软糯吸汁红烧蒜蓉皆佳', relatedRecipeIds: [] },
+  { id: 'ing-green-pepper', name: '青椒', category: '鲜蔬', emoji: '🫑', defaultShelfDays: 5, unit: '个', nutritionHint: '维C之王快炒增香', relatedRecipeIds: ['r-hot-sour-potato'] },
+  { id: 'ing-red-bell-pepper', name: '红彩椒', category: '鲜蔬', emoji: '🫑', defaultShelfDays: 5, unit: '个', nutritionHint: '清甜不辣富含维C', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-yellow-bell-pepper', name: '黄彩椒', category: '鲜蔬', emoji: '🫑', defaultShelfDays: 5, unit: '个', nutritionHint: '生吃清脆拌沙拉百搭', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-screw-pepper', name: '螺丝椒', category: '鲜蔬', emoji: '🌶️', defaultShelfDays: 5, unit: '把', nutritionHint: '皮薄肉厚微辣下饭', relatedRecipeIds: [] },
+  { id: 'ing-millet-chili', name: '小米辣', category: '鲜蔬', emoji: '🌶️', defaultShelfDays: 6, unit: '盒', nutritionHint: '鲜辣提味凉拌蘸料灵魂', relatedRecipeIds: ['r-hot-sour-potato'] },
+  { id: 'ing-zucchini', name: '西葫芦', category: '鲜蔬', emoji: '🥒', defaultShelfDays: 5, unit: '根', nutritionHint: '水分足低热量快手炒', relatedRecipeIds: [] },
+  { id: 'ing-winter-melon', name: '冬瓜', category: '鲜蔬', emoji: '🍈', defaultShelfDays: 10, unit: '块', nutritionHint: '利水轻盈煲汤清甜', relatedRecipeIds: [] },
+  { id: 'ing-loofah', name: '丝瓜', category: '鲜蔬', emoji: '🥒', defaultShelfDays: 4, unit: '根', nutritionHint: '清甜滑嫩滚蛋汤一绝', relatedRecipeIds: [] },
+  { id: 'ing-bitter-melon', name: '苦瓜', category: '鲜蔬', emoji: '🥒', defaultShelfDays: 5, unit: '根', nutritionHint: '清热爽口炒蛋解苦', relatedRecipeIds: [] },
+  { id: 'ing-old-pumpkin', name: '老南瓜', category: '鲜蔬', emoji: '🎃', defaultShelfDays: 15, unit: '块', nutritionHint: '绵密香甜熬粥炖菜佳品', relatedRecipeIds: ['r-pumpkin-soup'] },
+  { id: 'ing-lotus-root', name: '莲藕', category: '鲜蔬', emoji: '🪷', defaultShelfDays: 7, unit: '节', nutritionHint: '清炒爽脆煲汤粉糯', relatedRecipeIds: [] },
+  { id: 'ing-yam', name: '铁棍山药', category: '鲜蔬', emoji: '🥔', defaultShelfDays: 12, unit: '根', nutritionHint: '健脾养胃软糯香甜', relatedRecipeIds: [] },
+  { id: 'ing-sweet-potato', name: '红薯', category: '鲜蔬', emoji: '🍠', defaultShelfDays: 14, unit: '个', nutritionHint: '优质慢碳烤蒸皆甜', relatedRecipeIds: [] },
+  { id: 'ing-purple-potato', name: '紫薯', category: '鲜蔬', emoji: '🍠', defaultShelfDays: 14, unit: '个', nutritionHint: '富含花青素减脂主食', relatedRecipeIds: [] },
+  { id: 'ing-taro', name: '芋头', category: '鲜蔬', emoji: '🥔', defaultShelfDays: 10, unit: '个', nutritionHint: '粉糯细腻甜咸两相宜', relatedRecipeIds: [] },
+  { id: 'ing-onion', name: '洋葱', category: '鲜蔬', emoji: '🧅', defaultShelfDays: 15, unit: '个', nutritionHint: '耐储存炒甜增香提味', relatedRecipeIds: ['r-pumpkin-soup'] },
+  { id: 'ing-purple-onion', name: '紫洋葱', category: '鲜蔬', emoji: '🧅', defaultShelfDays: 15, unit: '个', nutritionHint: '微辣脆爽适合凉拌烧烤', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-leek', name: '大葱', category: '鲜蔬', emoji: '🧅', defaultShelfDays: 7, unit: '根', nutritionHint: '爆锅葱油与清蒸去腥', relatedRecipeIds: ['r-steamed-fish'] },
+  { id: 'ing-long-bean', name: '豆角', category: '鲜蔬', emoji: '🫛', defaultShelfDays: 4, unit: '把', nutritionHint: '焖面干煸香气扑鼻', relatedRecipeIds: [] },
+  { id: 'ing-green-bean', name: '四季豆', category: '鲜蔬', emoji: '🫛', defaultShelfDays: 4, unit: '把', nutritionHint: '务必炒熟口感鲜甜脆嫩', relatedRecipeIds: [] },
+  { id: 'ing-snow-pea', name: '荷兰豆', category: '鲜蔬', emoji: '🫛', defaultShelfDays: 4, unit: '盒', nutritionHint: '翠绿清脆快炒腊肠虾仁', relatedRecipeIds: [] },
+  { id: 'ing-edamame', name: '毛豆', category: '鲜蔬', emoji: '🫛', defaultShelfDays: 4, unit: '袋', nutritionHint: '植物蛋白高盐水卤超香', relatedRecipeIds: [] },
+  { id: 'ing-pea', name: '豌豆粒', category: '鲜蔬', emoji: '🫛', defaultShelfDays: 5, unit: '盒', nutritionHint: '清甜嫩滑炒饭配菜佳品', relatedRecipeIds: [] },
+  { id: 'ing-okra', name: '秋葵', category: '鲜蔬', emoji: '🫛', defaultShelfDays: 4, unit: '盒', nutritionHint: '富含黏液蛋白白灼低卡', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-sweet-corn', name: '甜玉米', category: '鲜蔬', emoji: '🌽', defaultShelfDays: 5, unit: '根', nutritionHint: '爆汁清甜煲汤代餐俱佳', relatedRecipeIds: [] },
+  { id: 'ing-waxy-corn', name: '糯玉米', category: '鲜蔬', emoji: '🌽', defaultShelfDays: 5, unit: '根', nutritionHint: '软糯饱腹优质粗粮', relatedRecipeIds: [] },
+  { id: 'ing-shiitake', name: '香菇', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 5, unit: '盒', nutritionHint: '天然鲜味素炖鸡炒菜必备', relatedRecipeIds: ['r-chestnut-chicken'] },
+  { id: 'ing-enoki', name: '金针菇', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 5, unit: '袋', nutritionHint: '爽滑低卡汤锅肥牛好搭档', relatedRecipeIds: [] },
+  { id: 'ing-king-oyster', name: '杏鲍菇', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 6, unit: '袋', nutritionHint: '肥厚弹牙煎烤如鲍鱼口感', relatedRecipeIds: [] },
+  { id: 'ing-button-mushroom', name: '口蘑', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 4, unit: '盒', nutritionHint: '煎出鲜汤低脂高蛋白菌菇', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-oyster-mushroom', name: '平菇', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 4, unit: '袋', nutritionHint: '鲜嫩软滑滚汤椒盐都好吃', relatedRecipeIds: [] },
+  { id: 'ing-shimeji', name: '蟹味菇', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 5, unit: '盒', nutritionHint: '清脆带海鲜香气炒蛋绝配', relatedRecipeIds: [] },
+  { id: 'ing-tea-tree-mushroom', name: '茶树菇', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 5, unit: '盒', nutritionHint: '香气浓郁干锅炖汤皆宜', relatedRecipeIds: [] },
+  { id: 'ing-wood-ear', name: '黑木耳', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 30, unit: '袋', nutritionHint: '高膳食纤维清脆爽滑', relatedRecipeIds: [] },
+  { id: 'ing-tremella', name: '银耳', category: '鲜蔬', emoji: '🍄', defaultShelfDays: 30, unit: '朵', nutritionHint: '植物胶质润燥甜汤必备', relatedRecipeIds: ['r-fermented-rice-balls'] },
+  { id: 'ing-mung-sprout', name: '绿豆芽', category: '鲜蔬', emoji: '🌱', defaultShelfDays: 2, unit: '袋', nutritionHint: '清脆低卡快炒解腻', relatedRecipeIds: ['r-hot-sour-potato'] },
+  { id: 'ing-soy-sprout', name: '黄豆芽', category: '鲜蔬', emoji: '🌱', defaultShelfDays: 3, unit: '袋', nutritionHint: '鲜香耐煮炖汤炒肉俱佳', relatedRecipeIds: [] },
+  { id: 'ing-cilantro', name: '香菜', category: '鲜蔬', emoji: '🌿', defaultShelfDays: 3, unit: '把', nutritionHint: '独特清香凉拌汤面点睛', relatedRecipeIds: [] },
+  { id: 'ing-mint', name: '薄荷叶', category: '鲜蔬', emoji: '🌿', defaultShelfDays: 3, unit: '盒', nutritionHint: '清凉解暑创意饮品灵魂', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-cauliflower', name: '白花菜', category: '鲜蔬', emoji: '🥦', defaultShelfDays: 5, unit: '朵', nutritionHint: '绵软入味番茄炒花菜经典', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-organic-cauliflower', name: '有机花菜', category: '鲜蔬', emoji: '🥦', defaultShelfDays: 5, unit: '朵', nutritionHint: '花梗脆嫩干锅煸炒一绝', relatedRecipeIds: ['r-garlic-broccoli'] },
+  { id: 'ing-lemon', name: '柠檬', category: '鲜蔬', emoji: '🍋', defaultShelfDays: 14, unit: '个', nutritionHint: '海鲜去腥果茶提香神器', relatedRecipeIds: ['r-steamed-fish', 'r-shrimp-salad'] },
+  { id: 'ing-apple', name: '苹果', category: '鲜蔬', emoji: '🍎', defaultShelfDays: 14, unit: '个', nutritionHint: '富含果胶煮汤甜点皆宜', relatedRecipeIds: [] },
+  { id: 'ing-banana', name: '香蕉', category: '鲜蔬', emoji: '🍌', defaultShelfDays: 4, unit: '根', nutritionHint: '补钾快碳健身练前加餐', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-blueberry', name: '蓝莓', category: '鲜蔬', emoji: '🫐', defaultShelfDays: 5, unit: '盒', nutritionHint: '富含花青素酸奶燕麦绝配', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-strawberry', name: '草莓', category: '鲜蔬', emoji: '🍓', defaultShelfDays: 3, unit: '盒', nutritionHint: '维C满满甜品饮品颜值担当', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-grapefruit', name: '红柚', category: '鲜蔬', emoji: '🍊', defaultShelfDays: 10, unit: '个', nutritionHint: '酸甜微苦杨枝甘露必备', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-pear', name: '雪梨', category: '鲜蔬', emoji: '🍐', defaultShelfDays: 10, unit: '个', nutritionHint: '秋冬润肺冰糖炖梨好物', relatedRecipeIds: ['r-fermented-rice-balls'] },
+  { id: 'ing-kale', name: '羽衣甘蓝', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 4, unit: '袋', nutritionHint: '超级食物轻食沙拉优选', relatedRecipeIds: ['r-shrimp-salad'] },
 
-  // 肉蛋
+  // ==================== 肉蛋（50种） ====================
   { id: 'ing-egg', name: '鸡蛋', category: '肉蛋', emoji: '🥚', defaultShelfDays: 14, unit: '个', nutritionHint: '全价优质蛋白百搭王', relatedRecipeIds: ['r-tomato-egg', 'r-fried-tomato-egg', 'r-oat-egg-plate', 'r-baby-steamed-egg', 'r-caramel-pudding'] },
   { id: 'ing-chicken-breast', name: '鸡胸肉', category: '肉蛋', emoji: '🍗', defaultShelfDays: 2, unit: '块', nutritionHint: '低脂高蛋白健身首选', relatedRecipeIds: ['r-chicken-grain-bowl'] },
   { id: 'ing-chicken-leg', name: '鸡腿肉', category: '肉蛋', emoji: '🍖', defaultShelfDays: 2, unit: '只', nutritionHint: '肉质鲜嫩炖炒皆宜', relatedRecipeIds: ['r-chestnut-chicken'] },
   { id: 'ing-beef', name: '牛腩', category: '肉蛋', emoji: '🥩', defaultShelfDays: 3, unit: '盒', nutritionHint: '富含血红素铁与蛋白', relatedRecipeIds: ['r-tomato-beef-soup'] },
   { id: 'ing-milk', name: '纯牛奶', category: '肉蛋', emoji: '🥛', defaultShelfDays: 5, unit: '盒', nutritionHint: '补钙优质乳蛋白', relatedRecipeIds: ['r-oat-egg-plate', 'r-caramel-pudding', 'r-pumpkin-soup'] },
+  { id: 'ing-pork-tenderloin', name: '猪里脊', category: '肉蛋', emoji: '🥩', defaultShelfDays: 2, unit: '块', nutritionHint: '低脂细嫩切片切丝快炒', relatedRecipeIds: [] },
+  { id: 'ing-pork-belly', name: '五花肉', category: '肉蛋', emoji: '🥓', defaultShelfDays: 3, unit: '块', nutritionHint: '肥瘦相间红烧小炒皆香', relatedRecipeIds: [] },
+  { id: 'ing-pork-shoulder', name: '猪梅花肉', category: '肉蛋', emoji: '🥩', defaultShelfDays: 3, unit: '块', nutritionHint: '自带雪花纹煎烤嫩而不柴', relatedRecipeIds: [] },
+  { id: 'ing-pork-leg', name: '猪前腿肉', category: '肉蛋', emoji: '🥩', defaultShelfDays: 2, unit: '块', nutritionHint: '弹嫩多汁家常炒肉首选', relatedRecipeIds: [] },
+  { id: 'ing-pork-ribs', name: '猪排骨', category: '肉蛋', emoji: '🍖', defaultShelfDays: 3, unit: '盒', nutritionHint: '骨香浓郁糖醋煲汤俱佳', relatedRecipeIds: [] },
+  { id: 'ing-pork-trotter', name: '猪蹄', category: '肉蛋', emoji: '🍖', defaultShelfDays: 3, unit: '只', nutritionHint: '胶原蛋白丰富软糯浓香', relatedRecipeIds: [] },
+  { id: 'ing-pork-liver', name: '猪肝', category: '肉蛋', emoji: '🥩', defaultShelfDays: 1, unit: '盒', nutritionHint: '补铁明星大火爆炒嫩滑', relatedRecipeIds: [] },
+  { id: 'ing-pork-mince', name: '猪肉馅', category: '肉蛋', emoji: '🥩', defaultShelfDays: 2, unit: '盒', nutritionHint: '肉末蒸蛋丸子饺子万能', relatedRecipeIds: ['r-baby-steamed-egg'] },
+  { id: 'ing-chinese-sausage', name: '广式腊肠', category: '肉蛋', emoji: '🌭', defaultShelfDays: 30, unit: '根', nutritionHint: '咸甜酒香煲仔饭炒菜神器', relatedRecipeIds: [] },
+  { id: 'ing-bacon', name: '培根', category: '肉蛋', emoji: '🥓', defaultShelfDays: 14, unit: '袋', nutritionHint: '烟熏咸香早餐意面快手', relatedRecipeIds: [] },
+  { id: 'ing-ham-sausage', name: '火腿肠', category: '肉蛋', emoji: '🌭', defaultShelfDays: 30, unit: '根', nutritionHint: '免切快手炒饭泡面搭档', relatedRecipeIds: [] },
+  { id: 'ing-luncheon-meat', name: '午餐肉', category: '肉蛋', emoji: '🥫', defaultShelfDays: 180, unit: '罐', nutritionHint: '耐储存香煎火锅皆宜', relatedRecipeIds: [] },
+  { id: 'ing-cured-pork', name: '农家腊肉', category: '肉蛋', emoji: '🥓', defaultShelfDays: 30, unit: '块', nutritionHint: '熏香浓郁配蒜苗冬笋绝配', relatedRecipeIds: [] },
+  { id: 'ing-beef-slices', name: '嫩牛肉片', category: '肉蛋', emoji: '🥩', defaultShelfDays: 2, unit: '盒', nutritionHint: '高蛋白高铁快炒滑嫩', relatedRecipeIds: ['r-tomato-beef-soup'] },
+  { id: 'ing-beef-tenderloin', name: '牛里脊', category: '肉蛋', emoji: '🥩', defaultShelfDays: 2, unit: '块', nutritionHint: '牛肉最嫩部位黑椒快炒佳', relatedRecipeIds: [] },
+  { id: 'ing-beef-rolls', name: '肥牛卷', category: '肉蛋', emoji: '🥩', defaultShelfDays: 15, unit: '盒', nutritionHint: '酸汤番茄肥牛 10 分钟出锅', relatedRecipeIds: ['r-tomato-beef-soup'] },
+  { id: 'ing-beef-shank', name: '牛腱子', category: '肉蛋', emoji: '🥩', defaultShelfDays: 3, unit: '块', nutritionHint: '筋道低脂酱卤健身好肉', relatedRecipeIds: [] },
+  { id: 'ing-steak', name: '原切牛排', category: '肉蛋', emoji: '🥩', defaultShelfDays: 3, unit: '块', nutritionHint: '5 分钟高蛋白仪式感大餐', relatedRecipeIds: [] },
+  { id: 'ing-beef-mince', name: '牛肉馅', category: '肉蛋', emoji: '🥩', defaultShelfDays: 2, unit: '盒', nutritionHint: '低脂肉酱汉堡饼好原料', relatedRecipeIds: [] },
+  { id: 'ing-lamb-rolls', name: '羊肉卷', category: '肉蛋', emoji: '🥩', defaultShelfDays: 15, unit: '盒', nutritionHint: '葱爆羊肉与秋冬暖锅必备', relatedRecipeIds: [] },
+  { id: 'ing-lamb-chops', name: '羊排', category: '肉蛋', emoji: '🍖', defaultShelfDays: 3, unit: '盒', nutritionHint: '秋冬温补清炖烤制俱佳', relatedRecipeIds: [] },
+  { id: 'ing-lamb-leg', name: '羊腿肉', category: '肉蛋', emoji: '🍖', defaultShelfDays: 3, unit: '块', nutritionHint: '鲜嫩不膻孜然手抓饭首选', relatedRecipeIds: [] },
+  { id: 'ing-chicken-mid-wing', name: '鸡翅中', category: '肉蛋', emoji: '🍗', defaultShelfDays: 3, unit: '盒', nutritionHint: '可乐红烧空气炸锅人气王', relatedRecipeIds: [] },
+  { id: 'ing-chicken-drumette', name: '鸡翅根', category: '肉蛋', emoji: '🍗', defaultShelfDays: 3, unit: '盒', nutritionHint: '肉厚实惠焖烧炸烤皆宜', relatedRecipeIds: [] },
+  { id: 'ing-chicken-drumstick', name: '琵琶腿', category: '肉蛋', emoji: '🍗', defaultShelfDays: 3, unit: '盒', nutritionHint: '去骨照烧鸡排鲜嫩多汁', relatedRecipeIds: ['r-chestnut-chicken'] },
+  { id: 'ing-whole-chicken', name: '三黄整鸡', category: '肉蛋', emoji: '🍗', defaultShelfDays: 2, unit: '只', nutritionHint: '煲鸡汤做白切鸡鲜掉眉毛', relatedRecipeIds: ['r-chestnut-chicken'] },
+  { id: 'ing-chicken-feet', name: '鸡爪', category: '肉蛋', emoji: '🍗', defaultShelfDays: 2, unit: '盒', nutritionHint: '软糯脱骨柠檬凤爪追剧佳', relatedRecipeIds: [] },
+  { id: 'ing-chicken-gizzard', name: '鸡胗', category: '肉蛋', emoji: '🍗', defaultShelfDays: 2, unit: '盒', nutritionHint: '低脂脆弹泡椒爆炒超下饭', relatedRecipeIds: [] },
+  { id: 'ing-duck-leg', name: '鸭腿', category: '肉蛋', emoji: '🦆', defaultShelfDays: 3, unit: '只', nutritionHint: '清润滋补啤酒焖鸭腿超香', relatedRecipeIds: [] },
+  { id: 'ing-duck-breast', name: '鸭胸肉', category: '肉蛋', emoji: '🦆', defaultShelfDays: 3, unit: '块', nutritionHint: '皮脆肉嫩香煎低负担', relatedRecipeIds: [] },
+  { id: 'ing-duck-blood', name: '鸭血', category: '肉蛋', emoji: '🥩', defaultShelfDays: 2, unit: '盒', nutritionHint: '补铁低卡毛血旺粉丝汤佳品', relatedRecipeIds: [] },
+  { id: 'ing-goose', name: '鹅肉', category: '肉蛋', emoji: '🦆', defaultShelfDays: 3, unit: '块', nutritionHint: '铁锅慢炖香气四溢', relatedRecipeIds: [] },
+  { id: 'ing-duck-egg', name: '鲜鸭蛋', category: '肉蛋', emoji: '🥚', defaultShelfDays: 14, unit: '个', nutritionHint: '蛋黄香浓炒菜蒸羹皆佳', relatedRecipeIds: ['r-tomato-egg'] },
+  { id: 'ing-salted-egg', name: '咸鸭蛋', category: '肉蛋', emoji: '🥚', defaultShelfDays: 30, unit: '个', nutritionHint: '流油起沙咸蛋黄焗南瓜绝配', relatedRecipeIds: ['r-pumpkin-soup'] },
+  { id: 'ing-century-egg', name: '皮蛋', category: '肉蛋', emoji: '🥚', defaultShelfDays: 30, unit: '个', nutritionHint: '皮蛋瘦肉粥与擂椒皮蛋灵魂', relatedRecipeIds: [] },
+  { id: 'ing-quail-egg', name: '鹌鹑蛋', category: '肉蛋', emoji: '🥚', defaultShelfDays: 10, unit: '盒', nutritionHint: '小巧营养宝宝辅食红烧皆宜', relatedRecipeIds: ['r-baby-steamed-egg'] },
+  { id: 'ing-greek-yogurt', name: '无糖酸奶', category: '肉蛋', emoji: '🥛', defaultShelfDays: 7, unit: '杯', nutritionHint: '富含益生菌轻食碗百搭', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-heavy-cream', name: '淡奶油', category: '肉蛋', emoji: '🥛', defaultShelfDays: 7, unit: '盒', nutritionHint: '烘焙浓汤丝滑奶香来源', relatedRecipeIds: ['r-caramel-pudding', 'r-pumpkin-soup'] },
+  { id: 'ing-mozzarella', name: '马苏里拉芝士', category: '肉蛋', emoji: '🧀', defaultShelfDays: 21, unit: '袋', nutritionHint: '拉丝诱人焗饭烤吐司必备', relatedRecipeIds: [] },
+  { id: 'ing-cream-cheese', name: '奶油奶酪', category: '肉蛋', emoji: '🧀', defaultShelfDays: 14, unit: '盒', nutritionHint: '巴斯克蛋糕与贝果抹酱灵魂', relatedRecipeIds: ['r-caramel-pudding'] },
+  { id: 'ing-silken-tofu', name: '嫩豆腐', category: '肉蛋', emoji: '🧈', defaultShelfDays: 3, unit: '盒', nutritionHint: '优质植物蛋白拌汤蒸煮嫩滑', relatedRecipeIds: ['r-baby-steamed-egg'] },
+  { id: 'ing-firm-tofu', name: '老豆腐', category: '肉蛋', emoji: '🧈', defaultShelfDays: 3, unit: '块', nutritionHint: '高钙不易碎香煎红烧极佳', relatedRecipeIds: [] },
+  { id: 'ing-dried-tofu', name: '香干豆干', category: '肉蛋', emoji: '🧈', defaultShelfDays: 7, unit: '袋', nutritionHint: '紧实弹牙炒芹菜青椒下饭', relatedRecipeIds: [] },
+  { id: 'ing-tofu-skin', name: '千张豆皮', category: '肉蛋', emoji: '🧈', defaultShelfDays: 5, unit: '袋', nutritionHint: '高蛋白低脂凉拌卤煮皆宜', relatedRecipeIds: [] },
+  { id: 'ing-yuba', name: '干腐竹', category: '肉蛋', emoji: '🧈', defaultShelfDays: 60, unit: '袋', nutritionHint: '豆香浓郁泡发后凉拌焖肉香', relatedRecipeIds: [] },
 
-  // 水产
+  // ==================== 水产（34种） ====================
   { id: 'ing-seabass', name: '鲈鱼', category: '水产', emoji: '🐟', defaultShelfDays: 1, unit: '条', nutritionHint: '少刺高蛋白DHA丰富', relatedRecipeIds: ['r-steamed-fish'] },
   { id: 'ing-shrimp', name: '鲜虾仁', category: '水产', emoji: '🦐', defaultShelfDays: 2, unit: '盒', nutritionHint: '高蛋白低脂肪弹牙鲜甜', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-live-shrimp', name: '基围虾', category: '水产', emoji: '🦐', defaultShelfDays: 2, unit: '盒', nutritionHint: '白灼鲜甜高蛋白零负担', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-tiger-prawn', name: '黑虎虾', category: '水产', emoji: '🦐', defaultShelfDays: 2, unit: '盒', nutritionHint: '个大肉弹蒜蓉香煎绝佳', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-crayfish', name: '小龙虾', category: '水产', emoji: '🦞', defaultShelfDays: 2, unit: '份', nutritionHint: '蒜蓉十三香夏日夜宵王者', relatedRecipeIds: [] },
+  { id: 'ing-salmon', name: '三文鱼', category: '水产', emoji: '🐟', defaultShelfDays: 2, unit: '块', nutritionHint: '富含Omega-3香煎嫩滑', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-cod', name: '银鳕鱼块', category: '水产', emoji: '🐟', defaultShelfDays: 15, unit: '袋', nutritionHint: '无小刺入口即化宝宝辅食首选', relatedRecipeIds: ['r-steamed-fish'] },
+  { id: 'ing-basa', name: '巴沙鱼柳', category: '水产', emoji: '🐟', defaultShelfDays: 15, unit: '袋', nutritionHint: '无骨无刺番茄酸菜鱼零难度', relatedRecipeIds: ['r-steamed-fish'] },
+  { id: 'ing-hairtail', name: '带鱼段', category: '水产', emoji: '🐟', defaultShelfDays: 10, unit: '盒', nutritionHint: '香煎红烧外酥里嫩', relatedRecipeIds: [] },
+  { id: 'ing-yellow-croaker', name: '小黄花鱼', category: '水产', emoji: '🐟', defaultShelfDays: 2, unit: '条', nutritionHint: '蒜瓣嫩肉清蒸干煎都鲜美', relatedRecipeIds: ['r-steamed-fish'] },
+  { id: 'ing-crucian', name: '鲫鱼', category: '水产', emoji: '🐟', defaultShelfDays: 1, unit: '条', nutritionHint: '炖奶白豆腐鱼汤鲜甜滋补', relatedRecipeIds: [] },
+  { id: 'ing-grass-carp', name: '草鱼块', category: '水产', emoji: '🐟', defaultShelfDays: 2, unit: '盒', nutritionHint: '肉厚实惠红烧水煮家常菜', relatedRecipeIds: [] },
+  { id: 'ing-snakehead', name: '免浆黑鱼片', category: '水产', emoji: '🐟', defaultShelfDays: 2, unit: '盒', nutritionHint: '弹脆无刺 5 分钟酸菜番茄鱼', relatedRecipeIds: [] },
+  { id: 'ing-mandarin-fish', name: '鳜鱼', category: '水产', emoji: '🐟', defaultShelfDays: 1, unit: '条', nutritionHint: '肉质细嫩宴客清蒸上品', relatedRecipeIds: ['r-steamed-fish'] },
+  { id: 'ing-turbot', name: '多宝鱼', category: '水产', emoji: '🐟', defaultShelfDays: 1, unit: '条', nutritionHint: '胶质满满清蒸无小刺', relatedRecipeIds: ['r-steamed-fish'] },
+  { id: 'ing-saury', name: '秋刀鱼', category: '水产', emoji: '🐟', defaultShelfDays: 10, unit: '条', nutritionHint: '富含不饱和脂肪盐烤喷香', relatedRecipeIds: [] },
+  { id: 'ing-mackerel', name: '挪威青花鱼', category: '水产', emoji: '🐟', defaultShelfDays: 15, unit: '片', nutritionHint: '油脂香润空气炸锅 12 分钟', relatedRecipeIds: [] },
+  { id: 'ing-eel', name: '蒲烧鳗鱼段', category: '水产', emoji: '🐟', defaultShelfDays: 15, unit: '袋', nutritionHint: '加热即食轻松复刻鳗鱼饭', relatedRecipeIds: [] },
+  { id: 'ing-clam', name: '白蛤蜊', category: '水产', emoji: '🐚', defaultShelfDays: 1, unit: '袋', nutritionHint: '低脂鲜甜蒸蛋煮汤提鲜王', relatedRecipeIds: ['r-baby-steamed-egg'] },
+  { id: 'ing-flower-clam', name: '花甲', category: '水产', emoji: '🐚', defaultShelfDays: 1, unit: '袋', nutritionHint: '锡纸爆炒蒜蓉粉丝超下饭', relatedRecipeIds: [] },
+  { id: 'ing-fresh-oyster', name: '乳山生蚝', category: '水产', emoji: '🦪', defaultShelfDays: 2, unit: '只', nutritionHint: '富含锌元素清蒸蒜蓉鲜甜', relatedRecipeIds: [] },
+  { id: 'ing-scallop', name: '扇贝肉', category: '水产', emoji: '🦪', defaultShelfDays: 10, unit: '袋', nutritionHint: '高蛋白低脂蒜蓉粉丝快手', relatedRecipeIds: [] },
+  { id: 'ing-abalone', name: '鲜鲍鱼', category: '水产', emoji: '🐚', defaultShelfDays: 2, unit: '只', nutritionHint: '弹牙鲜香红烧焖鸡宴客硬菜', relatedRecipeIds: ['r-chestnut-chicken'] },
+  { id: 'ing-razor-clam', name: '蛏子', category: '水产', emoji: '🐚', defaultShelfDays: 1, unit: '盒', nutritionHint: '肉厚清甜葱油爆炒 5 分钟', relatedRecipeIds: [] },
+  { id: 'ing-mussel', name: '贻贝青口', category: '水产', emoji: '🐚', defaultShelfDays: 2, unit: '盒', nutritionHint: '白葡萄酒或蒜香焖煮超鲜', relatedRecipeIds: [] },
+  { id: 'ing-squid-tentacle', name: '鱿鱼须', category: '水产', emoji: '🦑', defaultShelfDays: 2, unit: '盒', nutritionHint: '爽脆有嚼劲铁板孜然绝配', relatedRecipeIds: [] },
+  { id: 'ing-squid-ring', name: '鲜鱿鱼圈', category: '水产', emoji: '🦑', defaultShelfDays: 10, unit: '袋', nutritionHint: '免处理快炒焯拌低脂高蛋白', relatedRecipeIds: [] },
+  { id: 'ing-cuttlefish', name: '墨鱼仔', category: '水产', emoji: '🦑', defaultShelfDays: 10, unit: '袋', nutritionHint: 'Q弹爆汁酱爆蒜蓉皆宜', relatedRecipeIds: [] },
+  { id: 'ing-hairy-crab', name: '大闸蟹', category: '水产', emoji: '🦀', defaultShelfDays: 2, unit: '只', nutritionHint: '金秋限定蟹黄饱满清蒸最佳', relatedRecipeIds: [] },
+  { id: 'ing-swimming-crab', name: '梭子蟹', category: '水产', emoji: '🦀', defaultShelfDays: 2, unit: '只', nutritionHint: '葱姜爆炒清蒸鲜掉眉毛', relatedRecipeIds: [] },
+  { id: 'ing-kelp', name: '海带结', category: '水产', emoji: '🌿', defaultShelfDays: 7, unit: '盒', nutritionHint: '富含碘与膳食纤维炖排骨绝配', relatedRecipeIds: [] },
+  { id: 'ing-laver', name: '头水紫菜', category: '水产', emoji: '🌿', defaultShelfDays: 180, unit: '袋', nutritionHint: '3 分钟紫菜蛋花汤必备', relatedRecipeIds: ['r-tomato-egg'] },
+  { id: 'ing-crab-stick', name: '即食蟹柳棒', category: '水产', emoji: '🦀', defaultShelfDays: 15, unit: '袋', nutritionHint: '滑蛋沙拉快手高蛋白搭子', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-fish-ball', name: '潮汕鱼丸', category: '水产', emoji: '🍡', defaultShelfDays: 15, unit: '袋', nutritionHint: '弹牙鲜香煮面滚汤好帮手', relatedRecipeIds: [] },
 
-  // 主食
+  // ==================== 主食（40种） ====================
   { id: 'ing-oat', name: '燕麦片', category: '主食', emoji: '🥣', defaultShelfDays: 90, unit: '袋', nutritionHint: '富含β-葡聚糖慢升糖', relatedRecipeIds: ['r-oat-egg-plate'] },
   { id: 'ing-multigrain', name: '糙米杂粮饭', category: '主食', emoji: '🍚', defaultShelfDays: 60, unit: '袋', nutritionHint: '高纤维持久饱腹', relatedRecipeIds: ['r-chicken-grain-bowl'] },
   { id: 'ing-riceball', name: '糯米小圆子', category: '主食', emoji: '🍡', defaultShelfDays: 30, unit: '袋', nutritionHint: '软糯暖胃甜汤必备', relatedRecipeIds: ['r-fermented-rice-balls'] },
   { id: 'ing-ricewine', name: '甜酒酿', category: '主食', emoji: '🍶', defaultShelfDays: 15, unit: '罐', nutritionHint: '微甜米香暖身舒缓', relatedRecipeIds: ['r-fermented-rice-balls'] },
   { id: 'ing-oatmilk', name: '燕麦奶', category: '主食', emoji: '🧃', defaultShelfDays: 30, unit: '瓶', nutritionHint: '植物基丝滑低敏', relatedRecipeIds: ['r-osmanthus-latte'] },
+  { id: 'ing-northeast-rice', name: '东北大米', category: '主食', emoji: '🍚', defaultShelfDays: 180, unit: '袋', nutritionHint: '粒粒饱满油润米香足', relatedRecipeIds: ['r-tomato-egg', 'r-chestnut-chicken'] },
+  { id: 'ing-wuchang-rice', name: '五常香米', category: '主食', emoji: '🍚', defaultShelfDays: 180, unit: '袋', nutritionHint: '软糯回甘盖浇饭绝佳基底', relatedRecipeIds: ['r-fried-tomato-egg'] },
+  { id: 'ing-brown-rice', name: '糙米', category: '主食', emoji: '🍚', defaultShelfDays: 180, unit: '袋', nutritionHint: '保留米糠层低GI减脂主食', relatedRecipeIds: ['r-chicken-grain-bowl'] },
+  { id: 'ing-black-rice', name: '黑米', category: '主食', emoji: '🍚', defaultShelfDays: 180, unit: '袋', nutritionHint: '花青素丰富杂粮饭添香', relatedRecipeIds: ['r-chicken-grain-bowl'] },
+  { id: 'ing-millet', name: '黄小米', category: '主食', emoji: '🌾', defaultShelfDays: 180, unit: '袋', nutritionHint: '温和养胃熬南瓜粥最佳', relatedRecipeIds: ['r-pumpkin-soup'] },
+  { id: 'ing-glutinous-rice', name: '圆糯米', category: '主食', emoji: '🍚', defaultShelfDays: 180, unit: '袋', nutritionHint: '软糯香甜蒸饭甜品皆宜', relatedRecipeIds: ['r-fermented-rice-balls'] },
+  { id: 'ing-quinoa', name: '三色藜麦', category: '主食', emoji: '🌾', defaultShelfDays: 180, unit: '袋', nutritionHint: '完全植物蛋白健身沙拉常客', relatedRecipeIds: ['r-chicken-grain-bowl', 'r-shrimp-salad'] },
+  { id: 'ing-barley', name: '薏米', category: '主食', emoji: '🌾', defaultShelfDays: 180, unit: '袋', nutritionHint: '清润祛湿煮粥煲汤好搭档', relatedRecipeIds: [] },
+  { id: 'ing-red-bean', name: '红小豆', category: '主食', emoji: '🫘', defaultShelfDays: 180, unit: '袋', nutritionHint: '补铁高纤红豆沙甜汤原料', relatedRecipeIds: [] },
+  { id: 'ing-mung-bean', name: '绿豆', category: '主食', emoji: '🫘', defaultShelfDays: 180, unit: '袋', nutritionHint: '清热解暑夏日绿豆汤必备', relatedRecipeIds: [] },
+  { id: 'ing-soybean', name: '黄豆', category: '主食', emoji: '🫘', defaultShelfDays: 180, unit: '袋', nutritionHint: '打豆浆炖猪蹄优质植物蛋白', relatedRecipeIds: [] },
+  { id: 'ing-chickpea', name: '鹰嘴豆', category: '主食', emoji: '🫘', defaultShelfDays: 180, unit: '袋', nutritionHint: '饱腹慢碳轻食沙拉好伴侣', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-dried-noodle', name: '细挂面', category: '主食', emoji: '🍜', defaultShelfDays: 180, unit: '把', nutritionHint: '5 分钟番茄鸡蛋面快手主食', relatedRecipeIds: ['r-tomato-egg'] },
+  { id: 'ing-fresh-noodle', name: '鲜切手擀面', category: '主食', emoji: '🍜', defaultShelfDays: 3, unit: '份', nutritionHint: '筋道爽滑拌面汤面都香', relatedRecipeIds: ['r-tomato-beef-soup'] },
+  { id: 'ing-udon', name: '赞岐乌冬面', category: '主食', emoji: '🍜', defaultShelfDays: 30, unit: '袋', nutritionHint: 'Q弹不易坨黑椒炒乌冬 8 分钟', relatedRecipeIds: [] },
+  { id: 'ing-pasta', name: '意大利面', category: '主食', emoji: '🍝', defaultShelfDays: 180, unit: '袋', nutritionHint: '低GI耐煮番茄肉酱意面经典', relatedRecipeIds: [] },
+  { id: 'ing-soba', name: '纯荞麦面', category: '主食', emoji: '🍜', defaultShelfDays: 180, unit: '袋', nutritionHint: '控卡低升糖健身拌面首选', relatedRecipeIds: ['r-chicken-grain-bowl'] },
+  { id: 'ing-instant-noodle', name: '非油炸拉面', category: '主食', emoji: '🍜', defaultShelfDays: 120, unit: '袋', nutritionHint: '深夜加蛋加青菜 5 分钟救急', relatedRecipeIds: [] },
+  { id: 'ing-rice-noodle', name: '桂林米粉', category: '主食', emoji: '🍜', defaultShelfDays: 180, unit: '袋', nutritionHint: '爽滑弹口酸辣卤粉皆宜', relatedRecipeIds: [] },
+  { id: 'ing-hefen', name: '鲜河粉', category: '主食', emoji: '🍜', defaultShelfDays: 3, unit: '袋', nutritionHint: '干炒牛河与清汤粉柔滑香口', relatedRecipeIds: [] },
+  { id: 'ing-vermicelli', name: '龙口粉丝', category: '主食', emoji: '🍜', defaultShelfDays: 180, unit: '把', nutritionHint: '吸汁神器蒜蓉娃娃菜花甲绝配', relatedRecipeIds: [] },
+  { id: 'ing-wide-noodle', name: '红薯宽粉', category: '主食', emoji: '🍜', defaultShelfDays: 180, unit: '袋', nutritionHint: '劲道糯弹炖菜酸辣粉必备', relatedRecipeIds: [] },
+  { id: 'ing-rice-cake', name: '宁波年糕片', category: '主食', emoji: '🍡', defaultShelfDays: 30, unit: '袋', nutritionHint: '软糯不粘牙炒年糕汤年糕皆佳', relatedRecipeIds: [] },
+  { id: 'ing-dumpling-wrapper', name: '饺子皮', category: '主食', emoji: '🥟', defaultShelfDays: 3, unit: '份', nutritionHint: '包饺子做葱油饼快手百变', relatedRecipeIds: [] },
+  { id: 'ing-wonton-wrapper', name: '馄饨皮', category: '主食', emoji: '🥟', defaultShelfDays: 3, unit: '份', nutritionHint: '轻薄透亮鲜虾小馄饨暖胃', relatedRecipeIds: [] },
+  { id: 'ing-frozen-dumpling', name: '速冻水饺', category: '主食', emoji: '🥟', defaultShelfDays: 60, unit: '袋', nutritionHint: '冰箱常备水煮煎饺 8 分钟', relatedRecipeIds: [] },
+  { id: 'ing-scallion-pancake', name: '手抓饼', category: '主食', emoji: '🫓', defaultShelfDays: 60, unit: '袋', nutritionHint: '免和面早餐卷蛋做苹果派皆可', relatedRecipeIds: [] },
+  { id: 'ing-wholewheat-toast', name: '全麦吐司', category: '主食', emoji: '🍞', defaultShelfDays: 5, unit: '袋', nutritionHint: '高纤饱腹牛油果鸡蛋三明治', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-bagel', name: '原味贝果', category: '主食', emoji: '🥯', defaultShelfDays: 7, unit: '个', nutritionHint: '低油低糖有嚼劲减脂早餐', relatedRecipeIds: [] },
+  { id: 'ing-mantou', name: '全麦馒头', category: '主食', emoji: '🫓', defaultShelfDays: 5, unit: '袋', nutritionHint: '传统发酵好消化复蒸即食', relatedRecipeIds: [] },
+  { id: 'ing-cornmeal', name: '黄金玉米面', category: '主食', emoji: '🌽', defaultShelfDays: 120, unit: '袋', nutritionHint: '熬玉米碴粥贴饼子粗粮香', relatedRecipeIds: [] },
+  { id: 'ing-all-purpose-flour', name: '中筋面粉', category: '主食', emoji: '🌾', defaultShelfDays: 180, unit: '袋', nutritionHint: '家常鸡蛋饼面疙瘩万能底料', relatedRecipeIds: [] },
+  { id: 'ing-cake-flour', name: '低筋面粉', category: '主食', emoji: '🌾', defaultShelfDays: 180, unit: '袋', nutritionHint: '松软舒芙蕾曲奇烘焙专用', relatedRecipeIds: [] },
+  { id: 'ing-cornstarch', name: '玉米淀粉', category: '主食', emoji: '🌾', defaultShelfDays: 180, unit: '袋', nutritionHint: '腌肉嫩滑勾芡亮汁必备', relatedRecipeIds: [] },
+  { id: 'ing-coconut-milk', name: '厚椰乳', category: '主食', emoji: '🥥', defaultShelfDays: 30, unit: '盒', nutritionHint: '浓郁椰香生椰拿铁杨枝甘露灵魂', relatedRecipeIds: ['r-mango-pomelo-sago', 'r-osmanthus-latte'] },
 
-  // 调料
+  // ==================== 调料（48种） ====================
   { id: 'ing-soysauce', name: '生抽', category: '调料', emoji: '🫙', defaultShelfDays: 180, unit: '瓶', nutritionHint: '提鲜增味基础酱油', relatedRecipeIds: ['r-fried-tomato-egg', 'r-chicken-grain-bowl', 'r-chestnut-chicken', 'r-tomato-beef-soup'] },
   { id: 'ing-oyster', name: '蚝油', category: '调料', emoji: '🧴', defaultShelfDays: 120, unit: '瓶', nutritionHint: '素菜提鲜好帮手', relatedRecipeIds: ['r-garlic-broccoli'] },
   { id: 'ing-vinegar', name: '香醋', category: '调料', emoji: '🏺', defaultShelfDays: 180, unit: '瓶', nutritionHint: '酸香开胃去腻', relatedRecipeIds: ['r-hot-sour-potato'] },
   { id: 'ing-pepper', name: '黑胡椒碎', category: '调料', emoji: '🧂', defaultShelfDays: 180, unit: '瓶', nutritionHint: '健身煎肉增香利器', relatedRecipeIds: ['r-chicken-grain-bowl', 'r-shrimp-salad'] },
   { id: 'ing-garlic', name: '大蒜', category: '调料', emoji: '🧄', defaultShelfDays: 20, unit: '头', nutritionHint: '灵魂蒜香去腥增味', relatedRecipeIds: ['r-garlic-broccoli', 'r-hot-sour-potato', 'r-fried-tomato-egg'] },
   { id: 'ing-osmanthus', name: '糖桂花酱', category: '调料', emoji: '🌼', defaultShelfDays: 90, unit: '罐', nutritionHint: '秋日限定馥郁花香', relatedRecipeIds: ['r-osmanthus-latte', 'r-fermented-rice-balls'] },
+  { id: 'ing-salt', name: '食盐', category: '调料', emoji: '🧂', defaultShelfDays: 365, unit: '袋', nutritionHint: '百味之首精准定量不咸', relatedRecipeIds: ['r-tomato-egg', 'r-garlic-broccoli', 'r-hot-sour-potato', 'r-tomato-beef-soup', 'r-pumpkin-soup'] },
+  { id: 'ing-sugar', name: '白砂糖', category: '调料', emoji: '🍬', defaultShelfDays: 365, unit: '袋', nutritionHint: '和味提鲜熬焦糖必备', relatedRecipeIds: ['r-tomato-egg', 'r-caramel-pudding'] },
+  { id: 'ing-rock-sugar', name: '黄冰糖', category: '调料', emoji: '🧊', defaultShelfDays: 365, unit: '袋', nutritionHint: '红烧上色甜汤清润不腻', relatedRecipeIds: ['r-chestnut-chicken', 'r-fermented-rice-balls'] },
+  { id: 'ing-brown-sugar', name: '古法红糖', category: '调料', emoji: '🟤', defaultShelfDays: 365, unit: '袋', nutritionHint: '焦香暖身酒酿姜茶好伴侣', relatedRecipeIds: ['r-fermented-rice-balls'] },
+  { id: 'ing-cooking-oil', name: '食用油', category: '调料', emoji: '🫒', defaultShelfDays: 180, unit: '瓶', nutritionHint: '日常煎炒烹炸基础油脂', relatedRecipeIds: ['r-tomato-egg', 'r-fried-tomato-egg', 'r-steamed-fish', 'r-garlic-broccoli', 'r-hot-sour-potato'] },
+  { id: 'ing-olive-oil', name: '特级初榨橄榄油', category: '调料', emoji: '🫒', defaultShelfDays: 180, unit: '瓶', nutritionHint: '单不饱和脂肪酸轻食煎烤优选', relatedRecipeIds: ['r-chicken-grain-bowl', 'r-shrimp-salad'] },
+  { id: 'ing-sesame-oil', name: '小磨芝麻香油', category: '调料', emoji: '🫒', defaultShelfDays: 180, unit: '瓶', nutritionHint: '蒸蛋凉拌滴几滴满屋飘香', relatedRecipeIds: ['r-baby-steamed-egg'] },
+  { id: 'ing-sichuan-pepper-oil', name: '藤椒花椒油', category: '调料', emoji: '🫒', defaultShelfDays: 180, unit: '瓶', nutritionHint: '清新椒麻拌面凉菜神器', relatedRecipeIds: [] },
+  { id: 'ing-chili-oil', name: '红油辣椒油', category: '调料', emoji: '🌶️', defaultShelfDays: 180, unit: '瓶', nutritionHint: '香辣红亮蘸饺子拌凉菜一绝', relatedRecipeIds: [] },
+  { id: 'ing-dark-soy', name: '老抽', category: '调料', emoji: '🫙', defaultShelfDays: 180, unit: '瓶', nutritionHint: '红烧焖炖上色红亮诱人', relatedRecipeIds: ['r-chestnut-chicken'] },
+  { id: 'ing-steamed-fish-soy', name: '蒸鱼豉油', category: '调料', emoji: '🫙', defaultShelfDays: 180, unit: '瓶', nutritionHint: '清蒸鱼与白灼青菜鲜甜灵魂', relatedRecipeIds: ['r-steamed-fish'] },
+  { id: 'ing-cooking-wine', name: '黄酒料酒', category: '调料', emoji: '🍶', defaultShelfDays: 180, unit: '瓶', nutritionHint: '肉类鱼类焯水腌制去腥必备', relatedRecipeIds: ['r-steamed-fish', 'r-chestnut-chicken'] },
+  { id: 'ing-aged-vinegar', name: '山西老陈醋', category: '调料', emoji: '🏺', defaultShelfDays: 180, unit: '瓶', nutritionHint: '醇厚绵酸蘸饺子糖醋菜优选', relatedRecipeIds: [] },
+  { id: 'ing-white-vinegar', name: '酿造白醋', category: '调料', emoji: '🏺', defaultShelfDays: 180, unit: '瓶', nutritionHint: '酸辣土豆丝保持洁白爽脆', relatedRecipeIds: ['r-hot-sour-potato'] },
+  { id: 'ing-rice-vinegar', name: '米醋', category: '调料', emoji: '🏺', defaultShelfDays: 180, unit: '瓶', nutritionHint: '柔和清酸凉拌糖醋不发黑', relatedRecipeIds: [] },
+  { id: 'ing-ketchup', name: '番茄酱', category: '调料', emoji: '🍅', defaultShelfDays: 120, unit: '瓶', nutritionHint: '增浓茄汁酸甜开胃提色', relatedRecipeIds: ['r-fried-tomato-egg'] },
+  { id: 'ing-doubanjiang', name: '郫县豆瓣酱', category: '调料', emoji: '🌶️', defaultShelfDays: 180, unit: '罐', nutritionHint: '川菜之魂炒出红油超下饭', relatedRecipeIds: [] },
+  { id: 'ing-sweet-bean-sauce', name: '甜面酱', category: '调料', emoji: '🫙', defaultShelfDays: 180, unit: '罐', nutritionHint: '京酱肉丝炸酱面咸甜酱香', relatedRecipeIds: [] },
+  { id: 'ing-soybean-paste', name: '东北黄豆酱', category: '调料', emoji: '🫙', defaultShelfDays: 180, unit: '罐', nutritionHint: '蘸菜焖鱼炖茄子酱香浓郁', relatedRecipeIds: [] },
+  { id: 'ing-sesame-paste', name: '二八芝麻酱', category: '调料', emoji: '🥜', defaultShelfDays: 180, unit: '罐', nutritionHint: '热干面火锅蘸料醇香浓滑', relatedRecipeIds: [] },
+  { id: 'ing-mayo', name: '低脂沙拉酱', category: '调料', emoji: '🧴', defaultShelfDays: 90, unit: '瓶', nutritionHint: '三明治果蔬沙拉顺滑增香', relatedRecipeIds: [] },
+  { id: 'ing-vinaigrette', name: '零脂油醋汁', category: '调料', emoji: '🧴', defaultShelfDays: 90, unit: '瓶', nutritionHint: '减脂温沙拉清爽提鲜零负担', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-teriyaki', name: '日式照烧汁', category: '调料', emoji: '🫙', defaultShelfDays: 120, unit: '瓶', nutritionHint: '一汁搞定照烧鸡腿与肥牛饭', relatedRecipeIds: [] },
+  { id: 'ing-curry-cube', name: '日式咖喱块', category: '调料', emoji: '🍛', defaultShelfDays: 180, unit: '盒', nutritionHint: '新手零失败一锅浓郁咖喱饭', relatedRecipeIds: [] },
+  { id: 'ing-hotpot-base', name: '番茄牛油火锅底料', category: '调料', emoji: '🍲', defaultShelfDays: 180, unit: '袋', nutritionHint: '快速搞定家庭小火锅麻辣烫', relatedRecipeIds: [] },
+  { id: 'ing-chicken-bouillon', name: '鸡精', category: '调料', emoji: '🧂', defaultShelfDays: 365, unit: '袋', nutritionHint: '出锅前少许提鲜增香', relatedRecipeIds: [] },
+  { id: 'ing-mushroom-seasoning', name: '松鲜鲜蔬果调味料', category: '调料', emoji: '🧂', defaultShelfDays: 365, unit: '瓶', nutritionHint: '替代味精宝宝与减脂餐适用', relatedRecipeIds: ['r-baby-steamed-egg'] },
+  { id: 'ing-white-pepper', name: '白胡椒粉', category: '调料', emoji: '🧂', defaultShelfDays: 365, unit: '瓶', nutritionHint: '炖汤去腥暖胃微微辛香', relatedRecipeIds: ['r-tomato-beef-soup'] },
+  { id: 'ing-five-spice', name: '五香粉', category: '调料', emoji: '🧂', defaultShelfDays: 365, unit: '瓶', nutritionHint: '腌肉调馅卤味复合香气', relatedRecipeIds: [] },
+  { id: 'ing-thirteen-spice', name: '十三香', category: '调料', emoji: '🧂', defaultShelfDays: 365, unit: '盒', nutritionHint: '家常炖炒调馅增香好帮手', relatedRecipeIds: [] },
+  { id: 'ing-cumin', name: '孜然粉', category: '调料', emoji: '🧂', defaultShelfDays: 365, unit: '瓶', nutritionHint: '烤肉炒土豆瞬间拥有烧烤魂', relatedRecipeIds: [] },
+  { id: 'ing-chili-powder', name: '香辣辣椒面', category: '调料', emoji: '🌶️', defaultShelfDays: 365, unit: '瓶', nutritionHint: '干碟蘸料泼油激发焦香', relatedRecipeIds: [] },
+  { id: 'ing-dried-chili', name: '干辣椒', category: '调料', emoji: '🌶️', defaultShelfDays: 180, unit: '袋', nutritionHint: '炝锅爆香酸辣土豆丝必备', relatedRecipeIds: ['r-hot-sour-potato'] },
+  { id: 'ing-sichuan-peppercorn', name: '汉源红花椒', category: '调料', emoji: '🌶️', defaultShelfDays: 180, unit: '袋', nutritionHint: '麻香去腥炖肉炝锅点睛', relatedRecipeIds: [] },
+  { id: 'ing-star-anise', name: '八角', category: '调料', emoji: '🌿', defaultShelfDays: 365, unit: '袋', nutritionHint: '红烧炖肉卤蛋核心大料', relatedRecipeIds: ['r-chestnut-chicken'] },
+  { id: 'ing-cinnamon', name: '桂皮', category: '调料', emoji: '🌿', defaultShelfDays: 365, unit: '袋', nutritionHint: '炖牛腩红烧肉增添甘甜木香', relatedRecipeIds: ['r-tomato-beef-soup'] },
+  { id: 'ing-bay-leaf', name: '香叶', category: '调料', emoji: '🌿', defaultShelfDays: 365, unit: '袋', nutritionHint: '卤煮去腥提香百搭香料', relatedRecipeIds: ['r-tomato-beef-soup'] },
+  { id: 'ing-ginger', name: '生姜', category: '调料', emoji: '🫚', defaultShelfDays: 15, unit: '块', nutritionHint: '去腥驱寒蒸鱼炖肉离不开', relatedRecipeIds: ['r-steamed-fish', 'r-chestnut-chicken', 'r-tomato-beef-soup'] },
+  { id: 'ing-honey', name: '百花蜂蜜', category: '调料', emoji: '🍯', defaultShelfDays: 365, unit: '瓶', nutritionHint: '润燥清甜特调饮品烤翅刷蜜', relatedRecipeIds: ['r-osmanthus-latte'] },
+  { id: 'ing-butter', name: '无盐黄油', category: '调料', emoji: '🧈', defaultShelfDays: 30, unit: '块', nutritionHint: '煎牛排炒蒜蓉虾烘焙奶香来源', relatedRecipeIds: [] },
+  { id: 'ing-espresso', name: '浓缩咖啡液', category: '调料', emoji: '☕', defaultShelfDays: 90, unit: '盒', nutritionHint: '免咖啡机 10 秒做出拿铁美式', relatedRecipeIds: ['r-osmanthus-latte'] },
+  { id: 'ing-goji', name: '宁夏枸杞', category: '调料', emoji: '🍒', defaultShelfDays: 180, unit: '袋', nutritionHint: '甜汤炖鸡点缀清甜微甘', relatedRecipeIds: ['r-fermented-rice-balls'] },
 ];
+
+export const COMMON_UNIT_OPTIONS: UnitOption[] = [
+  { unit: '份', label: '份 · 约2个/1盘', hint: '约 2 个或 1 盘家常菜量' },
+  { unit: '个', label: '个 · 单颗计数', hint: '适合番茄、鸡蛋、土豆等' },
+  { unit: '根', label: '根 · 长条食材', hint: '适合黄瓜、胡萝卜、大葱等' },
+  { unit: '把', label: '把 · 绿叶菜量', hint: '约单手一握，适合菠菜、小葱' },
+  { unit: '块', label: '块 · 肉类/豆腐', hint: '约手掌大小（150–200g）' },
+  { unit: '盒', label: '盒 · 超市盒装', hint: '盒装肉卷、菌菇、豆腐或水果' },
+  { unit: '袋', label: '袋 · 包装食材', hint: '袋装杂粮、面条、速冻食材' },
+  { unit: '瓶', label: '瓶 · 液体调料', hint: '生抽、香醋、食用油、饮品等' },
+  { unit: '斤', label: '斤 · 约500克', hint: '菜场散称常用，1 斤 = 500g' },
+  { unit: '克', label: '克 · 精准控卡', hint: '健身配餐或烘焙精准称重' },
+  { unit: '条', label: '条 · 整条鱼类', hint: '约 400–600g，适合清蒸炖煮' },
+  { unit: '罐', label: '罐 · 酱料/罐头', hint: '豆瓣酱、糖桂花、酒酿等' },
+];
+
+export function inferIngredientCategory(name: string): InferredIngredientMeta {
+  const clean = name.trim();
+  if (!clean) {
+    return { category: '鲜蔬', emoji: '🥗', defaultShelfDays: 4 };
+  }
+
+  // 1. 优先精准匹配或包含匹配食材大全
+  const exact = INITIAL_INGREDIENTS.find((item) => item.name === clean);
+  if (exact) {
+    return {
+      category: exact.category,
+      emoji: exact.emoji,
+      defaultShelfDays: exact.defaultShelfDays,
+    };
+  }
+  const fuzzy = INITIAL_INGREDIENTS.find(
+    (item) => clean.includes(item.name) || item.name.includes(clean)
+  );
+  if (fuzzy) {
+    return {
+      category: fuzzy.category,
+      emoji: fuzzy.emoji,
+      defaultShelfDays: fuzzy.defaultShelfDays,
+    };
+  }
+
+  // 2. 关键词规则自动推断
+  if (/(鱼|虾|蟹|贝|螺|蛤|蚝|鲍|鱿|墨鱼|章鱼|海参|海带|紫菜|裙带菜|三文鱼|金枪鱼|鳕鱼|黄鳝|泥鳅|蛏|花甲|蟹柳|鱼丸|扇贝|生蚝)/.test(clean)) {
+    const emoji = /虾|龙虾/.test(clean) ? '🦐' : /蟹/.test(clean) ? '🦀' : /鱿|墨鱼|章鱼/.test(clean) ? '🦑' : /贝|蛤|蚝|鲍|蛏/.test(clean) ? '🐚' : '🐟';
+    return { category: '水产', emoji, defaultShelfDays: 2 };
+  }
+
+  if (/(蛋|奶|酸奶|奶油|芝士|奶酪|豆腐|豆干|豆皮|千张|腐竹|素鸡|猪|牛|羊|鸡|鸭|鹅|肉|排骨|猪蹄|翅|腿|爪|胗|肝|肚|肠|培根|火腿|午餐肉|腊|肥牛|牛排)/.test(clean)) {
+    if (/蛋/.test(clean)) return { category: '肉蛋', emoji: '🥚', defaultShelfDays: 14 };
+    if (/奶|酸奶/.test(clean)) return { category: '肉蛋', emoji: '🥛', defaultShelfDays: 7 };
+    if (/芝士|奶酪/.test(clean)) return { category: '肉蛋', emoji: '🧀', defaultShelfDays: 14 };
+    if (/豆腐|豆干|豆皮|千张|腐竹|素鸡/.test(clean)) return { category: '肉蛋', emoji: '🧈', defaultShelfDays: 4 };
+    if (/鸡|鸭|鹅/.test(clean)) return { category: '肉蛋', emoji: '🍗', defaultShelfDays: 3 };
+    return { category: '肉蛋', emoji: '🥩', defaultShelfDays: 3 };
+  }
+
+  if (/(油|盐|糖|醋|酱|抽|料酒|豉油|蚝油|胡椒|花椒|辣椒面|干辣椒|孜然|五香|十三香|八角|桂皮|香叶|鸡精|味精|松鲜鲜|蒜|姜|咖喱|底料|蜂蜜|芥末|黄油|沙拉汁|油醋汁|桂花|枸杞|番茄沙司|老干妈|腐乳|豆豉|味啉|咖啡液)/.test(clean)) {
+    if (/蒜/.test(clean)) return { category: '调料', emoji: '🧄', defaultShelfDays: 20 };
+    if (/姜/.test(clean)) return { category: '调料', emoji: '🫚', defaultShelfDays: 15 };
+    if (/辣/.test(clean)) return { category: '调料', emoji: '🌶️', defaultShelfDays: 180 };
+    if (/油/.test(clean)) return { category: '调料', emoji: '🫒', defaultShelfDays: 180 };
+    if (/醋/.test(clean)) return { category: '调料', emoji: '🏺', defaultShelfDays: 180 };
+    if (/酱|抽|豉油|蚝油/.test(clean)) return { category: '调料', emoji: '🫙', defaultShelfDays: 180 };
+    return { category: '调料', emoji: '🧂', defaultShelfDays: 180 };
+  }
+
+  if (/(米|面|粉|麦|粥|馒头|包子|饺|馄饨|吐司|面包|贝果|饼|年糕|圆子|汤圆|酒酿|红豆|绿豆|黄豆|黑豆|鹰嘴豆|藜麦|薏米|淀粉|椰乳|意面|乌冬|拉面|米线|螺蛳粉)/.test(clean)) {
+    if (/面|粉|意面|乌冬|米线/.test(clean)) return { category: '主食', emoji: '🍜', defaultShelfDays: 60 };
+    if (/吐司|面包|贝果|馒头|饼/.test(clean)) return { category: '主食', emoji: '🍞', defaultShelfDays: 5 };
+    if (/饺|馄饨/.test(clean)) return { category: '主食', emoji: '🥟', defaultShelfDays: 30 };
+    if (/豆/.test(clean)) return { category: '主食', emoji: '🫘', defaultShelfDays: 180 };
+    return { category: '主食', emoji: '🍚', defaultShelfDays: 90 };
+  }
+
+  if (/(菇|菌|耳)/.test(clean)) return { category: '鲜蔬', emoji: '🍄', defaultShelfDays: 5 };
+  if (/(番茄|西红柿|圣女果)/.test(clean)) return { category: '鲜蔬', emoji: '🍅', defaultShelfDays: 4 };
+  if (/(西兰花|花菜)/.test(clean)) return { category: '鲜蔬', emoji: '🥦', defaultShelfDays: 4 };
+  if (/(椒|辣)/.test(clean)) return { category: '鲜蔬', emoji: '🫑', defaultShelfDays: 5 };
+  if (/(萝卜|胡萝卜)/.test(clean)) return { category: '鲜蔬', emoji: '🥕', defaultShelfDays: 10 };
+  if (/(土豆|山药|芋头|红薯|紫薯|番薯)/.test(clean)) return { category: '鲜蔬', emoji: '🥔', defaultShelfDays: 10 };
+  if (/(瓜|黄瓜|西葫芦|丝瓜|冬瓜|苦瓜)/.test(clean)) return { category: '鲜蔬', emoji: '🥒', defaultShelfDays: 5 };
+  if (/(南瓜)/.test(clean)) return { category: '鲜蔬', emoji: '🎃', defaultShelfDays: 12 };
+  if (/(茄)/.test(clean)) return { category: '鲜蔬', emoji: '🍆', defaultShelfDays: 5 };
+  if (/(玉米)/.test(clean)) return { category: '鲜蔬', emoji: '🌽', defaultShelfDays: 5 };
+  if (/(果|梨|蕉|莓|桃|橙|柚|柠|葡|提|枣|栗|杏|李|芒|榴莲|西瓜|哈密瓜|猕猴桃|樱桃|车厘子)/.test(clean)) {
+    return { category: '鲜蔬', emoji: '🍎', defaultShelfDays: 5 };
+  }
+
+  return { category: '鲜蔬', emoji: '🥬', defaultShelfDays: 4 };
+}
+
+export const DEFAULT_MOOD_TAGS: MoodTagItem[] = [
+  {
+    id: 'mood-happy',
+    label: '开心想庆祝',
+    hint: '来点有仪式感的硬菜或自制特调，放大今天的好心情',
+    keywords: ['板栗', '鲈鱼', '杨枝甘露', '庆祝', '硬菜', '甜品'],
+    moodKey: 'happy',
+  },
+  {
+    id: 'mood-tired',
+    label: '下班超疲惫',
+    hint: '10 分钟零负担快手菜，不用费劲也能热乎吃一顿',
+    keywords: ['快手', '10分钟', '番茄炒蛋', '蒸蛋', '南瓜汤'],
+    moodKey: 'tired',
+  },
+  {
+    id: 'mood-sad',
+    label: '有点小低落',
+    hint: '热气腾腾的酸甜暖汤与糯叽叽甜品，悄悄融化委屈',
+    keywords: ['暖汤', '酒酿', '牛肉汤', '布丁', '治愈'],
+    moodKey: 'sad',
+  },
+  {
+    id: 'mood-anxious',
+    label: '烦躁想解压',
+    hint: '滋滋煎炸与爽脆酸辣，一口下去把烦恼嚼碎',
+    keywords: ['炸蛋', '酸辣', '土豆丝', '香辣', '拿铁'],
+    moodKey: 'anxious',
+  },
+  {
+    id: 'mood-calm',
+    label: '平静轻养生',
+    hint: '清爽均衡的鲜蔬优质蛋白餐，细嚼慢咽感受当下',
+    keywords: ['清淡', '西兰花', '鸡胸', '沙拉', '高蛋白'],
+    moodKey: 'calm',
+  },
+];
+
+export const DEFAULT_HOME_FILTER_TAGS: HomeFilterTag[] = [
+  {
+    id: 'hf-fitness',
+    label: '健身减脂',
+    group: 'audience',
+    keywords: ['健身减脂', '高蛋白', '低脂', '控卡', '鸡胸', '沙拉', '轻食'],
+    routeTarget: 'fitness-plan',
+  },
+  {
+    id: 'hf-mom',
+    label: '宝妈辅食',
+    group: 'audience',
+    keywords: ['宝宝辅食', '宝宝', '蒸蛋', '南瓜', '清淡', '营养'],
+  },
+  {
+    id: 'hf-novice',
+    label: '新手快手',
+    group: 'audience',
+    keywords: ['新手小白', '新手必学', '10分钟快手', '8分钟', '简单', '零失败'],
+  },
+  {
+    id: 'hf-creative',
+    label: '创意灵感',
+    group: 'scene',
+    keywords: ['创意饮品', '免开火', '治愈甜品', '拿铁', '杨枝甘露', '布丁', '炸蛋'],
+    routeTarget: 'creative',
+  },
+  {
+    id: 'hf-seasonal',
+    label: '时令推荐',
+    group: 'scene',
+    keywords: ['秋日时令', '秋日暖甜', '秋日热汤', '板栗', '南瓜', '桂花', '北京'],
+    routeTarget: 'seasonal',
+  },
+  {
+    id: 'hf-light',
+    label: '清淡低脂',
+    group: 'flavor',
+    keywords: ['清淡', '低卡', '零油烟', '清蒸', '蒜蓉', '温沙拉'],
+  },
+  {
+    id: 'hf-rice-killer',
+    label: '下饭快手',
+    group: 'flavor',
+    keywords: ['下饭', '家常', '酸甜', '香辣', '番茄', '土豆丝', '烧鸡'],
+  },
+];
+
+export const OPERATION_BANNERS: OperationBanner[] = [
+  {
+    id: 'op-autumn-chef',
+    badge: '平台运营活动',
+    title: '秋日厨神挑战赛',
+    subtitle: '晒出你的秋日第一锅暖心菜，赢定制珐琅炖锅与限定勋章',
+    ctaText: '去参赛赢好礼',
+    period: '进行中 · 11月30日截止',
+    art: 'chestnut-chicken',
+    route: { name: 'challenge' },
+    accentColor: '#D97706',
+  },
+  {
+    id: 'op-novice-7day',
+    badge: '平台运营活动',
+    title: '新手 7 天零翻车打卡计划',
+    subtitle: '每日 15 分钟跟做打卡，小厨全程隔空语音陪练不粘手',
+    ctaText: '立即加入打卡',
+    period: '限时招募 · 长期开放',
+    art: 'tomato-egg',
+    route: { name: 'challenge' },
+    accentColor: '#1D6CF2',
+  },
+  {
+    id: 'op-seasonal-map',
+    badge: '平台运营活动',
+    title: '金秋时令风味图鉴',
+    subtitle: '探索北京秋日板栗、桂花与贝贝南瓜的居家与探店指南',
+    ctaText: '查看时令清单',
+    period: '秋日限定 · 城市专题',
+    art: 'fermented-rice-balls',
+    route: { name: 'seasonal' },
+    accentColor: '#EA580C',
+  },
+];
+
+export function getMeasureVisualInfo(
+  friendlyUnit: string,
+  standardUnit: string,
+  amount: number
+): MeasureVisualInfo {
+  const unitText = (friendlyUnit || '').trim();
+  const stdUnit = (standardUnit || 'g').trim();
+  const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 1;
+  const formattedAmt = Number.isInteger(safeAmount)
+    ? String(safeAmount)
+    : Number(safeAmount.toFixed(1)).toString();
+  const approxStandard = `约 ${formattedAmt}${stdUnit}`;
+
+  // 1. 勺类：瓷勺 / 汤匙 / 盐勺 / 滴
+  if (/(盐勺|小半勺)/.test(unitText)) {
+    return {
+      type: 'spoon',
+      referenceText: '1 平盐勺 ≈ 3–4g',
+      shortLabel: '盐勺参照',
+      unitExplain: '家用小调料勺刮平即可，不怕手抖放咸',
+      approxStandard,
+    };
+  }
+  if (/滴/.test(unitText)) {
+    return {
+      type: 'pinch',
+      referenceText: '4 滴 ≈ 2–3ml',
+      shortLabel: '滴量参照',
+      unitExplain: '瓶口轻点几滴提香，无需专门量杯',
+      approxStandard,
+    };
+  }
+  if (/(瓷勺|汤匙|勺)/.test(unitText)) {
+    const isLiquid = /ml|毫升/i.test(stdUnit);
+    return {
+      type: 'spoon',
+      referenceText: isLiquid ? '1 瓷勺 ≈ 10ml' : '1 平瓷勺 ≈ 10g',
+      shortLabel: '瓷勺参照',
+      unitExplain: isLiquid
+        ? '普通中式喝汤白瓷勺，装满八九分即为 1 瓷勺'
+        : '中式白瓷勺舀平一勺，告别模糊的“少许/适量”',
+      approxStandard,
+    };
+  }
+
+  // 2. 撮/捏类
+  if (/(撮|捏|少许|拧)/.test(unitText)) {
+    return {
+      type: 'pinch',
+      referenceText: '1 小撮 ≈ 1.5–2g',
+      shortLabel: '三指一捏',
+      unitExplain: '拇指、食指与中指轻轻捏起的一小撮量',
+      approxStandard,
+    };
+  }
+
+  // 3. 碗类
+  if (/(碗|盘)/.test(unitText)) {
+    return {
+      type: 'bowl',
+      referenceText: '1 家用小碗 ≈ 150g',
+      shortLabel: '饭碗参照',
+      unitExplain: '普通家用四寸半饭碗装至八分满',
+      approxStandard,
+    };
+  }
+
+  // 4. 杯/盒/瓶类
+  if (/(杯|盒|瓶|蛋壳)/.test(unitText)) {
+    const isShell = /蛋壳/.test(unitText);
+    return {
+      type: 'cup',
+      referenceText: isShell ? '1 个半蛋壳 ≈ 75ml' : '1 马克杯/盒 ≈ 200ml',
+      shortLabel: isShell ? '蛋壳量水' : '杯盒参照',
+      unitExplain: isShell
+        ? '直接用磕开的半个鸡蛋壳舀水，蛋水比例最精准'
+        : '标准马克杯八分满或 1 小盒利乐装容量',
+      approxStandard,
+    };
+  }
+
+  // 5. 手掌类（肉块 / 鸡腿 / 整条鱼 / 牛腩等）
+  if (/(块|鸡腿|条|把\(约)/.test(unitText)) {
+    const isFish = /条/.test(unitText);
+    return {
+      type: 'hand',
+      referenceText: isFish ? '手掌长整条 ≈ 450–500g' : '手掌大小 ≈ 150g',
+      shortLabel: '手掌参照',
+      unitExplain: isFish
+        ? '整条长度约成年人一拃（手掌张开约 20cm）'
+        : '面积与厚度约成年人掌心大小（不含手指）',
+      approxStandard,
+    };
+  }
+
+  // 6. 拳头/抓握类（中等个、朵、把、半个）
+  if (/(中等个|朵|把|半个)/.test(unitText)) {
+    const isHandful = /把/.test(unitText);
+    return {
+      type: 'fist',
+      referenceText: isHandful ? '单手一握 ≈ 80–100g' : '拳头大小 ≈ 150–180g',
+      shortLabel: isHandful ? '一握参照' : '拳头参照',
+      unitExplain: isHandful
+        ? '五指自然拢起抓满一把的绿叶菜或菌菇量'
+        : '大小接近成年人握拳的体积，无需上秤称重',
+      approxStandard,
+    };
+  }
+
+  // 7. 颗/瓣/片/根/只/个（默认 piece，若按大克重 g 且无特殊单位，按拳头/手掌提示）
+  if (/(瓣|片|颗|根|只|个)/.test(unitText)) {
+    const refMap: Array<[RegExp, string, string]> = [
+      [/瓣/, '1 瓣 ≈ 4–5g', '约拇指指节大小的一整瓣'],
+      [/片/, '1 片 ≈ 3–5g', '约 1 元硬币厚度的切片'],
+      [/根/, '1 根 ≈ 10–15g', '自然整根长度，按需切段即可'],
+      [/颗/, '1 颗 ≈ 12–15g', '单颗独立计数，直观点数不翻车'],
+      [/只/, '1 只 ≈ 13–15g', '单只计数，方便按人数等比增减'],
+      [/个/, '1 个 ≈ 55–65g', '常规超市单颗大小，直接按个数取用'],
+    ];
+    const hit = refMap.find(([re]) => re.test(unitText));
+    return {
+      type: 'piece',
+      referenceText: hit ? hit[1] : `1 ${unitText} ≈ ${approxStandard}`,
+      shortLabel: '个数参照',
+      unitExplain: hit ? hit[2] : '按自然个数取用，直观好拿捏',
+      approxStandard,
+    };
+  }
+
+  // 8. 兜底按标准单位与重量判断
+  if (/ml|毫升/i.test(stdUnit)) {
+    return safeAmount >= 120
+      ? {
+          type: 'cup',
+          referenceText: '1 马克杯 ≈ 200ml',
+          shortLabel: '杯量参照',
+          unitExplain: '可用常见水杯或牛奶盒作为直观参照',
+          approxStandard,
+        }
+      : {
+          type: 'spoon',
+          referenceText: '1 瓷勺 ≈ 10ml',
+          shortLabel: '瓷勺参照',
+          unitExplain: '中式喝汤白瓷勺 1 勺约等于 10ml',
+          approxStandard,
+        };
+  }
+
+  if (safeAmount >= 120) {
+    return {
+      type: 'hand',
+      referenceText: '手掌大小 ≈ 150g',
+      shortLabel: '手掌参照',
+      unitExplain: '约成年人掌心大小一份，轻松目测分量',
+      approxStandard,
+    };
+  }
+
+  return {
+    type: 'piece',
+    referenceText: `直观分量 ${approxStandard}`,
+    shortLabel: '份量参照',
+    unitExplain: '按家常份量自然取用，容错率高不挑秤',
+    approxStandard,
+  };
+}
 
 export const INITIAL_FRIDGE_ITEMS: FridgeItem[] = [
   {

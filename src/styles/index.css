@@ -55,6 +55,14 @@
   padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
 
+.pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
 /* ==================== 统一高级视觉工具类 ==================== */
 
 .zf-card {
@@ -74,13 +82,13 @@
 
 .zf-btn-primary {
   background-color: var(--brand);
-  color: #FFFFFF;
+  color: var(--text-on-brand, #FFFFFF);
   border: var(--border-w) solid var(--brand-strong);
   border-radius: var(--r-btn);
   box-shadow: var(--shadow-card);
   font-weight: 600;
   letter-spacing: 0.02em;
-  transition: background-color 0.16s ease, transform 0.14s ease, opacity 0.16s ease;
+  transition: background-color 0.16s ease, transform 0.14s ease, opacity 0.16s ease, box-shadow 0.18s ease;
 }
 
 .zf-btn-primary:hover {
@@ -97,7 +105,7 @@
   border: var(--border-w) solid var(--border-strong);
   border-radius: var(--r-btn);
   font-weight: 500;
-  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease, box-shadow 0.18s ease;
 }
 
 .zf-btn-secondary:hover {
@@ -116,7 +124,7 @@
   color: var(--text-secondary);
   border: var(--border-w) solid var(--border);
   border-radius: var(--r-chip);
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
 }
 
 .zf-chip-active {
@@ -124,13 +132,13 @@
   align-items: center;
   gap: 4px;
   background-color: var(--brand);
-  color: #FFFFFF;
+  color: var(--text-on-brand, #FFFFFF);
   border: var(--border-w) solid var(--brand-strong);
   border-radius: var(--r-chip);
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease, box-shadow 0.18s ease;
 }
 
-/* 兼容旧页面引用的 .zf-pill，同步切换为精细微圆角 */
+/* 兼容旧页面引用的 .zf-pill，同步切换为对应风格圆角 */
 .zf-pill {
   background-color: var(--bg-soft);
   color: var(--brand-strong);
@@ -151,7 +159,7 @@
   border: var(--border-w) solid var(--border);
   border-radius: var(--r-input);
   outline: none;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.18s ease;
 }
 
 .zf-input:focus {
@@ -178,6 +186,191 @@
   color: var(--text-muted);
 }
 
+/* ==================== 现代柔光玻璃专属辅助类 ==================== */
+
+.zf-glass-nav {
+  background-color: var(--glass-bg-strong);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--nav-float-shadow), inset 0 1px 0 var(--glass-highlight);
+}
+
+.zf-glass-float {
+  background-color: var(--glass-bg-strong);
+  backdrop-filter: blur(18px) saturate(175%);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-float), inset 0 1px 0 var(--glass-highlight);
+}
+
+.zf-glass-pill {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+.zf-modern-hover {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease, background-color 0.2s ease;
+}
+
+[data-style='modern'] .zf-modern-hover:hover {
+  transform: translateY(-1.5px);
+}
+
+[data-style='modern'] .zf-modern-hover:active {
+  transform: scale(0.985);
+}
+
+/* ==================== 现代柔光玻璃风格（iOS / Apple 质感） ==================== */
+
+[data-style='modern'] .desktop-stage {
+  background-color: var(--bg-soft);
+  background-image: var(--ambient-bg);
+  background-size: cover;
+  background-position: center;
+}
+
+[data-style='modern'] .app-frame {
+  background-color: var(--bg-page);
+  background-image: var(--ambient-bg);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+[data-style='modern'] .zf-card {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(165%);
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-card), inset 0 1px 0 var(--glass-highlight);
+}
+
+[data-style='modern'] .zf-modal {
+  background-color: var(--glass-bg-strong);
+  backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(180%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(180%);
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-float), inset 0 1px 0 var(--glass-highlight);
+}
+
+[data-style='modern'] .zf-surface {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.65)) saturate(150%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.65)) saturate(150%);
+  border-color: var(--glass-border);
+  border-radius: calc(var(--r-card) - 4px);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+[data-style='modern'] .zf-btn-primary {
+  background-color: var(--brand);
+  background-image: var(--gradient-btn);
+  color: var(--text-on-brand, #FFFFFF);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: var(--glow-brand), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.18s ease, opacity 0.18s ease;
+}
+
+[data-style='modern'] .zf-btn-primary:hover {
+  background-color: var(--brand);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+[data-style='modern'] .zf-btn-primary:active {
+  transform: scale(0.97) translateY(0);
+  filter: brightness(0.96);
+}
+
+[data-style='modern'] .zf-btn-primary:focus-visible {
+  outline: none;
+  box-shadow: var(--glow-brand), 0 0 0 3px color-mix(in srgb, var(--brand) 30%, transparent);
+}
+
+[data-style='modern'] .zf-btn-secondary {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(12px) saturate(155%);
+  -webkit-backdrop-filter: blur(12px) saturate(155%);
+  border-color: var(--glass-border);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04), inset 0 1px 0 var(--glass-highlight);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease,
+    border-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+[data-style='modern'] .zf-btn-secondary:hover {
+  background-color: var(--glass-bg-strong);
+  border-color: var(--border-strong);
+}
+
+[data-style='modern'] .zf-btn-secondary:active {
+  transform: scale(0.975);
+}
+
+[data-style='modern'] .zf-btn-secondary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 26%, transparent);
+}
+
+[data-style='modern'] .zf-chip {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease,
+    border-color 0.18s ease, color 0.18s ease;
+}
+
+[data-style='modern'] .zf-chip:hover {
+  background-color: var(--glass-bg-strong);
+  color: var(--text-primary);
+}
+
+[data-style='modern'] .zf-chip:active {
+  transform: scale(0.96);
+}
+
+[data-style='modern'] .zf-chip-active {
+  background-color: var(--brand);
+  background-image: var(--gradient-btn);
+  color: var(--text-on-brand, #FFFFFF);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: var(--glow-brand), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease, box-shadow 0.2s ease;
+}
+
+[data-style='modern'] .zf-chip-active:active {
+  transform: scale(0.96);
+}
+
+[data-style='modern'] .zf-pill {
+  background-color: var(--brand-soft);
+  color: var(--brand-strong);
+  border-color: color-mix(in srgb, var(--brand) 18%, transparent);
+}
+
+[data-style='modern'] .zf-input {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+[data-style='modern'] .zf-input:focus {
+  border-color: var(--brand);
+  background-color: var(--glass-bg-strong);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
+/* ==================== 原有 3 套风格定制（完整无损保留） ==================== */
+
 /* 瑞士直角风下的强反差按钮偏置投影 */
 [data-style='swiss'] .zf-btn-primary {
   box-shadow: 2px 2px 0 var(--ink-strong);
@@ -202,6 +395,110 @@
 [data-style='architectural'] .zf-btn-primary:hover {
   background-color: var(--brand-strong);
   border-color: var(--brand-strong);
+}
+
+/* ==================== 暗色模式（modern-glass-dark）全局兜底优化 ==================== */
+
+[data-color-scheme='dark'] {
+  scrollbar-color: rgba(148, 163, 184, 0.34) transparent;
+}
+
+[data-color-scheme='dark'] ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+[data-color-scheme='dark'] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+[data-color-scheme='dark'] ::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
+}
+
+[data-color-scheme='dark'] ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.5);
+}
+
+/* 暗色下旧风格背景细格与按钮对比度保障 */
+[data-color-scheme='dark']:not([data-style='modern']) .desktop-stage {
+  background-image:
+    linear-gradient(to right, rgba(241, 245, 249, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(241, 245, 249, 0.035) 1px, transparent 1px);
+}
+
+[data-color-scheme='dark']:not([data-style='modern']) .zf-btn-primary:hover {
+  background-color: #2563EB;
+  border-color: #3B82F6;
+  color: var(--text-on-brand, #FFFFFF);
+}
+
+[data-color-scheme='dark'][data-style='architectural'] .zf-btn-primary:hover {
+  background-color: var(--brand);
+  border-color: var(--brand);
+  color: var(--text-on-brand, #FFFFFF);
+}
+
+[data-color-scheme='dark'] .zf-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+/* 常见浅色 Tailwind 工具类的暗色兜底（不使用 !important，避免覆盖预览色块的内联样式） */
+[data-color-scheme='dark'] .bg-white {
+  background-color: var(--bg-card);
+}
+
+[data-color-scheme='dark'] .bg-white\/95,
+[data-color-scheme='dark'] .bg-white\/90,
+[data-color-scheme='dark'] .bg-white\/85,
+[data-color-scheme='dark'] .bg-white\/80 {
+  background-color: var(--glass-bg-strong);
+}
+
+[data-color-scheme='dark'] .bg-white\/70,
+[data-color-scheme='dark'] .bg-white\/60 {
+  background-color: var(--glass-bg);
+}
+
+[data-color-scheme='dark'] .bg-gray-50,
+[data-color-scheme='dark'] .bg-slate-50,
+[data-color-scheme='dark'] .bg-stone-50 {
+  background-color: var(--bg-soft);
+}
+
+[data-color-scheme='dark'] .bg-gray-100,
+[data-color-scheme='dark'] .bg-slate-100,
+[data-color-scheme='dark'] .bg-stone-100 {
+  background-color: var(--bg-elevated);
+}
+
+[data-color-scheme='dark'] .text-black,
+[data-color-scheme='dark'] .text-gray-900,
+[data-color-scheme='dark'] .text-slate-900,
+[data-color-scheme='dark'] .text-stone-900 {
+  color: var(--text-primary);
+}
+
+[data-color-scheme='dark'] .text-gray-800,
+[data-color-scheme='dark'] .text-gray-700,
+[data-color-scheme='dark'] .text-slate-700,
+[data-color-scheme='dark'] .text-stone-700 {
+  color: var(--text-secondary);
+}
+
+[data-color-scheme='dark'] .text-gray-600,
+[data-color-scheme='dark'] .text-gray-500,
+[data-color-scheme='dark'] .text-slate-500 {
+  color: var(--text-muted);
+}
+
+[data-color-scheme='dark'] .border-gray-100,
+[data-color-scheme='dark'] .border-gray-200,
+[data-color-scheme='dark'] .border-slate-200,
+[data-color-scheme='dark'] .border-stone-200 {
+  border-color: var(--border);
 }
 
 /* 隐藏滚动条但保留流畅滚动 */

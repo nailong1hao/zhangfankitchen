@@ -131,8 +131,12 @@ export const MarketModal: React.FC<MarketModalProps> = ({
               <span>{view === 'cart' ? '回市集' : '购物车'}</span>
               {cartCount > 0 && view === 'shop' && (
                 <span
-                  className="px-1.5 text-[10px] font-bold text-white zf-num"
-                  style={{ backgroundColor: 'var(--brand)', borderRadius: 'var(--r-chip)' }}
+                  className="px-1.5 text-[10px] font-bold zf-num"
+                  style={{
+                    backgroundColor: 'var(--brand)',
+                    color: 'var(--text-on-brand, #FFFFFF)',
+                    borderRadius: 'var(--r-chip)',
+                  }}
                 >
                   {cartCount}
                 </span>
@@ -181,8 +185,12 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                     <FoodArt kind={item.art} className="w-full h-full" />
                     {item.badge && (
                       <span
-                        className="absolute top-1.5 left-1.5 px-1.5 py-0.5 text-[9px] font-bold text-white"
-                        style={{ backgroundColor: 'var(--brand)', borderRadius: 'var(--r-chip)' }}
+                        className="absolute top-1.5 left-1.5 px-1.5 py-0.5 text-[9px] font-bold"
+                        style={{
+                          backgroundColor: 'var(--brand)',
+                          color: 'var(--text-on-brand, #FFFFFF)',
+                          borderRadius: 'var(--r-chip)',
+                        }}
                       >
                         {item.badge}
                       </span>

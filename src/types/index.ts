@@ -1,14 +1,16 @@
 // 掌饭小厨全局 TypeScript 类型契约
 
-export type ThemeTone = 'warm' | 'cool';
+export type ThemeTone = 'modern' | 'warm' | 'cool';
 
 export type ThemeId =
+  | 'modern-glass-light'
+  | 'modern-glass-dark'
   | 'warm-caramel'
   | 'warm-apricot'
   | 'warm-butter'
   | 'cool-seasalt';
 
-export type UiStyleId = 'editorial' | 'architectural' | 'swiss';
+export type UiStyleId = 'modern' | 'editorial' | 'architectural' | 'swiss';
 
 export interface UiStyleMeta {
   id: UiStyleId;
@@ -22,6 +24,7 @@ export interface ThemeConfig {
   id: ThemeId;
   tone: ThemeTone;
   toneLabel: string;
+  isDark?: boolean;
   name: string;
   subtitle: string;
   description: string;
@@ -182,6 +185,19 @@ export interface Ingredient {
   unit: string;
   nutritionHint: string;
   relatedRecipeIds: string[];
+  isCustom?: boolean;
+}
+
+export interface InferredIngredientMeta {
+  category: IngredientCategory;
+  emoji: string;
+  defaultShelfDays: number;
+}
+
+export interface UnitOption {
+  unit: string;
+  label: string;
+  hint: string;
 }
 
 export interface FridgeItem {
@@ -190,12 +206,70 @@ export interface FridgeItem {
   name: string;
   category: IngredientCategory;
   emoji: string;
-  quantity: string;
+  quantity?: string;
   remainingDays: number;
   inputType: 'fresh' | 'seasoning';
   productionDate?: string;
   shelfLifeDays?: number;
   addedAt: string;
+}
+
+export interface MoodTagItem {
+  id: string;
+  label: string;
+  hint: string;
+  keywords: string[];
+  moodKey?: MoodType;
+  isCustom?: boolean;
+}
+
+export type HomeFilterGroup = 'audience' | 'scene' | 'flavor' | 'custom';
+export type HomeFilterRouteTarget = 'fitness-plan' | 'creative' | 'seasonal';
+
+export interface HomeFilterTag {
+  id: string;
+  label: string;
+  group: HomeFilterGroup;
+  keywords: string[];
+  routeTarget?: HomeFilterRouteTarget;
+  isCustom?: boolean;
+}
+
+export interface OperationBanner {
+  id: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  ctaText: string;
+  period: string;
+  art: FoodArtKind;
+  route: RouteView;
+  accentColor?: string;
+}
+
+export type MeasureVisualType =
+  | 'spoon'
+  | 'hand'
+  | 'fist'
+  | 'cup'
+  | 'pinch'
+  | 'piece'
+  | 'bowl';
+
+export interface MeasureVisualInfo {
+  type: MeasureVisualType;
+  referenceText: string;
+  shortLabel: string;
+  unitExplain: string;
+  approxStandard: string;
+}
+
+export type GestureMode = 'global' | 'cooking';
+
+export interface GestureFeedback {
+  action: string;
+  label: string;
+  ts: number;
 }
 
 export type FitnessGoalType = 'fat-loss' | 'muscle-gain' | 'maintain';

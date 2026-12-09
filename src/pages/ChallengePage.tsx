@@ -225,9 +225,10 @@ export const ChallengePage: React.FC = () => {
                   <FoodArt kind={ch.art} className="w-full h-32" rounded="rounded-none" showSteam />
                   <div className="absolute top-2.5 left-3 flex items-center gap-1.5">
                     <span
-                      className="px-2 py-0.5 text-[10px] font-bold text-white"
+                      className="px-2 py-0.5 text-[10px] font-bold"
                       style={{
                         backgroundColor: ch.isOfficial ? 'var(--brand)' : 'var(--surface-contrast)',
+                        color: ch.isOfficial ? 'var(--text-on-brand, #FFFFFF)' : 'var(--surface-contrast-text)',
                         borderRadius: 'var(--r-chip)',
                       }}
                     >
@@ -254,7 +255,7 @@ export const ChallengePage: React.FC = () => {
                     style={{
                       backgroundColor: favorited ? 'var(--accent)' : 'var(--bg-card)',
                       borderColor: favorited ? 'var(--accent)' : 'var(--border-strong)',
-                      color: favorited ? '#FFFFFF' : 'var(--text-secondary)',
+                      color: favorited ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-secondary)',
                       borderRadius: 'var(--r-btn)',
                     }}
                     aria-label="收藏挑战"
@@ -307,7 +308,7 @@ export const ChallengePage: React.FC = () => {
                       <div className="space-y-1.5">
                         {rankedPosts.slice(0, 3).map((post, idx) => {
                           const postLiked = isLiked('notes', post.id);
-                          const rankColors = ['var(--brand)', 'var(--accent)', 'var(--text-secondary)'];
+                          const isTopTwo = idx < 2;
                           return (
                             <div
                               key={post.id}
@@ -320,9 +321,12 @@ export const ChallengePage: React.FC = () => {
                               }}
                             >
                               <span
-                                className="w-5 h-5 flex items-center justify-center text-[10.5px] font-bold text-white shrink-0 zf-num"
+                                className="w-5 h-5 flex items-center justify-center text-[10.5px] font-bold shrink-0 zf-num"
                                 style={{
-                                  backgroundColor: rankColors[idx] ?? 'var(--text-muted)',
+                                  backgroundColor:
+                                    idx === 0 ? 'var(--brand)' : idx === 1 ? 'var(--accent)' : 'var(--bg-soft)',
+                                  color: isTopTwo ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-primary)',
+                                  border: isTopTwo ? 'none' : '1px solid var(--border-strong)',
                                   borderRadius: 'var(--r-chip)',
                                 }}
                               >

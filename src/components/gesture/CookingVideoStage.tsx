@@ -884,8 +884,12 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     fps,
     errorMessage,
     isSimulatedMode,
+    loadingPercent,
+    loadingLabel,
+    cameraReady,
     triggerSimulatedGesture,
     retryCamera,
+    switchToSimulated,
   } = useHandGesture({
     enabled: gestureEnabled,
     onGesture: handleCookingGesture,
@@ -965,50 +969,54 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
   const modeTabs: Array<{
     id: VideoSourceMode;
     label: string;
-    subLabel: string;
+    hint: string;
     icon: React.ReactNode;
     available: boolean;
   }> = [
     {
       id: 'builtin-mp4',
       label: '实拍 MP4',
-      subLabel: '手势全控',
+      hint: '内置实拍 MP4 · 手势全控',
       icon: <Video className="w-3 h-3 shrink-0" />,
       available: builtinMp4Videos.length > 0,
     },
     {
       id: 'bilibili',
-      label: 'B站教学',
-      subLabel: bilibiliVideos.length > 0 ? `GitHub(${bilibiliVideos.length})` : '站外搜',
+      label: bilibiliVideos.length > 0 ? `B站教学(${bilibiliVideos.length})` : 'B站教学',
+      hint: bilibiliVideos.length > 0 ? `GitHub 精选 ${bilibiliVideos.length} 条` : '站外搜索',
       icon: <Tv className="w-3 h-3 shrink-0" />,
       available: true,
     },
     {
       id: 'canvas',
       label: '分步动画',
-      subLabel: '火候演示',
+      hint: '火候演示 · 分步动画',
       icon: <Flame className="w-3 h-3 shrink-0" />,
       available: true,
     },
     {
       id: 'local-mp4',
-      label: '本地 MP4',
-      subLabel: localVideoUrl ? '已导入' : '导入文件',
+      label: localVideoUrl ? '本地 MP4✓' : '本地 MP4',
+      hint: localVideoUrl ? '已导入本地视频' : '导入本地 MP4 文件',
       icon: <Upload className="w-3 h-3 shrink-0" />,
       available: true,
     },
   ];
 
-  // 顶部 4 模式切换栏
+  // 顶部 4 模式切换栏（窄屏竖屏下 4 列等分完整展示不被裁切）
   const renderSourceModeBar = () => (
     <div
-      className="px-2.5 py-2 border-b space-y-1.5"
+      className="px-2 py-2 border-b space-y-1.5"
       style={{
         backgroundColor: 'var(--bg-elevated)',
         borderColor: 'var(--border)',
       }}
     >
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar" role="tablist" aria-label="教学视频源切换">
+      <div
+        className="grid grid-cols-4 gap-1"
+        role="tablist"
+        aria-label="教学视频源切换"
+      >
         {modeTabs.map((tab) => {
           const active = sourceMode === tab.id;
           return (
@@ -1017,9 +1025,10 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
               type="button"
               role="tab"
               aria-selected={active}
+              title={tab.hint}
               disabled={!tab.available}
               onClick={() => handleModeSelect(tab.id)}
-              className="px-2 py-1 text-[10.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all disabled:opacity-40"
+              className="px-1.5 py-1 text-[10px] font-semibold inline-flex items-center justify-center gap-1 min-w-0 whitespace-nowrap cursor-pointer transition-all disabled:opacity-40"
               style={{
                 backgroundColor: active ? 'var(--brand)' : 'var(--bg-soft)',
                 color: active ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-primary)',
@@ -1028,15 +1037,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
               }}
             >
               {tab.icon}
-              <span>{tab.label}</span>
-              <span
-                className="text-[9px] opacity-85"
-                style={{
-                  color: active ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-muted)',
-                }}
-              >
-                · {tab.subLabel}
-              </span>
+              <span className="truncate">{tab.label}</span>
             </button>
           );
         })}
@@ -1405,7 +1406,9 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
               {gestureStatus === 'active'
                 ? `${delegate ?? 'AI'} ${fps > 0 ? `${fps}fps` : ''}`
                 : gestureStatus === 'loading'
-                  ? '模型加载中'
+                  ? loadingPercent > 0
+                    ? `加载 ${loadingPercent}%`
+                    : '模型加载中'
                   : '模拟兜底'}
             </span>
             <Camera className="w-2.5 h-2.5 opacity-80 shrink-0" />
@@ -1426,7 +1429,12 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
               className="w-full h-full object-cover"
               style={{
                 transform: 'scaleX(-1)',
-                opacity: gestureStatus === 'active' ? 0.92 : 0.15,
+                opacity:
+                  gestureStatus === 'active'
+                    ? 0.92
+                    : gestureStatus === 'loading' && cameraReady
+                      ? 0.9
+                      : 0.15,
               }}
             />
             <canvas
@@ -1434,9 +1442,50 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
               className="absolute inset-0 w-full h-full pointer-events-none"
             />
 
-            {gestureStatus === 'loading' && (
-              <div className="absolute inset-0 flex items-center justify-center bg-slate-950/60">
-                <Loader2 className="w-4 h-4 text-sky-400 animate-spin" />
+            {gestureStatus === 'loading' && cameraReady && (
+              <div className="absolute bottom-1 inset-x-1 bg-slate-950/75 backdrop-blur-sm rounded px-1.5 py-1 space-y-0.5">
+                <div className="flex items-center justify-between gap-1 text-[8.5px] font-semibold text-slate-100 leading-none">
+                  <span className="truncate">
+                    {loadingPercent > 0
+                      ? `加载模型 ${loadingPercent}%`
+                      : loadingLabel || '加载模型中'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchToSimulated();
+                      setShowSimStrip(true);
+                    }}
+                    className="shrink-0 text-sky-300 underline cursor-pointer"
+                  >
+                    跳过
+                  </button>
+                </div>
+                <div className="h-1 w-full bg-slate-700/80 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-sky-400 transition-all duration-150"
+                    style={{ width: `${Math.max(6, loadingPercent)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {gestureStatus === 'loading' && !cameraReady && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-1 text-center bg-slate-950/65">
+                <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin" />
+                <span className="text-[8.5px] font-semibold text-slate-200 leading-tight">
+                  {loadingPercent > 0 ? `加载模型 ${loadingPercent}%` : '启动中…'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    switchToSimulated();
+                    setShowSimStrip(true);
+                  }}
+                  className="px-1.5 py-0.5 text-[8px] font-semibold text-sky-200 bg-slate-800/90 rounded cursor-pointer"
+                >
+                  跳过等待
+                </button>
               </div>
             )}
 
@@ -1810,7 +1859,11 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 {gestureEnabled
                   ? gestureStatus === 'active'
                     ? '实时追踪中'
-                    : '模拟兜底'
+                    : gestureStatus === 'loading'
+                      ? loadingPercent > 0
+                        ? `加载 ${loadingPercent}%`
+                        : '加载中'
+                      : '模拟兜底'
                   : '点击直触'}
               </span>
             </div>
@@ -1949,6 +2002,36 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 />
               );
             })}
+          </div>
+        )}
+
+        {/* 手势模型加载中提示（摄像头已先呈现，支持一键跳过等待进入模拟手势） */}
+        {gestureEnabled && gestureStatus === 'loading' && (
+          <div
+            className="px-2.5 py-1.5 text-[10px] flex items-center justify-between gap-2"
+            style={{
+              backgroundColor: 'var(--bg-soft)',
+              color: 'var(--text-secondary)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--r-btn)',
+            }}
+          >
+            <span className="truncate">
+              {cameraReady
+                ? `摄像头画面已就绪，${loadingLabel || '正在加载手势模型'}${loadingPercent > 0 ? ` (${loadingPercent}%)` : ''}`
+                : `${loadingLabel || '正在并行启动摄像头与手势模型'}${loadingPercent > 0 ? ` (${loadingPercent}%)` : ''}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                switchToSimulated();
+                setShowSimStrip(true);
+              }}
+              className="shrink-0 font-bold underline cursor-pointer"
+              style={{ color: 'var(--brand)' }}
+            >
+              跳过等待
+            </button>
           </div>
         )}
 

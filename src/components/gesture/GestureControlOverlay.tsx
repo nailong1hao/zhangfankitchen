@@ -114,8 +114,12 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
     fps,
     errorMessage,
     isSimulatedMode,
+    loadingPercent,
+    loadingLabel,
+    cameraReady,
     triggerSimulatedGesture,
     retryCamera,
+    switchToSimulated,
   } = useHandGesture({
     enabled,
     onGesture: handleGesture,
@@ -148,7 +152,7 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
     switch (status) {
       case 'loading':
         return {
-          label: '加载模型中',
+          label: loadingPercent > 0 ? `加载模型 ${loadingPercent}%` : '启动引擎中',
           dotColor: 'var(--accent)',
           bg: 'var(--accent-soft)',
           textColor: 'var(--accent)',
@@ -329,7 +333,12 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
             className="w-full h-full object-cover"
             style={{
               transform: 'scaleX(-1)',
-              opacity: status === 'active' ? 1 : 0.15,
+              opacity:
+                status === 'active'
+                  ? 1
+                  : status === 'loading' && cameraReady
+                    ? 0.9
+                    : 0.15,
             }}
           />
 
@@ -338,8 +347,42 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
             className="absolute inset-0 w-full h-full pointer-events-none"
           />
 
-          {/* 加载中遮罩 */}
-          {status === 'loading' && (
+          {/* 加载中状态：摄像头已就绪时不遮挡画面，仅在底部呈现轻量进度条 */}
+          {status === 'loading' && cameraReady && (
+            <div
+              className="absolute bottom-1.5 inset-x-2 px-2 py-1 space-y-1"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--bg-card) 78%, transparent)',
+                backdropFilter: 'blur(8px)',
+                borderRadius: 'var(--r-btn)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-semibold leading-none">
+                <span className="truncate" style={{ color: 'var(--text-primary)' }}>
+                  {loadingLabel || `加载模型 ${loadingPercent}%`}
+                </span>
+                <span className="zf-num shrink-0" style={{ color: 'var(--brand)' }}>
+                  {loadingPercent}%
+                </span>
+              </div>
+              <div
+                className="h-1 w-full overflow-hidden rounded-full"
+                style={{ backgroundColor: 'var(--bg-soft)' }}
+              >
+                <div
+                  className="h-full transition-all duration-150"
+                  style={{
+                    width: `${Math.max(6, loadingPercent)}%`,
+                    backgroundColor: 'var(--brand)',
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* 摄像头未就绪前的加载占位（可随时跳过等待） */}
+          {status === 'loading' && !cameraReady && (
             <div
               className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-3 text-center"
               style={{
@@ -351,8 +394,35 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
                 style={{ color: 'var(--brand)' }}
               />
               <span className="text-[11px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                正在启动手部 21 点引擎…
+                {loadingLabel || '正在启动手部 21 点引擎…'}
               </span>
+              {loadingPercent > 0 && (
+                <div className="w-28 h-1 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-soft)' }}>
+                  <div
+                    className="h-full transition-all duration-150"
+                    style={{
+                      width: `${Math.max(6, loadingPercent)}%`,
+                      backgroundColor: 'var(--brand)',
+                    }}
+                  />
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  switchToSimulated();
+                  setCollapsed(false);
+                  setPanelTab('simulate');
+                }}
+                className="mt-0.5 px-2 py-0.5 text-[10px] font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--brand-soft)',
+                  color: 'var(--brand-strong)',
+                  borderRadius: 'var(--r-chip)',
+                }}
+              >
+                跳过等待
+              </button>
             </div>
           )}
 
@@ -450,12 +520,30 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
           )}
         </div>
 
-        {/* 底部操作切换行（模拟手势兜底 / 速查表） */}
+        {/* 底部操作切换行（模拟手势兜底 / 跳过等待 / 速查表） */}
         {!collapsed && (
           <div
             className="px-2 py-1.5 flex items-center gap-1.5 border-t"
             style={{ borderColor: 'var(--border)' }}
           >
+            {status === 'loading' && (
+              <button
+                type="button"
+                onClick={() => {
+                  switchToSimulated();
+                  setCollapsed(false);
+                  setPanelTab('simulate');
+                }}
+                className="py-1 px-2 text-[10px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  borderRadius: 'var(--r-btn)',
+                }}
+              >
+                跳过等待
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleTogglePanel('simulate')}

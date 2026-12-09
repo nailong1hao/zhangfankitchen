@@ -45,8 +45,85 @@ export interface UseHandGestureReturn {
   fps: number;
   errorMessage: string | null;
   isSimulatedMode: boolean;
+  loadingPercent: number;
+  loadingLabel: string;
+  cameraReady: boolean;
   triggerSimulatedGesture: (kind: HandGestureKind) => void;
   retryCamera: () => void;
+  switchToSimulated: () => void;
+}
+
+const CAMERA_TIMEOUT_MS = 8_000;
+const MODEL_SLOW_FALLBACK_MSG =
+  '网络加载较慢，已先开启模拟手势（点重试可再次加载真实模型）';
+
+async function acquireCameraWithTimeout(
+  isCancelled: () => boolean
+): Promise<MediaStream> {
+  const requestStream = async (): Promise<MediaStream> => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'user',
+          width: { ideal: 320 },
+          height: { ideal: 240 },
+          frameRate: { ideal: 24, max: 30 },
+        },
+        audio: false,
+      });
+    } catch (firstErr) {
+      if (
+        firstErr &&
+        typeof firstErr === 'object' &&
+        'name' in firstErr &&
+        [
+          'NotAllowedError',
+          'PermissionDeniedError',
+          'NotFoundError',
+          'DevicesNotFoundError',
+        ].includes(String((firstErr as { name?: string }).name))
+      ) {
+        throw firstErr;
+      }
+      // 降级基础视频约束再尝试一次
+      return await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: false,
+      });
+    }
+  };
+
+  let timedOut = false;
+  let timerId: number | undefined;
+
+  const streamPromise = requestStream().then((stream) => {
+    if (timedOut || isCancelled()) {
+      for (const track of stream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // 忽略关闭轨道异常
+        }
+      }
+      throw new Error('CAMERA_CANCELLED');
+    }
+    return stream;
+  });
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = window.setTimeout(() => {
+      timedOut = true;
+      reject(new Error('CAMERA_TIMEOUT'));
+    }, CAMERA_TIMEOUT_MS);
+  });
+
+  try {
+    return await Promise.race([streamPromise, timeoutPromise]);
+  } finally {
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+    }
+  }
 }
 
 function classifyMediaError(err: unknown): string {
@@ -102,6 +179,9 @@ export function useHandGesture(
   const [pendingPose, setPendingPose] = useState<PendingPoseState | null>(null);
   const [fps, setFps] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadingPercent, setLoadingPercent] = useState(0);
+  const [loadingLabel, setLoadingLabel] = useState('');
+  const [cameraReady, setCameraReady] = useState(false);
   const [retrySeed, setRetrySeed] = useState(0);
 
   const stopCameraAndLoop = useCallback(() => {
@@ -158,12 +238,29 @@ export function useHandGesture(
     setRetrySeed((n) => n + 1);
   }, []);
 
+  const switchToSimulated = useCallback(() => {
+    runTokenRef.current += 1;
+    stopCameraAndLoop();
+    setCameraReady(false);
+    setLoadingPercent(0);
+    setLoadingLabel('');
+    setHandDetected(false);
+    setLandmarks(null);
+    setPendingPose(null);
+    setFps(0);
+    setStatus('fallback');
+    setErrorMessage('已切换至模拟手势（点重试可再次加载真实模型）');
+  }, [stopCameraAndLoop]);
+
   useEffect(() => {
     const token = ++runTokenRef.current;
 
     if (!enabled) {
       stopCameraAndLoop();
       setStatus('idle');
+      setCameraReady(false);
+      setLoadingPercent(0);
+      setLoadingLabel('');
       setHandDetected(false);
       setLandmarks(null);
       setPendingPose(null);
@@ -173,10 +270,25 @@ export function useHandGesture(
     }
 
     let cancelled = false;
+    let pipelineAborted = false;
+
+    const abortToFallback = (msg: string) => {
+      if (pipelineAborted || cancelled || runTokenRef.current !== token) return;
+      pipelineAborted = true;
+      stopCameraAndLoop();
+      setCameraReady(false);
+      setLoadingPercent(0);
+      setLoadingLabel('');
+      setStatus('fallback');
+      setErrorMessage(msg);
+    };
 
     const startPipeline = async () => {
       stopCameraAndLoop();
       setStatus('loading');
+      setCameraReady(false);
+      setLoadingPercent(5);
+      setLoadingLabel('正在启动摄像头与模型…');
       setErrorMessage(null);
       setHandDetected(false);
       setLandmarks(null);
@@ -188,14 +300,11 @@ export function useHandGesture(
         !navigator.mediaDevices ||
         typeof navigator.mediaDevices.getUserMedia !== 'function'
       ) {
-        if (!cancelled && runTokenRef.current === token) {
-          setStatus('fallback');
-          setErrorMessage('当前浏览器不支持摄像头接口，已自动进入模拟演示模式');
-        }
+        abortToFallback('当前浏览器不支持摄像头接口，已自动进入模拟演示模式');
         return;
       }
 
-      // 2. 并行申请低延迟 320x240 前置摄像头与加载 MediaPipe Hand Landmarker
+      // 2. 初始化引擎实例，并与摄像头申请完全并行启动
       if (!engineRef.current) {
         engineRef.current = new HandGestureEngine({
           cooldownMs,
@@ -204,73 +313,77 @@ export function useHandGesture(
         });
       }
 
-      let stream: MediaStream;
-      try {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: 'user',
-              width: { ideal: 320 },
-              height: { ideal: 240 },
-              frameRate: { ideal: 24, max: 30 },
-            },
-            audio: false,
-          });
-        } catch {
-          // 降级基础视频约束再尝试一次
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: false,
-          });
+      const cameraPromise = acquireCameraWithTimeout(
+        () => pipelineAborted || cancelled || runTokenRef.current !== token
+      ).then(
+        async (stream) => {
+          if (pipelineAborted || cancelled || runTokenRef.current !== token) {
+            for (const t of stream.getTracks()) t.stop();
+            return false;
+          }
+
+          streamRef.current = stream;
+
+          const videoEl = videoRef.current;
+          if (videoEl) {
+            videoEl.srcObject = stream;
+            videoEl.playsInline = true;
+            videoEl.muted = true;
+            try {
+              await videoEl.play();
+            } catch {
+              // 某些移动端策略在播放前需等待 loadedmetadata
+            }
+          }
+
+          if (pipelineAborted || cancelled || runTokenRef.current !== token) {
+            stopCameraAndLoop();
+            return false;
+          }
+
+          // 摄像头流就绪后立即呈现真实画面，无需等模型下载完成
+          setCameraReady(true);
+          return true;
+        },
+        (mediaErr) => {
+          const msg =
+            mediaErr instanceof Error && mediaErr.message === 'CAMERA_TIMEOUT'
+              ? '摄像头启动超时，已自动切换模拟演示模式'
+              : classifyMediaError(mediaErr);
+          abortToFallback(msg);
+          return false;
         }
-      } catch (mediaErr) {
-        if (!cancelled && runTokenRef.current === token) {
-          setStatus('fallback');
-          setErrorMessage(classifyMediaError(mediaErr));
-        }
-        return;
-      }
+      );
 
-      if (cancelled || runTokenRef.current !== token) {
-        for (const t of stream.getTracks()) t.stop();
-        return;
-      }
+      const modelPromise = engineRef.current
+        .init((info) => {
+          if (pipelineAborted || cancelled || runTokenRef.current !== token) return;
+          setLoadingPercent(info.percent);
+          setLoadingLabel(info.label);
+        })
+        .catch(() => {
+          abortToFallback(MODEL_SLOW_FALLBACK_MSG);
+          return null;
+        });
 
-      streamRef.current = stream;
+      const [cameraOk, usedDelegate] = await Promise.all([
+        cameraPromise,
+        modelPromise,
+      ]);
 
-      const videoEl = videoRef.current;
-      if (videoEl) {
-        videoEl.srcObject = stream;
-        videoEl.playsInline = true;
-        videoEl.muted = true;
-        try {
-          await videoEl.play();
-        } catch {
-          // 某些移动端策略在播放前需等待 loadedmetadata
-        }
-      }
-
-      // 3. 初始化 MediaPipe Hand Landmarker（GPU 优先，失败自动降级 CPU）
-      let usedDelegate: HandDelegateMode;
-      try {
-        usedDelegate = await engineRef.current.init();
-      } catch {
-        stopCameraAndLoop();
-        if (!cancelled && runTokenRef.current === token) {
-          setStatus('fallback');
-          setErrorMessage(
-            '手势识别模型加载失败，已自动切换无摄像头模拟演示模式'
-          );
-        }
-        return;
-      }
-
-      if (cancelled || runTokenRef.current !== token) {
-        stopCameraAndLoop();
+      if (
+        !cameraOk ||
+        !usedDelegate ||
+        pipelineAborted ||
+        cancelled ||
+        runTokenRef.current !== token
+      ) {
         return;
       }
 
       setDelegate(usedDelegate);
+      setLoadingPercent(100);
+      setLoadingLabel('手势引擎已就绪');
       setStatus('active');
 
       // 4. 启动 requestAnimationFrame 实时推理循环
@@ -397,7 +510,11 @@ export function useHandGesture(
     fps,
     errorMessage,
     isSimulatedMode: status === 'fallback' || status === 'error',
+    loadingPercent,
+    loadingLabel,
+    cameraReady,
     triggerSimulatedGesture,
     retryCamera,
+    switchToSimulated,
   };
 }

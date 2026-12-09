@@ -20,6 +20,81 @@ export type HandGestureKind =
 
 export type HandDelegateMode = 'GPU' | 'CPU';
 
+export type InitProgressStage = 'wasm' | 'model' | 'warmup';
+
+export interface InitProgressInfo {
+  stage: InitProgressStage;
+  percent: number;
+  label: string;
+}
+
+export type InitProgressCallback = (info: InitProgressInfo) => void;
+
+const DEFAULT_WASM_ROOT_PATH = '/mediapipe/wasm';
+const DEFAULT_MODEL_ASSET_PATH = '/mediapipe/hand_landmarker.task';
+const INIT_TIMEOUT_MS = 25_000;
+const FALLBACK_MODEL_BYTES_ESTIMATE = 7_819_105;
+
+let prewarmAssetsPromise: Promise<void> | null = null;
+
+async function prewarmSingleAsset(url: string): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      const cached = await window.caches.match(url);
+      if (cached) return;
+    }
+    const res = await fetch(url, { credentials: 'same-origin' });
+    if (!res.ok) return;
+    if (res.body) {
+      const reader = res.body.getReader();
+      while (true) {
+        const { done } = await reader.read();
+        if (done) break;
+      }
+    } else {
+      await res.arrayBuffer();
+    }
+  } catch {
+    // 后台静默预热失败时忽略，不阻塞 UI
+  }
+}
+
+/**
+ * 后台空闲时静默预拉 MediaPipe WASM 与模型资产，经 Service Worker 提前写入 Cache Storage
+ */
+export function prewarmHandGestureAssets(options?: {
+  wasmRootPath?: string;
+  modelAssetPath?: string;
+}): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return Promise.resolve();
+  }
+  if (typeof navigator !== 'undefined') {
+    if (navigator.onLine === false) return Promise.resolve();
+    const conn = (
+      navigator as Navigator & { connection?: { saveData?: boolean } }
+    ).connection;
+    if (conn?.saveData) return Promise.resolve();
+  }
+  if (prewarmAssetsPromise) {
+    return prewarmAssetsPromise;
+  }
+
+  const wasmRoot = options?.wasmRootPath ?? DEFAULT_WASM_ROOT_PATH;
+  const modelPath = options?.modelAssetPath ?? DEFAULT_MODEL_ASSET_PATH;
+  const assetUrls = [
+    `${wasmRoot}/vision_wasm_internal.js`,
+    `${wasmRoot}/vision_wasm_internal.wasm`,
+    modelPath,
+  ];
+
+  prewarmAssetsPromise = Promise.allSettled(
+    assetUrls.map((url) => prewarmSingleAsset(url))
+  ).then(() => undefined);
+
+  return prewarmAssetsPromise;
+}
+
 export interface HandLandmarkPoint {
   x: number;
   y: number;
@@ -457,6 +532,7 @@ export class HandGestureEngine {
   private landmarker: HandLandmarker | null = null;
   private delegate: HandDelegateMode | null = null;
   private initPromise: Promise<HandDelegateMode> | null = null;
+  private progressListeners = new Set<InitProgressCallback>();
 
   private readonly wasmRootPath: string;
   private readonly modelAssetPath: string;
@@ -472,9 +548,9 @@ export class HandGestureEngine {
   private lastVideoTimestamp = -1;
 
   constructor(options: HandGestureEngineOptions = {}) {
-    this.wasmRootPath = options.wasmRootPath ?? '/mediapipe/wasm';
+    this.wasmRootPath = options.wasmRootPath ?? DEFAULT_WASM_ROOT_PATH;
     this.modelAssetPath =
-      options.modelAssetPath ?? '/mediapipe/hand_landmarker.task';
+      options.modelAssetPath ?? DEFAULT_MODEL_ASSET_PATH;
     this.staticHoldFrames = options.staticHoldFrames ?? 6;
     this.cooldownMs = options.cooldownMs ?? 900;
     this.mirrorX = options.mirrorX ?? true;
@@ -489,57 +565,257 @@ export class HandGestureEngine {
     return this.delegate;
   }
 
+  private emitProgress(info: InitProgressInfo): void {
+    for (const listener of this.progressListeners) {
+      try {
+        listener(info);
+      } catch {
+        // 忽略外部进度回调异常
+      }
+    }
+  }
+
+  private async fetchModelWithProgress(
+    signal: AbortSignal,
+    onModelPercent: (percent: number) => void
+  ): Promise<Uint8Array> {
+    const res = await fetch(this.modelAssetPath, {
+      signal,
+      credentials: 'same-origin',
+    });
+    if (!res.ok) {
+      throw new Error(`手部模型下载失败 (HTTP ${res.status})`);
+    }
+
+    const totalHeader = Number(res.headers.get('content-length') || 0);
+    if (!res.body) {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      onModelPercent(100);
+      return buf;
+    }
+
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
+    let lastReportedPct = -1;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        chunks.push(value);
+        loaded += value.byteLength;
+        const pct =
+          totalHeader > 0
+            ? Math.min(100, Math.round((loaded / totalHeader) * 100))
+            : Math.min(
+                95,
+                Math.round((loaded / FALLBACK_MODEL_BYTES_ESTIMATE) * 100)
+              );
+        if (pct !== lastReportedPct && (pct - lastReportedPct >= 2 || pct >= 100)) {
+          lastReportedPct = pct;
+          onModelPercent(pct);
+        }
+      }
+    }
+
+    const merged = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    onModelPercent(100);
+    return merged;
+  }
+
   /**
-   * 初始化 MediaPipe Hand Landmarker（GPU 优先，失败自动降级 CPU）
+   * 初始化 MediaPipe Hand Landmarker（并行拉取 WASM 与模型 + 25s 超时保护 + GPU 优先自动降级 CPU）
    */
-  public async init(): Promise<HandDelegateMode> {
+  public async init(onProgress?: InitProgressCallback): Promise<HandDelegateMode> {
     if (this.landmarker && this.delegate) {
+      onProgress?.({
+        stage: 'warmup',
+        percent: 100,
+        label: '手势引擎已就绪',
+      });
       return this.delegate;
     }
-    if (this.initPromise) {
-      return this.initPromise;
+
+    if (onProgress) {
+      this.progressListeners.add(onProgress);
     }
 
-    this.initPromise = (async () => {
-      const vision = await FilesetResolver.forVisionTasks(this.wasmRootPath);
-
+    if (this.initPromise) {
       try {
-        this.landmarker = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: this.modelAssetPath,
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          numHands: 1,
-          minHandDetectionConfidence: 0.6,
-          minHandPresenceConfidence: 0.6,
-          minTrackingConfidence: 0.55,
-        });
-        this.delegate = 'GPU';
-        return 'GPU';
-      } catch {
-        // GPU 不可用或 WebGL 上下文受限，自动降级 CPU
-        this.landmarker = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: this.modelAssetPath,
-            delegate: 'CPU',
-          },
-          runningMode: 'VIDEO',
-          numHands: 1,
-          minHandDetectionConfidence: 0.6,
-          minHandPresenceConfidence: 0.6,
-          minTrackingConfidence: 0.55,
-        });
-        this.delegate = 'CPU';
-        return 'CPU';
+        return await this.initPromise;
+      } finally {
+        if (onProgress) {
+          this.progressListeners.delete(onProgress);
+        }
       }
-    })();
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+    const runInit = async (): Promise<HandDelegateMode> => {
+      let wasmDone = false;
+      let modelPct = 0;
+
+      const reportProgress = (
+        stageOverride?: InitProgressStage,
+        labelOverride?: string
+      ) => {
+        if (timedOut) return;
+        const percent = wasmDone
+          ? Math.min(86, 20 + Math.round(modelPct * 0.66))
+          : Math.min(80, 5 + Math.round(modelPct * 0.72));
+        this.emitProgress({
+          stage: stageOverride ?? (modelPct < 100 ? 'model' : 'wasm'),
+          percent,
+          label:
+            labelOverride ??
+            (modelPct < 100 ? `加载模型 ${modelPct}%` : '加载视觉引擎组件…'),
+        });
+      };
+
+      this.emitProgress({
+        stage: 'wasm',
+        percent: 5,
+        label: '并行加载视觉引擎与模型…',
+      });
+
+      // 并行拉取 WASM 运行时与 .task 模型字节流
+      const visionPromise = FilesetResolver.forVisionTasks(this.wasmRootPath).then(
+        (vision) => {
+          wasmDone = true;
+          reportProgress(
+            'wasm',
+            modelPct >= 100 ? '引擎与模型就绪…' : `加载模型 ${modelPct}%`
+          );
+          return vision;
+        }
+      );
+
+      const modelBufferPromise = this.fetchModelWithProgress(
+        controller.signal,
+        (pct) => {
+          modelPct = pct;
+          reportProgress('model', `加载模型 ${pct}%`);
+        }
+      ).catch((err) => {
+        if (timedOut || controller.signal.aborted) {
+          throw err;
+        }
+        // 流式拉取失败时回退交由 MediaPipe 自行按路径加载
+        return null;
+      });
+
+      const [vision, modelBytes] = await Promise.all([
+        visionPromise,
+        modelBufferPromise,
+      ]);
+
+      if (timedOut) {
+        throw new Error('手势模型加载超时（25秒），请检查网络或使用模拟手势');
+      }
+
+      this.emitProgress({
+        stage: 'warmup',
+        percent: 90,
+        label: '初始化手势推理图…',
+      });
+
+      const commonOptions = {
+        runningMode: 'VIDEO' as const,
+        numHands: 1,
+        minHandDetectionConfidence: 0.6,
+        minHandPresenceConfidence: 0.6,
+        minTrackingConfidence: 0.55,
+      };
+
+      const createWithDelegate = async (
+        delegate: HandDelegateMode,
+        useBuffer: boolean
+      ) =>
+        HandLandmarker.createFromOptions(vision, {
+          baseOptions:
+            useBuffer && modelBytes
+              ? { modelAssetBuffer: new Uint8Array(modelBytes), delegate }
+              : { modelAssetPath: this.modelAssetPath, delegate },
+          ...commonOptions,
+        });
+
+      let created: HandLandmarker | null = null;
+      let usedDelegate: HandDelegateMode = 'GPU';
+
+      if (modelBytes) {
+        try {
+          created = await createWithDelegate('GPU', true);
+          usedDelegate = 'GPU';
+        } catch {
+          try {
+            created = await createWithDelegate('CPU', true);
+            usedDelegate = 'CPU';
+          } catch {
+            created = null;
+          }
+        }
+      }
+
+      if (!created) {
+        try {
+          created = await createWithDelegate('GPU', false);
+          usedDelegate = 'GPU';
+        } catch {
+          created = await createWithDelegate('CPU', false);
+          usedDelegate = 'CPU';
+        }
+      }
+
+      if (timedOut) {
+        try {
+          created.close();
+        } catch {
+          // 忽略超时后延迟创建实例的释放异常
+        }
+        throw new Error('手势模型加载超时（25秒），请检查网络或使用模拟手势');
+      }
+
+      this.landmarker = created;
+      this.delegate = usedDelegate;
+      this.emitProgress({
+        stage: 'warmup',
+        percent: 100,
+        label: '手势引擎已就绪',
+      });
+      return usedDelegate;
+    };
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error('手势模型加载超时（25秒），请检查网络或使用模拟手势'));
+      }, INIT_TIMEOUT_MS);
+    });
+
+    this.initPromise = Promise.race([runInit(), timeoutPromise]);
 
     try {
       return await this.initPromise;
     } catch (err) {
       this.initPromise = null;
       throw err;
+    } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+      }
+      if (onProgress) {
+        this.progressListeners.delete(onProgress);
+      }
     }
   }
 

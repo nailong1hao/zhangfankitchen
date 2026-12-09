@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Bot,
   Check,
+  CloudDownload,
   Eye,
   EyeOff,
   Flame,
@@ -10,6 +11,7 @@ import {
   Moon,
   Palette,
   Plus,
+  RefreshCw,
   RotateCcw,
   Settings,
   Sparkles,
@@ -59,15 +61,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showKey, setShowKey] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
+  // 在线热更新与 Service Worker 状态
+  const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
+  const currentBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev-local';
+  const [swStatus, setSwStatus] = useState<'ready' | 'waiting' | 'unsupported'>('unsupported');
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateCheckState, setUpdateCheckState] = useState<'idle' | 'latest' | 'available' | 'error'>('idle');
+  const [remoteVersionInfo, setRemoteVersionInfo] = useState<{
+    version: string;
+    buildId: string;
+    buildTime?: string;
+    notes?: string;
+  } | null>(null);
+
   useEffect(() => {
-    if (open) {
-      setMode(initialMode);
-      setApiBaseUrl(profile.apiBaseUrl);
-      setApiKey(profile.apiKey);
-      setApiModel(profile.apiModel || 'gpt-4o-mini');
-      setConfirmClear(false);
+    if (!open) return;
+    setMode(initialMode);
+    setApiBaseUrl(profile.apiBaseUrl);
+    setApiKey(profile.apiKey);
+    setApiModel(profile.apiModel || 'gpt-4o-mini');
+    setConfirmClear(false);
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => {
+          if (reg?.waiting) {
+            setSwStatus('waiting');
+          } else if (reg?.active || navigator.serviceWorker.controller) {
+            setSwStatus('ready');
+          } else {
+            setSwStatus('ready');
+          }
+        })
+        .catch(() => setSwStatus('unsupported'));
+    } else {
+      setSwStatus('unsupported');
     }
   }, [open, initialMode, profile.apiBaseUrl, profile.apiKey, profile.apiModel]);
+
+  useEffect(() => {
+    const onSwUpdate = () => {
+      setSwStatus('waiting');
+      setUpdateCheckState('available');
+    };
+    window.addEventListener('zf-sw-update', onSwUpdate);
+    return () => window.removeEventListener('zf-sw-update', onSwUpdate);
+  }, []);
 
   if (!open) return null;
 
@@ -115,6 +156,92 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setApiModel('gpt-4o-mini');
     updateProfile({ apiBaseUrl: '', apiKey: '', apiModel: 'gpt-4o-mini' });
     showToast('已切换回内置离线智能引擎', 'info');
+  };
+
+  const handleCheckHotUpdate = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const resp = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const data = (await resp.json()) as {
+        version?: string;
+        buildId?: string;
+        buildTime?: string;
+        notes?: string;
+      };
+      const remoteVersion = String(data.version || currentVersion);
+      const remoteBuildId = String(data.buildId || '');
+
+      let hasWaitingSw = false;
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update().catch(() => undefined);
+          hasWaitingSw = Boolean(reg.waiting);
+          if (hasWaitingSw) setSwStatus('waiting');
+        }
+      }
+
+      const isNewBuild = Boolean(remoteBuildId && remoteBuildId !== currentBuildId);
+      const isNewVersion = remoteVersion !== currentVersion;
+
+      if (isNewBuild || isNewVersion || hasWaitingSw) {
+        setRemoteVersionInfo({
+          version: remoteVersion,
+          buildId: remoteBuildId || currentBuildId,
+          buildTime: data.buildTime,
+          notes: data.notes,
+        });
+        setUpdateCheckState('available');
+        showToast(`发现线上新版本 v${remoteVersion} (${remoteBuildId || '最新'})`, 'success');
+      } else {
+        setRemoteVersionInfo({
+          version: remoteVersion,
+          buildId: remoteBuildId || currentBuildId,
+          buildTime: data.buildTime,
+          notes: data.notes,
+        });
+        setUpdateCheckState('latest');
+        showToast('当前已是最新版本', 'info');
+      }
+    } catch {
+      setUpdateCheckState('error');
+      showToast('检查更新失败，请确认网络连接后重试', 'warning');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyHotUpdate = async () => {
+    if (applyingUpdate) return;
+    setApplyingUpdate(true);
+    showToast('正在切换至最新线上版本…', 'info');
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg?.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+        reg?.active?.postMessage({ type: 'CLEAR_PAGES_CACHE' });
+        await reg?.update().catch(() => undefined);
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => k.startsWith('zhangfan-pages'))
+            .map((k) => caches.delete(k))
+        );
+      }
+    } catch {
+      // 即使清理缓存异常也直接刷新
+    }
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 180);
   };
 
   const isCustomAiActive = Boolean(profile.apiKey.trim() && profile.apiBaseUrl.trim());
@@ -353,7 +480,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-      style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+      style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
       onClick={onClose}
     >
       <div
@@ -872,6 +999,114 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="flex-1 py-2 text-[13px] zf-btn-primary cursor-pointer"
                   >
                     保存 AI 配置
+                  </button>
+                </div>
+              </section>
+
+              {/* 版本与在线热更新 */}
+              <section className="zf-card p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="zf-eyebrow">HOT UPDATE · ONLINE SHELL</div>
+                    <h4 className="text-[14px] font-bold zf-display mt-0.5 flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                      <CloudDownload className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                      版本与在线热更新
+                    </h4>
+                    <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      已启用在线热更新与本地静态资源缓存，网页端发布新版本后无需重装 APK 即可一键同步。
+                    </p>
+                  </div>
+                  <span
+                    className="px-2 py-0.5 text-[10px] font-bold shrink-0"
+                    style={{
+                      borderRadius: 'var(--r-chip)',
+                      backgroundColor:
+                        updateCheckState === 'available' || swStatus === 'waiting'
+                          ? 'var(--brand-soft)'
+                          : 'var(--success-soft)',
+                      color:
+                        updateCheckState === 'available' || swStatus === 'waiting'
+                          ? 'var(--brand-strong)'
+                          : 'var(--success)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {updateCheckState === 'available' || swStatus === 'waiting'
+                      ? '有新版本'
+                      : '在线热更新已开启'}
+                  </span>
+                </div>
+
+                <div
+                  className="p-3 space-y-1.5 text-[11.5px]"
+                  style={{
+                    borderRadius: 'var(--r-btn)',
+                    backgroundColor: 'var(--bg-soft)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>当前版本</span>
+                    <span className="font-mono font-bold zf-num" style={{ color: 'var(--text-primary)' }}>
+                      v{currentVersion} · {currentBuildId}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>离线缓存引擎 (SW)</span>
+                    <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                      {swStatus === 'waiting'
+                        ? '新版本已就绪（待刷新）'
+                        : swStatus === 'ready'
+                          ? '运行中 · 模型与资源已缓存'
+                          : '当前环境未启用 SW'}
+                    </span>
+                  </div>
+                  {updateCheckState === 'latest' && (
+                    <div className="pt-1 text-[11px] font-medium" style={{ color: 'var(--success)' }}>
+                      ✓ 当前已是最新版本，与线上服务保持同步
+                    </div>
+                  )}
+                  {updateCheckState === 'error' && (
+                    <div className="pt-1 text-[11px] font-medium" style={{ color: 'var(--danger)' }}>
+                      未能连接到更新清单，请确认当前网络畅通
+                    </div>
+                  )}
+                  {(updateCheckState === 'available' || swStatus === 'waiting') && (
+                    <div
+                      className="pt-1.5 mt-1 border-t space-y-1"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <div className="text-[11.5px] font-bold" style={{ color: 'var(--brand)' }}>
+                        发现线上最新版：v{remoteVersionInfo?.version ?? currentVersion}
+                        {remoteVersionInfo?.buildId ? ` · ${remoteVersionInfo.buildId}` : ''}
+                      </div>
+                      {remoteVersionInfo?.notes && (
+                        <div className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                          {remoteVersionInfo.notes}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={checkingUpdate || applyingUpdate}
+                    onClick={handleCheckHotUpdate}
+                    className="flex-1 py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-secondary disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                    {checkingUpdate ? '正在检查…' : '检查更新'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={applyingUpdate}
+                    onClick={handleApplyHotUpdate}
+                    className="flex-1 py-2 text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-primary disabled:opacity-60"
+                  >
+                    <CloudDownload className="w-3.5 h-3.5" />
+                    {applyingUpdate ? '正在刷新…' : '立即刷新至最新版'}
                   </button>
                 </div>
               </section>

@@ -5,11 +5,14 @@ const config: CapacitorConfig = {
   appName: '掌饭小厨',
   webDir: 'dist',
   server: {
+    url: 'https://zhangfan-kitchen.netlify.app',
     androidScheme: 'https',
     cleartext: true,
+    errorPath: 'offline.html',
+    allowNavigation: ['zhangfan-kitchen.netlify.app', '*.netlify.app'],
   },
   android: {
-    backgroundColor: '#F7F4EF',
+    backgroundColor: '#F2F6FC',
     allowMixedContent: true,
     captureInput: true,
     webContentsDebuggingEnabled: true,

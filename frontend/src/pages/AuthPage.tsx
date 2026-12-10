@@ -280,7 +280,7 @@ export const AuthPage: React.FC = () => {
           新注册用户将自动进入 4 步个性化口味引导
         </p>
         <p className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-          内置 GLM 小厨 AI 路由与后端 SQLite 实时同步
+          内置小厨 AI 路由与云端 SQLite 实时同步
         </p>
       </div>
     </div>

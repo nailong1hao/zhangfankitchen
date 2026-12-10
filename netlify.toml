@@ -1,6 +1,10 @@
 [build]
-  command = "cd frontend && npm install && npm run build"
+  command = "npm --prefix backend install && npm --prefix backend run build && npm --prefix frontend install && npm --prefix frontend run build"
   publish = "frontend/dist"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
 
 [[headers]]
   for = "/sw.js"
@@ -39,7 +43,7 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "https://8511c3e8486183.app.lhr.life/api/:splat"
+  to = "/.netlify/functions/api/api/:splat"
   status = 200
   force = true
 

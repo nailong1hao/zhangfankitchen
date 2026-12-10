@@ -24,8 +24,8 @@ export const config = {
   port: Number(process.env.PORT || 3001),
   jwtSecret: process.env.JWT_SECRET || 'zhangfan-kitchen-dev-secret-2026',
   dbPath: resolvedDbPath,
-  aiBaseUrl: (process.env.AI_BASE_URL || 'http://202.112.194.90:10300/v1').replace(/\/+$/, ''),
+  aiBaseUrl: (process.env.AI_BASE_URL || 'https://e-flowcode.cc/v1').replace(/\/+$/, ''),
   aiApiKey: process.env.AI_API_KEY || '',
-  aiModel: process.env.AI_MODEL || 'GLM-5.3-Flash',
+  aiModel: process.env.AI_MODEL || 'claude-haiku-5-5',
   aiProtocol: process.env.AI_PROTOCOL || 'chat',
 };

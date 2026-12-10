@@ -213,7 +213,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
                 style={{ backgroundColor: isCustomAi ? 'var(--brand)' : 'var(--success)' }}
               />
               <span style={{ color: isCustomAi ? 'var(--brand-strong)' : 'var(--success)' }}>
-                {isCustomAi ? `自定义 AI 模型 · ${profile.apiModel || 'custom'}` : '内置 GLM 小厨路由已就绪'}
+                {isCustomAi ? `自定义 AI 模型 · ${profile.apiModel || 'custom'}` : '内置小厨 AI 路由已就绪'}
               </span>
             </div>
           </div>

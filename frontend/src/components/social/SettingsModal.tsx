@@ -64,7 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [mode, setMode] = useState<'personalization' | 'system'>(initialMode);
   const [apiBaseUrl, setApiBaseUrl] = useState(profile.apiBaseUrl);
   const [apiKey, setApiKey] = useState(profile.apiKey);
-  const [apiModel, setApiModel] = useState(profile.apiModel || 'glm');
+  const [apiModel, setApiModel] = useState(profile.apiModel || 'claude-haiku-5-5');
   const [showKey, setShowKey] = useState(false);
   const [confirmResetSqlite, setConfirmResetSqlite] = useState(false);
   const [resettingSqlite, setResettingSqlite] = useState(false);
@@ -88,7 +88,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setMode(initialMode);
     setApiBaseUrl(profile.apiBaseUrl);
     setApiKey(profile.apiKey);
-    setApiModel(profile.apiModel || 'glm');
+    setApiModel(profile.apiModel || 'claude-haiku-5-5');
     setConfirmResetSqlite(false);
     void refreshSqliteStats();
 
@@ -149,12 +149,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     updateProfile({
       apiBaseUrl: apiBaseUrl.trim().replace(/\/+$/, ''),
       apiKey: apiKey.trim(),
-      apiModel: apiModel.trim() || 'glm',
+      apiModel: apiModel.trim() || 'claude-haiku-5-5',
     });
     showToast(
       apiKey.trim()
         ? '自定义 AI 接口配置已保存，将通过后端代理转发'
-        : '已保存，当前使用后端内置 GLM 小厨路由',
+        : '已保存，当前使用后端内置小厨 AI 路由',
       'success'
     );
   };
@@ -162,9 +162,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleResetApiToBuiltin = () => {
     setApiBaseUrl('');
     setApiKey('');
-    setApiModel('glm');
-    updateProfile({ apiBaseUrl: '', apiKey: '', apiModel: 'glm' });
-    showToast('已切换回后端内置 GLM 小厨路由', 'info');
+    setApiModel('claude-haiku-5-5');
+    updateProfile({ apiBaseUrl: '', apiKey: '', apiModel: 'claude-haiku-5-5' });
+    showToast('已切换回后端内置小厨 AI 路由', 'info');
   };
 
   const handleCheckHotUpdate = async () => {
@@ -907,12 +907,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <section className="zf-card p-4 space-y-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="zf-eyebrow">BUILT-IN GLM ROUTER · CUSTOM PROXY</div>
+                    <div className="zf-eyebrow">BUILT-IN AI ROUTER · CUSTOM PROXY</div>
                     <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
                       小厨 AI 引擎配置
                     </h4>
                     <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      后端已内置开箱即用的 GLM 小厨路由，无需配置即可结合冰箱食材与口味回答；如需自定义 OpenAI 兼容模型，填写后将通过后端代理转发。
+                      后端已内置开箱即用的小厨 AI 路由，无需配置即可结合冰箱食材与口味回答；如需自定义 OpenAI 兼容模型，填写后将通过后端代理转发。
                     </p>
                   </div>
                   <span
@@ -924,7 +924,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       border: '1px solid var(--border)',
                     }}
                   >
-                    {isCustomAiActive ? '自定义 AI 模型' : '内置 GLM 路由'}
+                    {isCustomAiActive ? '自定义 AI 模型' : '内置 AI 路由'}
                   </span>
                 </div>
 
@@ -944,14 +944,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   <div>
                     <label className="block text-[11.5px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                      自定义 API Key（留空则走内置 GLM 路由）
+                      自定义 API Key（留空则走内置 AI 路由）
                     </label>
                     <div className="relative">
                       <input
                         type={showKey ? 'text' : 'password'}
                         value={apiKey}
                         onChange={(e) => setApiKey(e.target.value)}
-                        placeholder="sk-...（留空默认使用内置 GLM 路由）"
+                        placeholder="sk-...（留空默认使用内置 AI 路由）"
                         className="w-full pl-3 pr-10 py-2 text-[12px] font-mono zf-input"
                       />
                       <button
@@ -974,7 +974,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="text"
                       value={apiModel}
                       onChange={(e) => setApiModel(e.target.value)}
-                      placeholder="glm"
+                      placeholder="claude-haiku-5-5"
                       className="w-full px-3 py-2 text-[12px] font-mono zf-input"
                     />
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
@@ -1000,7 +1000,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={handleResetApiToBuiltin}
                     className="px-3.5 py-2 text-[12px] font-semibold cursor-pointer zf-btn-secondary"
                   >
-                    恢复内置 GLM
+                    恢复内置默认
                   </button>
                   <button
                     type="button"
@@ -1133,7 +1133,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       后端 SQLite 关系数据库
                     </h4>
                     <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      由服务端 Node.js 内置 node:sqlite 驱动真实关系库，支持多账号独立数据隔离与实时落盘。
+                      由服务端 SQLite 驱动真实关系库（线上通过 Netlify Blobs 持久化），支持多账号独立数据隔离与实时落盘。
                     </p>
                   </div>
                   <span
@@ -1174,7 +1174,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span style={{ color: 'var(--text-muted)' }}>存储引擎</span>
                     <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      node:sqlite（服务端持久化）
+                      {sqliteStatus.engine === 'sqlite-blobs'
+                        ? 'sqlite + Netlify Blobs（云端持久化）'
+                        : 'sqlite-wasm（服务端持久化）'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">

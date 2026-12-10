@@ -1,9 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import type { DatabaseSync } from 'node:sqlite';
+import type { SqlDb } from './database.js';
 import bcrypt from 'bcryptjs';
 import { config } from '../config.js';
+import seedCatalogJson from './seedCatalog.json' with { type: 'json' };
 import type {
   Challenge,
   ChatMessage,
@@ -27,9 +25,6 @@ import type {
   SeasonalDish,
   UserProfile,
 } from '../types.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 export interface SeedCatalog {
   DEFAULT_USER_PROFILE: UserProfile;
@@ -55,14 +50,7 @@ let cachedCatalog: SeedCatalog | null = null;
 
 export function getSeedCatalog(): SeedCatalog {
   if (cachedCatalog) return cachedCatalog;
-  const localPath = path.join(__dirname, 'seedCatalog.json');
-  const fallbackPath = path.resolve(__dirname, '../../src/db/seedCatalog.json');
-  const targetPath = fs.existsSync(localPath) ? localPath : fallbackPath;
-  if (!fs.existsSync(targetPath)) {
-    throw new Error(`seedCatalog.json not found at ${targetPath}. Run npm run sync-seed first.`);
-  }
-  const raw = fs.readFileSync(targetPath, 'utf8');
-  cachedCatalog = JSON.parse(raw) as SeedCatalog;
+  cachedCatalog = seedCatalogJson as unknown as SeedCatalog;
   return cachedCatalog;
 }
 
@@ -127,7 +115,7 @@ const DEMO_LIKES: FavoriteBucket = {
   mealPlans: [],
 };
 
-export function seedCatalogAndDemoIfNeeded(db: DatabaseSync): void {
+export function seedCatalogAndDemoIfNeeded(db: SqlDb): void {
   const seededRow = db
     .prepare("SELECT value FROM app_meta WHERE key = 'catalog_seeded' LIMIT 1;")
     .get() as { value: string } | undefined;
@@ -421,7 +409,7 @@ export function seedCatalogAndDemoIfNeeded(db: DatabaseSync): void {
   }
 }
 
-function createDemoUser(db: DatabaseSync): void {
+function createDemoUser(db: SqlDb): void {
   const catalog = getSeedCatalog();
   const demoId = 'user-demo';
   const hash = bcrypt.hashSync('123456', 10);
@@ -443,7 +431,7 @@ function createDemoUser(db: DatabaseSync): void {
 }
 
 export function seedUserStarterData(
-  db: DatabaseSync,
+  db: SqlDb,
   userId: string,
   options: { nickname?: string; onboarded?: boolean; isDemo?: boolean } = {}
 ): void {
@@ -670,7 +658,7 @@ export function seedUserStarterData(
   }
 }
 
-export function resetUserPersonalData(db: DatabaseSync, userId: string, username: string): void {
+export function resetUserPersonalData(db: SqlDb, userId: string, username: string): void {
   const userTables = [
     'user_profiles',
     'fridge_items',

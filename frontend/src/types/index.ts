@@ -541,7 +541,7 @@ export interface SqliteTableStat {
 
 export interface SqliteDbStatus {
   ready: boolean;
-  engine: 'node:sqlite' | 'loading' | 'error';
+  engine: 'sqlite-blobs' | 'sqlite-wasm' | 'node:sqlite' | 'loading' | 'error';
   dbSizeBytes: number;
   lastSyncedAt: string;
   persistedOnServer?: boolean;

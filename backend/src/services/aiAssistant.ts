@@ -133,6 +133,22 @@ function buildSystemPrompt(
   ].join('\n');
 }
 
+function normalizeModelAlias(raw: string): string {
+  const m = raw.trim();
+  if (!m) return config.aiModel;
+  if (m.toLowerCase() === 'glm') return 'GLM-5.3-Flash';
+  if (m.toLowerCase() === 'haiku5.5' || m.toLowerCase() === 'haiku-5.5') return 'claude-haiku-5-5';
+  return m;
+}
+
+function resolveChatEndpoint(baseUrl: string): string {
+  const clean = baseUrl.trim().replace(/\/+$/, '');
+  if (clean.endsWith('/chat/completions')) return clean;
+  if (clean.endsWith('/v1')) return `${clean}/chat/completions`;
+  if (/^https?:\/\/[^/]+$/.test(clean)) return `${clean}/v1/chat/completions`;
+  return `${clean}/chat/completions`;
+}
+
 export async function generateAssistantReply(params: {
   userMessage: string;
   imageLabel?: string;
@@ -160,22 +176,19 @@ export async function generateAssistantReply(params: {
 
   let activeBaseUrl = config.aiBaseUrl;
   let activeApiKey = config.aiApiKey;
-  let activeModel = config.aiModel === 'glm' ? 'GLM-5.3-Flash' : config.aiModel;
+  let activeModel = normalizeModelAlias(config.aiModel);
   let provider: 'custom' | 'builtin-glm' = 'builtin-glm';
 
   if (clientBase && clientKey) {
     activeBaseUrl = clientBase.replace(/\/+$/, '');
     activeApiKey = clientKey;
-    activeModel = clientModel || savedModel || activeModel;
+    activeModel = normalizeModelAlias(clientModel || savedModel || activeModel);
     provider = 'custom';
   } else if (savedBase && savedKey) {
     activeBaseUrl = savedBase.replace(/\/+$/, '');
     activeApiKey = savedKey;
-    activeModel = clientModel || savedModel || activeModel;
+    activeModel = normalizeModelAlias(clientModel || savedModel || activeModel);
     provider = 'custom';
-  }
-  if (provider === 'builtin-glm' && activeModel === 'glm') {
-    activeModel = 'GLM-5.3-Flash';
   }
 
   if (!activeApiKey) {
@@ -201,12 +214,11 @@ export async function generateAssistantReply(params: {
     ? `[图片信息：${imageLabel}]\n${userMessage}`
     : userMessage;
 
-  const endpoint = activeBaseUrl.endsWith('/chat/completions')
-    ? activeBaseUrl
-    : `${activeBaseUrl}/chat/completions`;
+  const endpoint = resolveChatEndpoint(activeBaseUrl);
+  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 22000);
+  const timeoutId = setTimeout(() => controller.abort(), isServerless ? 8500 : 22000);
 
   const payload: Record<string, unknown> = {
     model: activeModel,
@@ -216,9 +228,9 @@ export async function generateAssistantReply(params: {
       { role: 'user', content: currentUserContent },
     ],
     temperature: 0.7,
-    max_tokens: 600,
+    max_tokens: 1500,
   };
-  if (provider === 'builtin-glm' || activeModel.toLowerCase().includes('glm')) {
+  if (activeModel.toLowerCase().includes('glm')) {
     payload.thinking = { type: 'disabled' };
   }
 

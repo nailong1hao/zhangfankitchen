@@ -1,4 +1,10 @@
-import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import {
+  getDatabaseEngineLabel,
+  getDatabaseFileSize,
+  getLastSyncedAt,
+  type SQLInputValue,
+  type SqlDb,
+} from './database.js';
 import { config } from '../config.js';
 import type {
   AudienceTag,
@@ -48,7 +54,6 @@ import type {
   SpiceLevel,
   UserProfile,
 } from '../types.js';
-import { getDatabaseFileSize, getLastSyncedAt } from './database.js';
 import { buildInitialMealPlans, getSeedCatalog } from './seed.js';
 
 type Row = Record<string, unknown>;
@@ -83,7 +88,7 @@ export function inferIngredientMeta(name: string): {
   return { category: '鲜蔬', emoji: '🥬', defaultShelfDays: 5 };
 }
 
-export function readUserProfile(db: DatabaseSync, userId: string): UserProfile {
+export function readUserProfile(db: SqlDb, userId: string): UserProfile {
   const catalog = getSeedCatalog();
   const base = catalog.DEFAULT_USER_PROFILE;
   const row = db
@@ -122,7 +127,7 @@ export function readUserProfile(db: DatabaseSync, userId: string): UserProfile {
   };
 }
 
-export function writeUserProfile(db: DatabaseSync, userId: string, profile: UserProfile): void {
+export function writeUserProfile(db: SqlDb, userId: string, profile: UserProfile): void {
   db.prepare(
     `INSERT OR REPLACE INTO user_profiles (
       user_id, profile_id, onboarded, nickname, avatar_emoji, bio, persona,
@@ -156,7 +161,7 @@ export function writeUserProfile(db: DatabaseSync, userId: string, profile: User
   );
 }
 
-export function readUserFridgeItems(db: DatabaseSync, userId: string): FridgeItem[] {
+export function readUserFridgeItems(db: SqlDb, userId: string): FridgeItem[] {
   const rows = db
     .prepare('SELECT * FROM fridge_items WHERE user_id = ? ORDER BY sort_order ASC;')
     .all(userId) as Row[];
@@ -179,7 +184,7 @@ export function readUserFridgeItems(db: DatabaseSync, userId: string): FridgeIte
   }));
 }
 
-export function readAllRecipes(db: DatabaseSync): Recipe[] {
+export function readAllRecipes(db: SqlDb): Recipe[] {
   const recipeRows = db.prepare('SELECT * FROM recipes ORDER BY sort_order ASC;').all() as Row[];
   const ingRows = db
     .prepare('SELECT * FROM recipe_ingredients ORDER BY recipe_id ASC, sort_order ASC;')
@@ -253,7 +258,7 @@ export function readAllRecipes(db: DatabaseSync): Recipe[] {
 }
 
 export function readFavoritesAndLikes(
-  db: DatabaseSync,
+  db: SqlDb,
   userId: string
 ): { favorites: FavoriteBucket; likes: FavoriteBucket } {
   const rows = db
@@ -278,7 +283,7 @@ export function readFavoritesAndLikes(
   return { favorites, likes };
 }
 
-export function readUserChatMessages(db: DatabaseSync, userId: string): ChatMessage[] {
+export function readUserChatMessages(db: SqlDb, userId: string): ChatMessage[] {
   const rows = db
     .prepare('SELECT * FROM chat_messages WHERE user_id = ? ORDER BY sort_order ASC;')
     .all(userId) as Row[];
@@ -294,7 +299,7 @@ export function readUserChatMessages(db: DatabaseSync, userId: string): ChatMess
   }));
 }
 
-export function hydrateUserState(db: DatabaseSync, userId: string): HydratedAppState {
+export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
   const profile = readUserProfile(db, userId);
 
   // Ingredients
@@ -632,7 +637,7 @@ export function hydrateUserState(db: DatabaseSync, userId: string): HydratedAppS
   };
 }
 
-export function getDbStatsForUser(db: DatabaseSync, userId: string) {
+export function getDbStatsForUser(db: SqlDb, userId: string) {
   const countQuery = (sql: string, ...params: SQLInputValue[]): number => {
     const row = db.prepare(sql).get(...params) as { c: number } | undefined;
     return Number(row?.c ?? 0);
@@ -663,7 +668,7 @@ export function getDbStatsForUser(db: DatabaseSync, userId: string) {
 
   return {
     ready: true,
-    engine: 'node:sqlite' as const,
+    engine: getDatabaseEngineLabel(),
     dbSizeBytes: getDatabaseFileSize(),
     lastSyncedAt: getLastSyncedAt(),
     persistedOnServer: true,

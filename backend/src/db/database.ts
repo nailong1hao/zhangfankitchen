@@ -3,6 +3,7 @@ import path from 'node:path';
 import { getStore } from '@netlify/blobs';
 import type { BindParams, Database, SqlJsStatic, SqlValue } from 'sql.js';
 import { config } from '../config.js';
+import { formatChinaTimeHHMMSS } from '../utils/timeFormat.js';
 import { SCHEMA_SQL } from './schemaSql.js';
 import { seedCatalogAndDemoIfNeeded } from './seed.js';
 
@@ -25,7 +26,7 @@ const BLOB_KEY = 'main.sqlite';
 let sqlStatic: SqlJsStatic | null = null;
 let rawDb: Database | null = null;
 let compatDb: SqlDb | null = null;
-let lastSyncedAt = new Date().toISOString();
+let lastSyncedAt = formatChinaTimeHHMMSS();
 let currentBlobEtag: string | null = null;
 let dirty = false;
 
@@ -108,7 +109,7 @@ async function ensureSqlJs(): Promise<SqlJsStatic> {
 }
 
 export function touchSyncedAt(): string {
-  lastSyncedAt = new Date().toISOString();
+  lastSyncedAt = formatChinaTimeHHMMSS();
   return lastSyncedAt;
 }
 

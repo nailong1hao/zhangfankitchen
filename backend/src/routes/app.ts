@@ -14,6 +14,7 @@ import {
 import { resetUserPersonalData, WELCOME_CHAT_MESSAGE } from '../db/seed.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { generateAssistantReply } from '../services/aiAssistant.js';
+import { formatChinaDateTime, formatChinaTimeHHMM } from '../utils/timeFormat.js';
 import type {
   CartItem,
   Challenge,
@@ -1368,7 +1369,7 @@ appRouter.post('/orders/checkout', (req: AuthenticatedRequest, res) => {
       items,
       total,
       status: '已下单',
-      createdAt: new Date().toLocaleString('zh-CN', { hour12: false }).slice(0, 16),
+      createdAt: formatChinaDateTime(),
     };
 
     const minRow = db
@@ -1463,7 +1464,7 @@ appRouter.post('/assistant/chat', async (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  const nowTime = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const nowTime = formatChinaTimeHHMM();
   const userMsg: ChatMessage = {
     id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     role: 'user',
@@ -1506,7 +1507,7 @@ appRouter.post('/assistant/chat', async (req: AuthenticatedRequest, res) => {
     id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     role: 'assistant',
     content: aiResult.content,
-    timestamp: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+    timestamp: formatChinaTimeHHMM(),
     recommendedRecipeIds: aiResult.recommendedRecipeIds,
   };
 

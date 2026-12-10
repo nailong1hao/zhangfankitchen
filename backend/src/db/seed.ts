@@ -1,6 +1,7 @@
 import type { SqlDb } from './database.js';
 import bcrypt from 'bcryptjs';
 import { config } from '../config.js';
+import { formatChinaDate } from '../utils/timeFormat.js';
 import seedCatalogJson from './seedCatalog.json' with { type: 'json' };
 import type {
   Challenge,
@@ -80,7 +81,7 @@ export function buildPlan(
     title: catalog.FITNESS_GOAL_META[goal].title,
     meals: { breakfast, lunch, snack, dinner },
     totalCalories,
-    createdAt: new Date().toLocaleDateString('zh-CN'),
+    createdAt: formatChinaDate(),
   };
 }
 

@@ -206,7 +206,21 @@ export async function generateAssistantReply(params: {
     : `${activeBaseUrl}/chat/completions`;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  const timeoutId = setTimeout(() => controller.abort(), 22000);
+
+  const payload: Record<string, unknown> = {
+    model: activeModel,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      ...historyTurns,
+      { role: 'user', content: currentUserContent },
+    ],
+    temperature: 0.7,
+    max_tokens: 600,
+  };
+  if (provider === 'builtin-glm' || activeModel.toLowerCase().includes('glm')) {
+    payload.thinking = { type: 'disabled' };
+  }
 
   try {
     const response = await fetch(endpoint, {
@@ -215,15 +229,7 @@ export async function generateAssistantReply(params: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${activeApiKey}`,
       },
-      body: JSON.stringify({
-        model: activeModel,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          ...historyTurns,
-          { role: 'user', content: currentUserContent },
-        ],
-        temperature: 0.7,
-      }),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
 

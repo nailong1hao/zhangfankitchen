@@ -1,12 +1,6 @@
 import { config } from '../config.js';
 import type { ChatMessage, FridgeItem, Recipe, UserProfile } from '../types.js';
 
-export interface ClientApiConfig {
-  apiBaseUrl?: string;
-  apiKey?: string;
-  apiModel?: string;
-}
-
 export function buildOfflineAssistantReply(
   userText: string,
   profile: UserProfile,
@@ -156,40 +150,18 @@ export async function generateAssistantReply(params: {
   fridgeItems: FridgeItem[];
   recipes: Recipe[];
   recentHistory: ChatMessage[];
-  clientApiConfig?: ClientApiConfig;
 }): Promise<{
   content: string;
   recommendedRecipeIds: string[];
-  provider: 'custom' | 'builtin-glm' | 'offline-fallback';
+  provider: 'builtin-ai' | 'offline-fallback';
   model: string;
 }> {
-  const { userMessage, imageLabel, profile, fridgeItems, recipes, recentHistory, clientApiConfig } =
-    params;
+  const { userMessage, imageLabel, profile, fridgeItems, recipes, recentHistory } = params;
 
-  const clientBase = clientApiConfig?.apiBaseUrl?.trim() ?? '';
-  const clientKey = clientApiConfig?.apiKey?.trim() ?? '';
-  const clientModel = clientApiConfig?.apiModel?.trim() ?? '';
-
-  const savedBase = profile.apiBaseUrl?.trim() ?? '';
-  const savedKey = profile.apiKey?.trim() ?? '';
-  const savedModel = profile.apiModel?.trim() ?? '';
-
-  let activeBaseUrl = config.aiBaseUrl;
-  let activeApiKey = config.aiApiKey;
-  let activeModel = normalizeModelAlias(config.aiModel);
-  let provider: 'custom' | 'builtin-glm' = 'builtin-glm';
-
-  if (clientBase && clientKey) {
-    activeBaseUrl = clientBase.replace(/\/+$/, '');
-    activeApiKey = clientKey;
-    activeModel = normalizeModelAlias(clientModel || savedModel || activeModel);
-    provider = 'custom';
-  } else if (savedBase && savedKey) {
-    activeBaseUrl = savedBase.replace(/\/+$/, '');
-    activeApiKey = savedKey;
-    activeModel = normalizeModelAlias(clientModel || savedModel || activeModel);
-    provider = 'custom';
-  }
+  const activeBaseUrl = config.aiBaseUrl;
+  const activeApiKey = config.aiApiKey;
+  const activeModel = normalizeModelAlias(config.aiModel);
+  const provider = 'builtin-ai' as const;
 
   if (!activeApiKey) {
     const offline = buildOfflineAssistantReply(userMessage, profile, fridgeItems, recipes);

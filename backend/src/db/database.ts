@@ -238,6 +238,20 @@ export function getDatabaseFileBytes(): Buffer {
   return Buffer.from(rawDb.export());
 }
 
+export function getSanitizedDatabaseFileBytes(): Buffer {
+  if (!rawDb || !sqlStatic) {
+    throw new Error('Database not initialized');
+  }
+  const cloned = new sqlStatic.Database(rawDb.export());
+  try {
+    cloned.exec("UPDATE users SET password_hash = '[REDACTED]';");
+    cloned.exec("UPDATE user_profiles SET api_key = '';");
+    return Buffer.from(cloned.export());
+  } finally {
+    cloned.close();
+  }
+}
+
 export function getDatabaseFileSize(): number {
   if (!rawDb) return 0;
   try {

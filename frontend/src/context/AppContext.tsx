@@ -1678,20 +1678,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         imageLabel,
       });
 
-      const hasCustomApi = Boolean(profile.apiBaseUrl.trim() && profile.apiKey.trim());
-      const clientApiConfig = hasCustomApi
-        ? {
-            apiBaseUrl: profile.apiBaseUrl.trim(),
-            apiKey: profile.apiKey.trim(),
-            apiModel: profile.apiModel.trim() || undefined,
-          }
-        : undefined;
-
       try {
         const res = await apiClient.assistantChat({
           message: text,
           imageLabel,
-          clientApiConfig,
         });
         setChatMessages((prev) => {
           const replaced = prev.map((m) => (m.id === tempUserMsg.id && res.userMessage ? res.userMessage : m));
@@ -1707,7 +1697,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast(err instanceof Error ? err.message : '小厨连接失败，已使用离线兜底回答', 'warning');
       }
     },
-    [appendChatMessage, buildOfflineAssistantReply, profile.apiBaseUrl, profile.apiKey, profile.apiModel, showToast]
+    [appendChatMessage, buildOfflineAssistantReply, showToast]
   );
 
   const clearChat = useCallback(async () => {

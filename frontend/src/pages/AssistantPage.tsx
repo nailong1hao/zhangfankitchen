@@ -9,12 +9,10 @@ import {
   MicOff,
   RotateCcw,
   Send,
-  Settings,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ChefMascot, FoodArt } from '../components/FoodArt';
-import { SettingsModal } from '../components/social/SettingsModal';
 
 export interface AssistantPageProps {
   initialPrompt?: string;
@@ -76,7 +74,6 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
   const [input, setInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [mascotMood, setMascotMood] = useState<'happy' | 'thinking' | 'cheer'>('happy');
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [voiceFallbackOpen, setVoiceFallbackOpen] = useState(false);
@@ -86,7 +83,6 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
   const initialSentRef = useRef(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
-  const isCustomAi = Boolean(profile.apiKey.trim() && profile.apiBaseUrl.trim());
   const expiringCount = useMemo(
     () => fridgeItems.filter((f) => f.remainingDays <= 2).length,
     [fridgeItems]
@@ -210,10 +206,10 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
             <div className="flex items-center gap-1.5 text-[10.5px] mt-0.5">
               <span
                 className="w-1.5 h-1.5 rounded-full inline-block"
-                style={{ backgroundColor: isCustomAi ? 'var(--brand)' : 'var(--success)' }}
+                style={{ backgroundColor: 'var(--success)' }}
               />
-              <span style={{ color: isCustomAi ? 'var(--brand-strong)' : 'var(--success)' }}>
-                {isCustomAi ? `自定义 AI 模型 · ${profile.apiModel || 'custom'}` : '内置小厨 AI 路由已就绪'}
+              <span style={{ color: 'var(--success)' }}>
+                内置小厨 AI 路由已就绪
               </span>
             </div>
           </div>
@@ -228,16 +224,6 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
             className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            aria-label="配置 AI 接口"
-            title="配置 AI 接口"
-            className="px-2.5 h-8 flex items-center gap-1 text-[11.5px] font-semibold cursor-pointer zf-btn-secondary"
-          >
-            <Settings className="w-3.5 h-3.5" style={{ color: 'var(--brand)' }} />
-            <span>AI设置</span>
           </button>
         </div>
       </header>
@@ -560,13 +546,6 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
           <Send className="w-4 h-4" />
         </button>
       </form>
-
-      {/* AI 设置弹窗 */}
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        initialMode="system"
-      />
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getDatabaseFileBytes, getDb, runTx } from '../db/database.js';
+import { getDb, getSanitizedDatabaseFileBytes, runTx } from '../db/database.js';
 import {
   getDbStatsForUser,
   hydrateUserState,
@@ -13,7 +13,7 @@ import {
 } from '../db/repository.js';
 import { resetUserPersonalData, WELCOME_CHAT_MESSAGE } from '../db/seed.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
-import { generateAssistantReply, type ClientApiConfig } from '../services/aiAssistant.js';
+import { generateAssistantReply } from '../services/aiAssistant.js';
 import type {
   CartItem,
   Challenge,
@@ -64,7 +64,9 @@ appRouter.get('/bootstrap', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const patch = (req.body ?? {}) as Partial<UserProfile>;
+  const rawPatch = (req.body ?? {}) as Record<string, unknown>;
+  const { apiBaseUrl: _a, apiKey: _b, apiModel: _c, ...safePatch } = rawPatch;
+  const patch = safePatch as Partial<UserProfile>;
 
   const updated = runTx((db) => {
     const current = readUserProfile(db, user.id);
@@ -1455,7 +1457,6 @@ appRouter.post('/assistant/chat', async (req: AuthenticatedRequest, res) => {
     typeof req.body?.imageLabel === 'string' && req.body.imageLabel.trim()
       ? req.body.imageLabel.trim()
       : undefined;
-  const clientApiConfig = (req.body?.clientApiConfig ?? undefined) as ClientApiConfig | undefined;
 
   if (!message) {
     res.status(400).json({ error: '消息内容不能为空' });
@@ -1499,7 +1500,6 @@ appRouter.post('/assistant/chat', async (req: AuthenticatedRequest, res) => {
     fridgeItems: contextData.fridgeItems,
     recipes: contextData.recipes,
     recentHistory: contextData.history,
-    clientApiConfig,
   });
 
   const assistantMsg: ChatMessage = {
@@ -1568,7 +1568,7 @@ appRouter.get('/system/db-stats', (req: AuthenticatedRequest, res) => {
 });
 
 appRouter.get('/system/db-export', (_req: AuthenticatedRequest, res) => {
-  const bytes = getDatabaseFileBytes();
+  const bytes = getSanitizedDatabaseFileBytes();
   res.setHeader('Content-Type', 'application/x-sqlite3');
   res.setHeader('Content-Disposition', 'attachment; filename="zhangfan-kitchen.sqlite"');
   res.setHeader('Content-Length', String(bytes.byteLength));

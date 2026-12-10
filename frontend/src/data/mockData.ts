@@ -3244,9 +3244,6 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   friendsCount: 1,
   friends: INITIAL_FRIENDS,
   showcaseItems: INITIAL_SHOWCASE,
-  apiBaseUrl: '',
-  apiKey: '',
-  apiModel: 'gpt-4o-mini',
 };
 
 export const SEASONING_PRESETS: Array<{

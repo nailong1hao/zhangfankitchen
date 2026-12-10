@@ -96,9 +96,6 @@ export interface UserProfile {
   friendsCount: number;
   friends: FriendItem[];
   showcaseItems: ShowcaseItem[];
-  apiBaseUrl: string;
-  apiKey: string;
-  apiModel: string;
 }
 
 export type FoodArtKind =

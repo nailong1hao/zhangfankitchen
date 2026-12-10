@@ -5,8 +5,6 @@ import {
   CloudDownload,
   Database,
   Download,
-  Eye,
-  EyeOff,
   Flame,
   LayoutGrid,
   LogOut,
@@ -29,7 +27,6 @@ import type { DietGoal, SaltLevel, SpiceLevel, ThemeConfig, ThemeId, UiStyleId }
 const SPICE_OPTIONS: SpiceLevel[] = ['不辣', '微辣', '中辣', '特辣', '爆辣'];
 const SALT_OPTIONS: SaltLevel[] = ['清淡', '适中', '浓郁'];
 const DIET_OPTIONS: DietGoal[] = ['正常均衡', '减脂轻食', '增肌高蛋白', '重口解馋'];
-const QUICK_MODELS = ['gpt-4o-mini', 'deepseek-chat', 'qwen-plus'];
 
 export interface SettingsModalProps {
   open: boolean;
@@ -62,10 +59,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   } = useApp();
 
   const [mode, setMode] = useState<'personalization' | 'system'>(initialMode);
-  const [apiBaseUrl, setApiBaseUrl] = useState(profile.apiBaseUrl);
-  const [apiKey, setApiKey] = useState(profile.apiKey);
-  const [apiModel, setApiModel] = useState(profile.apiModel || 'claude-haiku-5-5');
-  const [showKey, setShowKey] = useState(false);
   const [confirmResetSqlite, setConfirmResetSqlite] = useState(false);
   const [resettingSqlite, setResettingSqlite] = useState(false);
 
@@ -86,9 +79,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setMode(initialMode);
-    setApiBaseUrl(profile.apiBaseUrl);
-    setApiKey(profile.apiKey);
-    setApiModel(profile.apiModel || 'claude-haiku-5-5');
     setConfirmResetSqlite(false);
     void refreshSqliteStats();
 
@@ -108,7 +98,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } else {
       setSwStatus('unsupported');
     }
-  }, [open, initialMode, profile.apiBaseUrl, profile.apiKey, profile.apiModel]);
+  }, [open, initialMode]);
 
   useEffect(() => {
     const onSwUpdate = () => {
@@ -143,28 +133,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         ? profile.dislikes.filter((d) => d !== item)
         : [...profile.dislikes, item],
     });
-  };
-
-  const handleSaveApiConfig = () => {
-    updateProfile({
-      apiBaseUrl: apiBaseUrl.trim().replace(/\/+$/, ''),
-      apiKey: apiKey.trim(),
-      apiModel: apiModel.trim() || 'claude-haiku-5-5',
-    });
-    showToast(
-      apiKey.trim()
-        ? '自定义 AI 接口配置已保存，将通过后端代理转发'
-        : '已保存，当前使用后端内置小厨 AI 路由',
-      'success'
-    );
-  };
-
-  const handleResetApiToBuiltin = () => {
-    setApiBaseUrl('');
-    setApiKey('');
-    setApiModel('claude-haiku-5-5');
-    updateProfile({ apiBaseUrl: '', apiKey: '', apiModel: 'claude-haiku-5-5' });
-    showToast('已切换回后端内置小厨 AI 路由', 'info');
   };
 
   const handleCheckHotUpdate = async () => {
@@ -252,8 +220,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       window.location.reload();
     }, 180);
   };
-
-  const isCustomAiActive = Boolean(profile.apiKey.trim() && profile.apiBaseUrl.trim());
 
   const renderStyleMiniPreview = (id: UiStyleId) => {
     if (id === 'modern') {
@@ -902,113 +868,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </>
           ) : (
-            /* 系统与小厨 AI 路由配置 */
+            /* 系统与小厨 AI 状态 */
             <>
-              <section className="zf-card p-4 space-y-3.5">
+              <section className="zf-card p-4 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="zf-eyebrow">BUILT-IN AI ROUTER · CUSTOM PROXY</div>
-                    <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                      小厨 AI 引擎配置
+                    <div className="zf-eyebrow">MANAGED AI ROUTER · SERVER ENCRYPTED</div>
+                    <h4 className="text-[14px] font-bold zf-display mt-0.5 flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                      <Bot className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                      小厨 AI 引擎托管状态
                     </h4>
                     <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      后端已内置开箱即用的小厨 AI 路由，无需配置即可结合冰箱食材与口味回答；如需自定义 OpenAI 兼容模型，填写后将通过后端代理转发。
+                      小厨 AI 接口与密钥已由服务端 AES-256-GCM 加密托管并统一调度，前端不保存、不回传任何密钥。
                     </p>
                   </div>
                   <span
                     className="px-2 py-0.5 text-[10px] font-bold shrink-0"
                     style={{
                       borderRadius: 'var(--r-chip)',
-                      backgroundColor: isCustomAiActive ? 'var(--brand-soft)' : 'var(--success-soft)',
-                      color: isCustomAiActive ? 'var(--brand-strong)' : 'var(--success)',
+                      backgroundColor: 'var(--success-soft)',
+                      color: 'var(--success)',
                       border: '1px solid var(--border)',
                     }}
                   >
-                    {isCustomAiActive ? '自定义 AI 模型' : '内置 AI 路由'}
+                    服务端托管已就绪
                   </span>
-                </div>
-
-                <div className="space-y-2.5">
-                  <div>
-                    <label className="block text-[11.5px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                      自定义 API Base URL（选填）
-                    </label>
-                    <input
-                      type="text"
-                      value={apiBaseUrl}
-                      onChange={(e) => setApiBaseUrl(e.target.value)}
-                      placeholder="https://api.openai.com/v1"
-                      className="w-full px-3 py-2 text-[12px] font-mono zf-input"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11.5px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                      自定义 API Key（留空则走内置 AI 路由）
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showKey ? 'text' : 'password'}
-                        value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
-                        placeholder="sk-...（留空默认使用内置 AI 路由）"
-                        className="w-full pl-3 pr-10 py-2 text-[12px] font-mono zf-input"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowKey((v) => !v)}
-                        aria-label="切换密钥显隐"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11.5px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                      Model 模型名称
-                    </label>
-                    <input
-                      type="text"
-                      value={apiModel}
-                      onChange={(e) => setApiModel(e.target.value)}
-                      placeholder="claude-haiku-5-5"
-                      className="w-full px-3 py-2 text-[12px] font-mono zf-input"
-                    />
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {QUICK_MODELS.map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => setApiModel(m)}
-                          className={`px-2 py-0.5 text-[10px] font-mono cursor-pointer ${
-                            apiModel === m ? 'zf-chip-active' : 'zf-chip'
-                          }`}
-                        >
-                          {m}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleResetApiToBuiltin}
-                    className="px-3.5 py-2 text-[12px] font-semibold cursor-pointer zf-btn-secondary"
-                  >
-                    恢复内置默认
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveApiConfig}
-                    className="flex-1 py-2 text-[13px] zf-btn-primary cursor-pointer"
-                  >
-                    保存 AI 配置
-                  </button>
                 </div>
               </section>
 

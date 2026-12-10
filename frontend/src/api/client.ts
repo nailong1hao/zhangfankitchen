@@ -431,11 +431,6 @@ export const apiClient = {
   assistantChat(payload: {
     message: string;
     imageLabel?: string;
-    clientApiConfig?: {
-      apiBaseUrl?: string;
-      apiKey?: string;
-      apiModel?: string;
-    };
   }): Promise<AssistantChatResponse> {
     return request<AssistantChatResponse>('/api/assistant/chat', {
       method: 'POST',

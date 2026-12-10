@@ -75,9 +75,6 @@ export interface UserProfile {
   friendsCount: number;
   friends: FriendItem[];
   showcaseItems: ShowcaseItem[];
-  apiBaseUrl: string;
-  apiKey: string;
-  apiModel: string;
 }
 
 export type CookMethod = '炒锅' | '汤锅' | '烤箱' | '免开火';

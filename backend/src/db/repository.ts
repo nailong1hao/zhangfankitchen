@@ -99,7 +99,6 @@ export function readUserProfile(db: SqlDb, userId: string): UserProfile {
     return {
       ...base,
       id: `ZF-${userId.slice(-6).toUpperCase()}`,
-      apiModel: config.aiModel,
     };
   }
 
@@ -121,9 +120,6 @@ export function readUserProfile(db: SqlDb, userId: string): UserProfile {
     friendsCount: Number(row.friends_count ?? 0),
     friends: safeJsonParse<FriendItem[]>(row.friends_json, base.friends),
     showcaseItems: safeJsonParse<ShowcaseItem[]>(row.showcase_items_json, base.showcaseItems),
-    apiBaseUrl: String(row.api_base_url ?? ''),
-    apiKey: String(row.api_key ?? ''),
-    apiModel: String(row.api_model ?? config.aiModel),
   };
 }
 
@@ -134,7 +130,7 @@ export function writeUserProfile(db: SqlDb, userId: string, profile: UserProfile
       spice_level, salt_level, diet_goal, dislikes_json, default_servings,
       city, following_count, followers_count, friends_count,
       friends_json, showcase_items_json, api_base_url, api_key, api_model, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?);`
   ).run(
     userId,
     profile.id,
@@ -154,9 +150,6 @@ export function writeUserProfile(db: SqlDb, userId: string, profile: UserProfile
     profile.friendsCount,
     JSON.stringify(profile.friends ?? []),
     JSON.stringify(profile.showcaseItems ?? []),
-    profile.apiBaseUrl ?? '',
-    profile.apiKey ?? '',
-    profile.apiModel ?? config.aiModel,
     new Date().toISOString()
   );
 }

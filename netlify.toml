@@ -39,7 +39,7 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "http://202.112.195.68:3001/api/:splat"
+  to = "https://8511c3e8486183.app.lhr.life/api/:splat"
   status = 200
   force = true
 

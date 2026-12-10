@@ -152,8 +152,11 @@ export async function initDatabase(): Promise<SqlDb> {
   const SQL = await ensureSqlJs();
 
   if (isServerlessRuntime()) {
-    const store = getStore(BLOB_STORE_NAME);
-    const existing = await store.getWithMetadata(BLOB_KEY, { type: 'arrayBuffer' });
+    const store = getStore({ name: BLOB_STORE_NAME, consistency: 'strong' });
+    const existing = await store.getWithMetadata(BLOB_KEY, {
+      type: 'arrayBuffer',
+      consistency: 'strong',
+    });
     if (existing && existing.data) {
       if (compatDb && existing.etag && existing.etag === currentBlobEtag && !dirty) {
         return compatDb;
@@ -185,7 +188,7 @@ export async function flushDatabaseToPersistence(): Promise<void> {
   if (!dirty) return;
 
   if (isServerlessRuntime()) {
-    const store = getStore(BLOB_STORE_NAME);
+    const store = getStore({ name: BLOB_STORE_NAME, consistency: 'strong' });
     const bytes = rawDb.export();
     const arrayBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     const result = await store.set(BLOB_KEY, arrayBuf);

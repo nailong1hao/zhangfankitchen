@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getStore } from '@netlify/blobs';
 import type { BindParams, Database, SqlJsStatic, SqlValue } from 'sql.js';
@@ -22,8 +21,6 @@ export interface SqlDb {
 
 const BLOB_STORE_NAME = 'zhangfan-db';
 const BLOB_KEY = 'main.sqlite';
-
-const require = createRequire(import.meta.url);
 
 let sqlStatic: SqlJsStatic | null = null;
 let rawDb: Database | null = null;
@@ -104,8 +101,9 @@ function wrapSqlJsDb(db: Database): SqlDb {
 
 async function ensureSqlJs(): Promise<SqlJsStatic> {
   if (sqlStatic) return sqlStatic;
-  const initSqlJs = require('sql.js/dist/sql-wasm-inline.js') as (cfg?: unknown) => Promise<SqlJsStatic>;
-  sqlStatic = await initSqlJs();
+  const mod = await import('sql.js/dist/sql-wasm-inline.js');
+  const loader = (mod.default ?? mod) as unknown as (cfg?: unknown) => Promise<SqlJsStatic>;
+  sqlStatic = await loader();
   return sqlStatic;
 }
 

@@ -3,10 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const currentDir =
+  typeof import.meta !== 'undefined' && typeof import.meta.url === 'string' && import.meta.url
+    ? path.dirname(fileURLToPath(import.meta.url))
+    : process.cwd();
 
-export const BACKEND_ROOT = path.resolve(__dirname, '..');
+export const BACKEND_ROOT = path.basename(currentDir) === 'src' || path.basename(currentDir) === 'dist'
+  ? path.resolve(currentDir, '..')
+  : currentDir;
 
 const envPath = path.join(BACKEND_ROOT, '.env');
 if (fs.existsSync(envPath)) {

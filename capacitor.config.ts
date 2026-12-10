@@ -3,7 +3,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 const config: CapacitorConfig = {
   appId: 'com.zhangfan.kitchen',
   appName: '掌饭小厨',
-  webDir: 'dist',
+  webDir: 'frontend/dist',
   server: {
     url: 'https://zhangfan-kitchen.netlify.app',
     androidScheme: 'https',

@@ -1,34 +1,19 @@
 {
-  "name": "zhangfan-app",
+  "name": "zhangfan-app-workspace",
   "private": true,
   "version": "1.0.0",
-  "type": "module",
   "scripts": {
-    "predev": "node scripts/copy-mediapipe-wasm.mjs && node scripts/copy-sqljs-wasm.mjs && node scripts/generate-version.mjs",
-    "dev": "vite",
-    "prebuild": "node scripts/copy-mediapipe-wasm.mjs && node scripts/copy-sqljs-wasm.mjs && node scripts/generate-version.mjs",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@capacitor/android": "^6.2.4",
-    "@capacitor/core": "^6.2.4",
-    "@mediapipe/tasks-vision": "^1.3.0",
-    "lucide-react": "^0.475.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "sql.js": "^1.17.0"
+    "dev": "concurrently -n backend,frontend -c cyan,green \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck",
+    "typecheck:backend": "npm --prefix backend run typecheck",
+    "typecheck:frontend": "npm --prefix frontend run typecheck"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.4",
-    "@tailwindcss/vite": "^4.0.9",
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
-    "@types/sql.js": "^1.16.1",
-    "@vitejs/plugin-react": "^4.3.4",
-    "tailwindcss": "^4.0.9",
-    "typescript": "^5.7.3",
-    "vite": "^6.2.0"
+    "concurrently": "^9.1.2"
   }
 }

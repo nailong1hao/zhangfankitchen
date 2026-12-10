@@ -1,8 +1,12 @@
 # Dependencies
 node_modules/
+frontend/node_modules/
+backend/node_modules/
 
 # Production build
 dist/
+frontend/dist/
+backend/dist/
 
 # Local Netlify folder
 .netlify/
@@ -12,6 +16,11 @@ dist/
 .env.local
 .env.*.local
 *.local
+
+# SQLite database files
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 
 # Logs
 logs/
@@ -25,8 +34,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Local index & generated MediaPipe / sql.js WASM copies
+# Local index & generated MediaPipe / version assets
 .codegraph/
-public/mediapipe/wasm/
-public/sqlite/
-public/version.json
+frontend/public/mediapipe/wasm/
+frontend/public/version.json

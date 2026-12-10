@@ -1,0 +1,480 @@
+import type {
+  AuthUser,
+  CartItem,
+  Challenge,
+  ChatMessage,
+  CheckInRecord,
+  CommunityPost,
+  CreativeItem,
+  DailyMealPlan,
+  DraftItem,
+  FavoriteCategory,
+  FitnessGoalType,
+  FoodArtKind,
+  FridgeItem,
+  HomeFilterTag,
+  HydratedAppState,
+  Ingredient,
+  IngredientCategory,
+  MoodTagItem,
+  OrderItem,
+  PostComment,
+  RestaurantSpot,
+  SeasonalComment,
+  SeasonalDish,
+  ShowcaseItem,
+  SqliteDbStatus,
+  UserProfile,
+} from '../types';
+
+const API_BASE_URL =
+  ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+
+export const AUTH_TOKEN_KEY = 'zhangfan_auth_token';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+let unauthorizedCallback: (() => void) | null = null;
+
+export function setUnauthorizedHandler(cb: (() => void) | null): void {
+  unauthorizedCallback = cb;
+}
+
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string): void {
+  try {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+  } catch {
+    // 忽略存储受限异常
+  }
+}
+
+export function clearAuthToken(): void {
+  try {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // 忽略存储受限异常
+  }
+}
+
+function buildUrl(path: string): string {
+  return `${API_BASE_URL}${path}`;
+}
+
+async function parseErrorMessage(res: Response): Promise<string> {
+  try {
+    const data = (await res.json()) as { error?: string; message?: string };
+    return data.error || data.message || `请求失败 (${res.status})`;
+  } catch {
+    return `请求失败 (${res.status})`;
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    skipAuth?: boolean;
+  } = {}
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const token = options.skipAuth ? null : getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(buildUrl(path), {
+    method: options.method ?? 'GET',
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+
+  if (res.status === 401 && !options.skipAuth) {
+    clearAuthToken();
+    unauthorizedCallback?.();
+    const msg = await parseErrorMessage(res);
+    throw new ApiError(401, msg);
+  }
+
+  if (!res.ok) {
+    const msg = await parseErrorMessage(res);
+    throw new ApiError(res.status, msg);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  return (await res.json()) as T;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+  state: HydratedAppState;
+}
+
+export interface AssistantChatResponse {
+  userMessage: ChatMessage;
+  assistantMessage: ChatMessage;
+  provider?: string;
+  model?: string;
+}
+
+export const apiClient = {
+  // 认证相关
+  register(payload: { username: string; password: string; nickname?: string }): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/register', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    });
+  },
+
+  login(payload: { username: string; password: string }): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    });
+  },
+
+  loginDemo(): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/demo', {
+      method: 'POST',
+      body: {},
+      skipAuth: true,
+    });
+  },
+
+  getMe(): Promise<{ user: AuthUser }> {
+    return request<{ user: AuthUser }>('/api/auth/me');
+  },
+
+  // 初始化全量状态
+  getBootstrap(): Promise<HydratedAppState> {
+    return request<HydratedAppState>('/api/bootstrap');
+  },
+
+  // 个人资料与社交
+  patchProfile(patch: Partial<UserProfile>): Promise<{ profile?: UserProfile }> {
+    return request<{ profile?: UserProfile }>('/api/profile', {
+      method: 'PATCH',
+      body: patch,
+    });
+  },
+
+  toggleFriend(friendId: string): Promise<{ profile?: UserProfile; friends?: UserProfile['friends'] }> {
+    return request<{ profile?: UserProfile; friends?: UserProfile['friends'] }>('/api/profile/friends/toggle', {
+      method: 'POST',
+      body: { friendId },
+    });
+  },
+
+  addFriend(keyword: string): Promise<{ profile?: UserProfile; friends?: UserProfile['friends'] }> {
+    return request<{ profile?: UserProfile; friends?: UserProfile['friends'] }>('/api/profile/friends/add', {
+      method: 'POST',
+      body: { keyword },
+    });
+  },
+
+  addShowcaseItem(payload: Omit<ShowcaseItem, 'id'> & { id?: string }): Promise<{ item?: ShowcaseItem; profile?: UserProfile }> {
+    return request<{ item?: ShowcaseItem; profile?: UserProfile }>('/api/profile/showcase', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  // 食材与冰箱
+  addCustomIngredient(payload: {
+    id?: string;
+    name: string;
+    category: IngredientCategory;
+    emoji: string;
+    defaultShelfDays: number;
+    unit: string;
+    nutritionHint: string;
+    relatedRecipeIds: string[];
+  }): Promise<{ ingredient?: Ingredient }> {
+    return request<{ ingredient?: Ingredient }>('/api/ingredients/custom', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  addFridgeItem(payload: Omit<FridgeItem, 'id' | 'addedAt'> & { id?: string; addedAt?: string }): Promise<{ item?: FridgeItem }> {
+    return request<{ item?: FridgeItem }>('/api/fridge', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateFridgeItem(id: string, patch: Partial<FridgeItem>): Promise<{ item?: FridgeItem }> {
+    return request<{ item?: FridgeItem }>(`/api/fridge/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: patch,
+    });
+  },
+
+  deleteFridgeItem(id: string): Promise<{ ok?: boolean }> {
+    return request<{ ok?: boolean }>(`/api/fridge/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  putBasket(names: string[]): Promise<{ basketNames?: string[] }> {
+    return request<{ basketNames?: string[] }>('/api/basket', {
+      method: 'PUT',
+      body: { names },
+    });
+  },
+
+  putRecentRecipes(ids: string[]): Promise<{ recentRecipeIds?: string[] }> {
+    return request<{ recentRecipeIds?: string[] }>('/api/recent-recipes', {
+      method: 'PUT',
+      body: { ids },
+    });
+  },
+
+  // 标签与健身食谱计划与打卡
+  addMoodTag(payload: MoodTagItem): Promise<{ tag?: MoodTagItem }> {
+    return request<{ tag?: MoodTagItem }>('/api/mood-tags', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  deleteMoodTag(id: string): Promise<{ ok?: boolean }> {
+    return request<{ ok?: boolean }>(`/api/mood-tags/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  addFilterTag(payload: HomeFilterTag): Promise<{ tag?: HomeFilterTag }> {
+    return request<{ tag?: HomeFilterTag }>('/api/filter-tags', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  deleteFilterTag(id: string): Promise<{ ok?: boolean }> {
+    return request<{ ok?: boolean }>(`/api/filter-tags/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  putMealPlans(payload: {
+    activeMealPlans: Record<FitnessGoalType, DailyMealPlan>;
+    savedMealPlanRecords: Record<string, DailyMealPlan>;
+  }): Promise<{ ok?: boolean }> {
+    return request<{ ok?: boolean }>('/api/meal-plans', {
+      method: 'PUT',
+      body: payload,
+    });
+  },
+
+  addCheckIn(payload: CheckInRecord): Promise<{ checkIn?: CheckInRecord }> {
+    return request<{ checkIn?: CheckInRecord }>('/api/check-ins', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  // 收藏与点赞
+  toggleFavoriteOrLike(payload: {
+    kind: 'favorite' | 'like';
+    category: FavoriteCategory;
+    targetId: string;
+    extraPlan?: DailyMealPlan;
+  }): Promise<{ active?: boolean; likesCount?: number }> {
+    return request<{ active?: boolean; likesCount?: number }>('/api/favorites/toggle', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  // 挑战 / 创意 / 时令 / 店铺
+  addChallenge(payload: Challenge): Promise<{ challenge?: Challenge }> {
+    return request<{ challenge?: Challenge }>('/api/challenges', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  joinChallenge(id: string): Promise<{ joined?: boolean; participants?: number }> {
+    return request<{ joined?: boolean; participants?: number }>(`/api/challenges/${encodeURIComponent(id)}/join`, {
+      method: 'POST',
+      body: {},
+    });
+  },
+
+  addCreative(payload: CreativeItem): Promise<{ creative?: CreativeItem }> {
+    return request<{ creative?: CreativeItem }>('/api/creatives', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  unlockCreative(id: string): Promise<{ unlocked?: boolean; learners?: number }> {
+    return request<{ unlocked?: boolean; learners?: number }>(`/api/creatives/${encodeURIComponent(id)}/unlock`, {
+      method: 'POST',
+      body: {},
+    });
+  },
+
+  addSeasonalDish(payload: SeasonalDish): Promise<{ dish?: SeasonalDish }> {
+    return request<{ dish?: SeasonalDish }>('/api/seasonal-dishes', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  addSeasonalDishComment(dishId: string, content: string): Promise<{ comment?: SeasonalComment }> {
+    return request<{ comment?: SeasonalComment }>(`/api/seasonal-dishes/${encodeURIComponent(dishId)}/comments`, {
+      method: 'POST',
+      body: { content },
+    });
+  },
+
+  addRestaurant(payload: RestaurantSpot): Promise<{ restaurant?: RestaurantSpot }> {
+    return request<{ restaurant?: RestaurantSpot }>('/api/restaurants', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  // 社区 / 通知 / 市集 / 草稿
+  addPost(payload: {
+    id?: string;
+    title: string;
+    content: string;
+    tags: string[];
+    art: FoodArtKind;
+    imageUrl?: string;
+    recipeId?: string;
+    challengeId?: string;
+  }): Promise<{ post?: CommunityPost }> {
+    return request<{ post?: CommunityPost }>('/api/posts', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  addPostComment(postId: string, content: string): Promise<{ comment?: PostComment }> {
+    return request<{ comment?: PostComment }>(`/api/posts/${encodeURIComponent(postId)}/comments`, {
+      method: 'POST',
+      body: { content },
+    });
+  },
+
+  deletePost(postId: string): Promise<{ ok?: boolean }> {
+    return request<{ ok?: boolean }>(`/api/posts/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  markAllNotificationsRead(): Promise<{ ok?: boolean }> {
+    return request<{ ok?: boolean }>('/api/notifications/read-all', {
+      method: 'POST',
+      body: {},
+    });
+  },
+
+  putCart(cart: CartItem[]): Promise<{ cart?: CartItem[] }> {
+    return request<{ cart?: CartItem[] }>('/api/cart', {
+      method: 'PUT',
+      body: { cart },
+    });
+  },
+
+  checkoutOrder(cart?: CartItem[]): Promise<{ order?: OrderItem }> {
+    return request<{ order?: OrderItem }>('/api/orders/checkout', {
+      method: 'POST',
+      body: cart ? { cart } : {},
+    });
+  },
+
+  saveDraft(payload: DraftItem): Promise<{ draft?: DraftItem }> {
+    return request<{ draft?: DraftItem }>('/api/drafts', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  deleteDraft(id: string): Promise<{ ok?: boolean }> {
+    return request<{ ok?: boolean }>(`/api/drafts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  // 小厨 AI 助手
+  assistantChat(payload: {
+    message: string;
+    imageLabel?: string;
+    clientApiConfig?: {
+      apiBaseUrl?: string;
+      apiKey?: string;
+      apiModel?: string;
+    };
+  }): Promise<AssistantChatResponse> {
+    return request<AssistantChatResponse>('/api/assistant/chat', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  clearAssistantChat(): Promise<{ chatMessages?: ChatMessage[]; ok?: boolean }> {
+    return request<{ chatMessages?: ChatMessage[]; ok?: boolean }>('/api/assistant/chat', {
+      method: 'DELETE',
+    });
+  },
+
+  // 系统数据库状态与导出重置
+  getDbStats(): Promise<SqliteDbStatus> {
+    return request<SqliteDbStatus>('/api/system/db-stats');
+  },
+
+  async exportDbBlob(): Promise<Blob> {
+    const token = getAuthToken();
+    const res = await fetch(buildUrl('/api/system/db-export'), {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (res.status === 401) {
+      clearAuthToken();
+      unauthorizedCallback?.();
+      throw new ApiError(401, await parseErrorMessage(res));
+    }
+    if (!res.ok) {
+      throw new ApiError(res.status, await parseErrorMessage(res));
+    }
+    return res.blob();
+  },
+
+  resetDb(): Promise<{ state: HydratedAppState }> {
+    return request<{ state: HydratedAppState }>('/api/system/db-reset', {
+      method: 'POST',
+      body: {},
+    });
+  },
+};

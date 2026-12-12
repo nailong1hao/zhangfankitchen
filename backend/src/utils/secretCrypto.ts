@@ -3,12 +3,7 @@ import crypto from 'node:crypto';
 const ENC_PREFIX = 'enc:v1:';
 
 function getEncryptionSecret(explicitSecret?: string): string {
-  return (
-    explicitSecret ||
-    process.env.AI_KEY_SECRET ||
-    process.env.JWT_SECRET ||
-    'zhangfan-kitchen-dev-secret-2026'
-  );
+  return explicitSecret?.trim() || process.env.AI_KEY_SECRET?.trim() || process.env.JWT_SECRET?.trim() || '';
 }
 
 function deriveKey(secret: string): Buffer {
@@ -24,7 +19,11 @@ export function encryptSecret(plainText: string, explicitSecret?: string): strin
   if (!clean) return '';
   if (isEncryptedSecret(clean)) return clean;
 
-  const key = deriveKey(getEncryptionSecret(explicitSecret));
+  const secret = getEncryptionSecret(explicitSecret);
+  if (!secret) {
+    throw new Error('[secretCrypto] 缺少加密密钥（请配置 AI_KEY_SECRET 或 JWT_SECRET）');
+  }
+  const key = deriveKey(secret);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(clean, 'utf8'), cipher.final()]);
@@ -46,8 +45,14 @@ export function decryptSecret(stored: string, explicitSecret?: string): string {
   const [ivB64, tagB64, dataB64] = parts;
   if (!ivB64 || !tagB64 || !dataB64) return '';
 
+  const secret = getEncryptionSecret(explicitSecret);
+  if (!secret) {
+    console.warn('[secretCrypto] 缺少解密密钥（AI_KEY_SECRET/JWT_SECRET 未配置），无法解密密文');
+    return '';
+  }
+
   try {
-    const key = deriveKey(getEncryptionSecret(explicitSecret));
+    const key = deriveKey(secret);
     const iv = Buffer.from(ivB64, 'base64');
     const tag = Buffer.from(tagB64, 'base64');
     const data = Buffer.from(dataB64, 'base64');
@@ -57,6 +62,7 @@ export function decryptSecret(stored: string, explicitSecret?: string): string {
     const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
     return decrypted.toString('utf8');
   } catch {
+    console.warn('[secretCrypto] 密钥解密失败，请检查 AI_KEY_SECRET 与密文是否匹配');
     return '';
   }
 }

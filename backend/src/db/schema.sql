@@ -234,6 +234,8 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   api_base_url TEXT NOT NULL DEFAULT '',
   api_key TEXT NOT NULL DEFAULT '',
   api_model TEXT NOT NULL DEFAULT 'GLM-5.3-Flash',
+  theme_id TEXT NOT NULL DEFAULT '',
+  ui_style_id TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );

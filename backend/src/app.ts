@@ -40,9 +40,28 @@ export function createApp(): express.Express {
       res: express.Response,
       _next: express.NextFunction
     ) => {
-      const message = err instanceof Error ? err.message : 'Internal Server Error';
+      const rawMessage = err instanceof Error ? err.message : String(err ?? '');
       console.error('[API Error]', err);
-      res.status(500).json({ error: message });
+
+      if (/UNIQUE constraint failed|PRIMARY KEY constraint failed/i.test(rawMessage)) {
+        res.status(409).json({ error: '记录已存在或标识冲突，请勿重复提交' });
+        return;
+      }
+      if (/FOREIGN KEY constraint failed/i.test(rawMessage)) {
+        res.status(400).json({ error: '关联数据不存在或请求参数无效' });
+        return;
+      }
+
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number'
+          ? Number((err as { status: number }).status)
+          : 500;
+      if (status >= 400 && status < 500) {
+        res.status(status).json({ error: rawMessage || '请求参数有误' });
+        return;
+      }
+
+      res.status(500).json({ error: '服务器内部错误，请稍后重试' });
     }
   );
 

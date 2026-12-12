@@ -5,7 +5,6 @@ import {
   type SQLInputValue,
   type SqlDb,
 } from './database.js';
-import { config } from '../config.js';
 import type {
   AudienceTag,
   CartItem,
@@ -52,9 +51,27 @@ import type {
   SeasonType,
   ShowcaseItem,
   SpiceLevel,
+  ThemeId,
+  UiStyleId,
   UserProfile,
 } from '../types.js';
 import { buildInitialMealPlans, getSeedCatalog } from './seed.js';
+
+export const VALID_THEME_IDS = new Set<ThemeId>([
+  'modern-glass-light',
+  'modern-glass-dark',
+  'warm-caramel',
+  'warm-apricot',
+  'warm-butter',
+  'cool-seasalt',
+]);
+
+export const VALID_UI_STYLE_IDS = new Set<UiStyleId>([
+  'modern',
+  'editorial',
+  'architectural',
+  'swiss',
+]);
 
 type Row = Record<string, unknown>;
 
@@ -123,14 +140,58 @@ export function readUserProfile(db: SqlDb, userId: string): UserProfile {
   };
 }
 
-export function writeUserProfile(db: SqlDb, userId: string, profile: UserProfile): void {
+export function readUserThemePrefs(
+  db: SqlDb,
+  userId: string
+): { themeId?: ThemeId; uiStyleId?: UiStyleId } {
+  const row = db
+    .prepare('SELECT theme_id, ui_style_id FROM user_profiles WHERE user_id = ? LIMIT 1;')
+    .get(userId) as Row | undefined;
+
+  const rawTheme = row?.theme_id ? String(row.theme_id) : '';
+  const rawStyle = row?.ui_style_id ? String(row.ui_style_id) : '';
+  return {
+    themeId: VALID_THEME_IDS.has(rawTheme as ThemeId) ? (rawTheme as ThemeId) : undefined,
+    uiStyleId: VALID_UI_STYLE_IDS.has(rawStyle as UiStyleId) ? (rawStyle as UiStyleId) : undefined,
+  };
+}
+
+export function writeUserProfile(
+  db: SqlDb,
+  userId: string,
+  profile: UserProfile,
+  themePrefs?: { themeId?: ThemeId; uiStyleId?: UiStyleId }
+): void {
+  const existing = db
+    .prepare(
+      'SELECT api_base_url, api_key, api_model, theme_id, ui_style_id FROM user_profiles WHERE user_id = ? LIMIT 1;'
+    )
+    .get(userId) as Row | undefined;
+
+  const apiBaseUrl = existing?.api_base_url ? String(existing.api_base_url) : '';
+  const apiKey = existing?.api_key ? String(existing.api_key) : '';
+  const apiModel = existing?.api_model ? String(existing.api_model) : '';
+  const themeId =
+    themePrefs?.themeId !== undefined
+      ? themePrefs.themeId
+      : existing?.theme_id
+        ? String(existing.theme_id)
+        : '';
+  const uiStyleId =
+    themePrefs?.uiStyleId !== undefined
+      ? themePrefs.uiStyleId
+      : existing?.ui_style_id
+        ? String(existing.ui_style_id)
+        : '';
+
   db.prepare(
     `INSERT OR REPLACE INTO user_profiles (
       user_id, profile_id, onboarded, nickname, avatar_emoji, bio, persona,
       spice_level, salt_level, diet_goal, dislikes_json, default_servings,
       city, following_count, followers_count, friends_count,
-      friends_json, showcase_items_json, api_base_url, api_key, api_model, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?);`
+      friends_json, showcase_items_json, api_base_url, api_key, api_model,
+      theme_id, ui_style_id, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
   ).run(
     userId,
     profile.id,
@@ -150,6 +211,11 @@ export function writeUserProfile(db: SqlDb, userId: string, profile: UserProfile
     profile.friendsCount,
     JSON.stringify(profile.friends ?? []),
     JSON.stringify(profile.showcaseItems ?? []),
+    apiBaseUrl,
+    apiKey,
+    apiModel,
+    themeId,
+    uiStyleId,
     new Date().toISOString()
   );
 }
@@ -276,6 +342,15 @@ export function readFavoritesAndLikes(
   return { favorites, likes };
 }
 
+export function readLikedSeasonalIds(db: SqlDb, userId: string): string[] {
+  const rows = db
+    .prepare(
+      "SELECT target_id FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'seasonal' ORDER BY sort_order ASC;"
+    )
+    .all(userId) as Row[];
+  return rows.map((r) => String(r.target_id));
+}
+
 export function readUserChatMessages(db: SqlDb, userId: string): ChatMessage[] {
   const rows = db
     .prepare('SELECT * FROM chat_messages WHERE user_id = ? ORDER BY sort_order ASC;')
@@ -294,6 +369,7 @@ export function readUserChatMessages(db: SqlDb, userId: string): ChatMessage[] {
 
 export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
   const profile = readUserProfile(db, userId);
+  const { themeId, uiStyleId } = readUserThemePrefs(db, userId);
 
   // Ingredients
   const customIngRows = db
@@ -566,6 +642,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
 
   // Favorites & Likes
   const { favorites, likes } = readFavoritesAndLikes(db, userId);
+  const likedSeasonalIds = readLikedSeasonalIds(db, userId);
 
   // Check-ins
   const checkIns: CheckInRecord[] = (
@@ -602,6 +679,8 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
   }));
 
   return {
+    ...(themeId ? { themeId } : {}),
+    ...(uiStyleId ? { uiStyleId } : {}),
     profile,
     customIngredients,
     ingredients,
@@ -615,6 +694,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     challenges,
     creatives,
     seasonalDishes,
+    likedSeasonalIds,
     restaurants,
     posts,
     notifications,

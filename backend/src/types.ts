@@ -404,6 +404,8 @@ export interface RecipeVideoItem {
 }
 
 export interface HydratedAppState {
+  themeId?: ThemeId;
+  uiStyleId?: UiStyleId;
   profile: UserProfile;
   customIngredients: Ingredient[];
   ingredients: Ingredient[];
@@ -417,6 +419,7 @@ export interface HydratedAppState {
   challenges: Challenge[];
   creatives: CreativeItem[];
   seasonalDishes: SeasonalDish[];
+  likedSeasonalIds: string[];
   restaurants: RestaurantSpot[];
   posts: CommunityPost[];
   notifications: NotificationItem[];

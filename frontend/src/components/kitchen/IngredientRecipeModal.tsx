@@ -8,6 +8,7 @@ import {
   Plus,
   Refrigerator,
   ShoppingBasket,
+  Sparkles,
   Star,
   X,
 } from 'lucide-react';
@@ -43,6 +44,8 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
     toggleFavorite,
     getFridgeMatchForRecipe,
     navigate,
+    switchTab,
+    setRecipeIngredientFilter,
     openRecipesByIngredient,
     showToast,
   } = useApp();
@@ -65,14 +68,13 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
 
   const relatedRecipes = useMemo(() => {
     const idSet = new Set(catalogItem?.relatedRecipeIds ?? []);
-    const matched = recipes.filter(
+    return recipes.filter(
       (r) =>
         idSet.has(r.id) ||
         r.ingredients.some(
           (ing) => ing.name.includes(ingredientName) || ingredientName.includes(ing.name)
         )
     );
-    return matched.length > 0 ? matched : recipes.slice(0, 3);
   }, [catalogItem, ingredientName, recipes]);
 
   const inBasket = basketNames.includes(ingredientName);
@@ -252,80 +254,123 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
             </span>
           </div>
 
-          {relatedRecipes.map((recipe) => {
-            const liked = isLiked('recipes', recipe.id);
-            const faved = isFavorited('recipes', recipe.id);
-            const match = getFridgeMatchForRecipe(recipe);
+          {relatedRecipes.length === 0 ? (
+            <div className="zf-card p-6 text-center space-y-3">
+              <div className="text-2xl" aria-hidden="true">
+                {displayEmoji}
+              </div>
+              <div className="space-y-1">
+                <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                  暂未找到包含「{ingredientName}」的内置菜谱
+                </div>
+                <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  可以把「{ingredientName}」先加入菜篮子自由搭配，或让小厨 AI 助手为你现场定制一道菜。
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    navigate({
+                      name: 'assistant',
+                      initialPrompt: `家里有${ingredientName}，请帮我推荐一道简单好吃的家常做法！`,
+                    });
+                  }}
+                  className="zf-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  问小厨 AI 怎么做
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    setRecipeIngredientFilter(null);
+                    switchTab('recipes');
+                  }}
+                  className="zf-btn-secondary px-3.5 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  浏览全部食谱
+                </button>
+              </div>
+            </div>
+          ) : (
+            relatedRecipes.map((recipe) => {
+              const liked = isLiked('recipes', recipe.id);
+              const faved = isFavorited('recipes', recipe.id);
+              const match = getFridgeMatchForRecipe(recipe);
 
-            return (
-              <div
-                key={recipe.id}
-                onClick={() => {
-                  onClose();
-                  navigate({ name: 'recipe-learn', recipeId: recipe.id });
-                }}
-                className="zf-card zf-modern-hover p-2.5 flex items-center gap-3 cursor-pointer"
-              >
-                <FoodArt kind={recipe.art} className="w-20 h-20 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="zf-display text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                      {recipe.name}
-                    </h4>
-                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        aria-label="点赞食谱"
-                        onClick={() => toggleLike('recipes', recipe.id)}
-                        className="w-7 h-7 flex items-center justify-center cursor-pointer"
+              return (
+                <div
+                  key={recipe.id}
+                  onClick={() => {
+                    onClose();
+                    navigate({ name: 'recipe-learn', recipeId: recipe.id });
+                  }}
+                  className="zf-card zf-modern-hover p-2.5 flex items-center gap-3 cursor-pointer"
+                >
+                  <FoodArt kind={recipe.art} className="w-20 h-20 shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="zf-display text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                        {recipe.name}
+                      </h4>
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          aria-label="点赞食谱"
+                          onClick={() => toggleLike('recipes', recipe.id)}
+                          className="w-7 h-7 flex items-center justify-center cursor-pointer"
+                          style={{
+                            backgroundColor: liked ? 'var(--danger-soft)' : 'var(--bg-soft)',
+                            color: liked ? 'var(--danger)' : 'var(--text-muted)',
+                            borderRadius: 'var(--r-chip)',
+                          }}
+                        >
+                          <Heart className="w-3.5 h-3.5" fill={liked ? 'currentColor' : 'none'} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="收藏食谱"
+                          onClick={() => toggleFavorite('recipes', recipe.id)}
+                          className="w-7 h-7 flex items-center justify-center cursor-pointer"
+                          style={{
+                            backgroundColor: faved ? 'var(--accent-soft)' : 'var(--bg-soft)',
+                            color: faved ? 'var(--accent)' : 'var(--text-muted)',
+                            borderRadius: 'var(--r-chip)',
+                          }}
+                        >
+                          <Star className="w-3.5 h-3.5" fill={faved ? 'currentColor' : 'none'} />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                      {recipe.subtitle}
+                    </p>
+                    <div className="zf-num flex items-center flex-wrap gap-2 mt-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      <span className="inline-flex items-center gap-0.5">
+                        <Clock className="w-3 h-3" /> {recipe.cookTime}m
+                      </span>
+                      <span className="inline-flex items-center gap-0.5">
+                        <Flame className="w-3 h-3" /> {recipe.calories} kcal
+                      </span>
+                      <span
+                        className="px-1.5 py-0.5 text-[10px] font-medium"
                         style={{
-                          backgroundColor: liked ? 'var(--danger-soft)' : 'var(--bg-soft)',
-                          color: liked ? 'var(--danger)' : 'var(--text-muted)',
+                          backgroundColor: 'var(--success-soft)',
+                          color: 'var(--success)',
                           borderRadius: 'var(--r-chip)',
                         }}
                       >
-                        <Heart className="w-3.5 h-3.5" fill={liked ? 'currentColor' : 'none'} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="收藏食谱"
-                        onClick={() => toggleFavorite('recipes', recipe.id)}
-                        className="w-7 h-7 flex items-center justify-center cursor-pointer"
-                        style={{
-                          backgroundColor: faved ? 'var(--accent-soft)' : 'var(--bg-soft)',
-                          color: faved ? 'var(--accent)' : 'var(--text-muted)',
-                          borderRadius: 'var(--r-chip)',
-                        }}
-                      >
-                        <Star className="w-3.5 h-3.5" fill={faved ? 'currentColor' : 'none'} />
-                      </button>
+                        冰箱已有 {match.matched.length}/{match.totalMain}
+                      </span>
                     </div>
                   </div>
-                  <p className="text-[11px] line-clamp-1 mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                    {recipe.subtitle}
-                  </p>
-                  <div className="zf-num flex items-center flex-wrap gap-2 mt-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    <span className="inline-flex items-center gap-0.5">
-                      <Clock className="w-3 h-3" /> {recipe.cookTime}m
-                    </span>
-                    <span className="inline-flex items-center gap-0.5">
-                      <Flame className="w-3 h-3" /> {recipe.calories} kcal
-                    </span>
-                    <span
-                      className="px-1.5 py-0.5 text-[10px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--success-soft)',
-                        color: 'var(--success)',
-                        borderRadius: 'var(--r-chip)',
-                      }}
-                    >
-                      冰箱已有 {match.matched.length}/{match.totalMain}
-                    </span>
-                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
 
         {/* 底部查看全部 */}
@@ -337,11 +382,18 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
             type="button"
             onClick={() => {
               onClose();
-              openRecipesByIngredient(ingredientName);
+              if (relatedRecipes.length === 0) {
+                setRecipeIngredientFilter(null);
+                switchTab('recipes');
+              } else {
+                openRecipesByIngredient(ingredientName);
+              }
             }}
             className="zf-btn-secondary w-full py-2.5 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
           >
-            查看「{ingredientName}」能做的全部食谱
+            {relatedRecipes.length === 0
+              ? '浏览全部内置食谱'
+              : `查看「${ingredientName}」能做的全部食谱`}
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>

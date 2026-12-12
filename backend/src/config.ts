@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,8 +26,27 @@ const resolvedDbPath = path.isAbsolute(rawDbPath)
   ? rawDbPath
   : path.resolve(BACKEND_ROOT, rawDbPath);
 
-const jwtSecret = process.env.JWT_SECRET || 'zhangfan-kitchen-dev-secret-2026';
-const encryptionSecret = process.env.AI_KEY_SECRET || jwtSecret;
+const isProductionOrNetlify =
+  process.env.NETLIFY === 'true' ||
+  Boolean(process.env.NETLIFY) ||
+  Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME) ||
+  process.env.NODE_ENV === 'production';
+
+const envJwtSecret = process.env.JWT_SECRET?.trim() || '';
+let jwtSecret = envJwtSecret;
+if (!jwtSecret) {
+  if (isProductionOrNetlify) {
+    throw new Error(
+      '[zhangfan-backend] 生产/Netlify 环境必须配置环境变量 JWT_SECRET，拒绝使用默认密钥启动。'
+    );
+  }
+  jwtSecret = crypto.randomBytes(32).toString('hex');
+  console.warn(
+    '[zhangfan-backend] 警告：未配置 JWT_SECRET，本地开发模式已生成临时随机密钥（重启后历史登录态将失效），建议在 backend/.env 中配置 JWT_SECRET。'
+  );
+}
+
+const encryptionSecret = process.env.AI_KEY_SECRET?.trim() || jwtSecret;
 const rawAiApiKey = process.env.AI_API_KEY_ENC || process.env.AI_API_KEY || '';
 
 export const config = {

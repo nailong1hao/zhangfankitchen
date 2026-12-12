@@ -45,6 +45,8 @@ export const SeasonalEatPage: React.FC = () => {
     seasonalDishes,
     addSeasonalDish,
     addSeasonalDishComment,
+    isSeasonalDishLiked,
+    toggleSeasonalDishLike,
     restaurants,
     addRestaurant,
     goBack,
@@ -55,7 +57,6 @@ export const SeasonalEatPage: React.FC = () => {
   const [selectedSeason, setSelectedSeason] = useState<SeasonType>(getDefaultSeason);
   const [sourceFilter, setSourceFilter] = useState<'all' | 'official' | 'user'>('all');
   const [selectedDishForSpots, setSelectedDishForSpots] = useState<SeasonalDish | null>(null);
-  const [likedDishIds, setLikedDishIds] = useState<string[]>([]);
   const [openCommentDishIds, setOpenCommentDishIds] = useState<string[]>(['sd-1']);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
 
@@ -97,12 +98,6 @@ export const SeasonalEatPage: React.FC = () => {
     if (!selectedDishForSpots) return [];
     return restaurants.filter((r) => r.dishId === selectedDishForSpots.id);
   }, [restaurants, selectedDishForSpots]);
-
-  const toggleLikeDish = (id: string) => {
-    setLikedDishIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
 
   const toggleCommentPanel = (id: string) => {
     setOpenCommentDishIds((prev) =>
@@ -374,7 +369,7 @@ export const SeasonalEatPage: React.FC = () => {
             <div className="space-y-3.5">
               {filteredDishes.map((dish) => {
                 const spotCount = restaurants.filter((r) => r.dishId === dish.id).length;
-                const liked = likedDishIds.includes(dish.id);
+                const liked = isSeasonalDishLiked(dish.id);
                 const comments = dish.comments ?? [];
                 const commentsOpen = openCommentDishIds.includes(dish.id);
 
@@ -404,7 +399,7 @@ export const SeasonalEatPage: React.FC = () => {
                       </div>
                       <button
                         type="button"
-                        onClick={() => toggleLikeDish(dish.id)}
+                        onClick={() => toggleSeasonalDishLike(dish.id)}
                         className="absolute top-2.5 right-3 px-2 py-1 text-[11px] font-bold flex items-center gap-1 border zf-num cursor-pointer"
                         style={{
                           backgroundColor: 'var(--bg-card)',
@@ -414,7 +409,7 @@ export const SeasonalEatPage: React.FC = () => {
                         }}
                       >
                         <Heart size={11} fill={liked ? 'currentColor' : 'none'} />
-                        {dish.likes + (liked ? 1 : 0)}
+                        {dish.likes}
                       </button>
                     </div>
 

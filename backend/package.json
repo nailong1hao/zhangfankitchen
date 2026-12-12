@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "掌饭小厨 (Zhangfan Kitchen) Node.js + Express + node:sqlite + JWT Backend",
+  "description": "掌饭小厨 (Zhangfan Kitchen) Node.js + Express + sql.js + JWT Backend",
   "scripts": {
     "sync-seed": "tsx scripts/sync-seed.ts",
     "dev": "tsx watch src/index.ts",
@@ -13,12 +13,12 @@
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.12",
-    "bcryptjs": "^2.4.3",
+    "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "jsonwebtoken": "^9.0.2",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
     "serverless-http": "^4.0.0",
     "sql.js": "^1.17.0"
   },

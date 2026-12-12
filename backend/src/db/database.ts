@@ -130,11 +130,22 @@ function loadFromBytes(SQL: SqlJsStatic, bytes?: Uint8Array | null): SqlDb {
   rawDb = instance;
   compatDb = wrapped;
   instance.exec(SCHEMA_SQL);
+  const profileCols = wrapped.prepare('PRAGMA table_info(user_profiles);').all();
+  const colNames = new Set(profileCols.map((c) => String(c.name ?? '')));
+  let schemaMigrated = false;
+  if (!colNames.has('theme_id')) {
+    instance.exec("ALTER TABLE user_profiles ADD COLUMN theme_id TEXT NOT NULL DEFAULT '';");
+    schemaMigrated = true;
+  }
+  if (!colNames.has('ui_style_id')) {
+    instance.exec("ALTER TABLE user_profiles ADD COLUMN ui_style_id TEXT NOT NULL DEFAULT '';");
+    schemaMigrated = true;
+  }
   const wasSeeded = wrapped
     .prepare("SELECT value FROM app_meta WHERE key = 'catalog_seeded' LIMIT 1;")
     .get();
   seedCatalogAndDemoIfNeeded(wrapped);
-  dirty = !bytes || bytes.byteLength === 0 || !wasSeeded;
+  dirty = !bytes || bytes.byteLength === 0 || !wasSeeded || schemaMigrated;
   touchSyncedAt();
   return wrapped;
 }
@@ -176,6 +187,19 @@ export async function initDatabase(): Promise<SqlDb> {
   }
 
   if (compatDb) return compatDb;
+  const walPath = `${config.dbPath}-wal`;
+  if (fs.existsSync(walPath)) {
+    try {
+      const walStat = fs.statSync(walPath);
+      if (walStat.size > 0) {
+        console.warn(
+          `[zhangfan-db] 警告：检测到非空外部 WAL 日志文件（${path.basename(walPath)}，${walStat.size} bytes）。当前 sql.js 引擎不会自动合并外部 WAL 文件，已保留原文件未做修改；如需保留 WAL 中的历史数据，请先使用原生 SQLite 执行 checkpoint。`
+        );
+      }
+    } catch {
+      // ignore stat errors
+    }
+  }
   const bytes = fs.existsSync(config.dbPath) ? new Uint8Array(fs.readFileSync(config.dbPath)) : null;
   const wrapped = loadFromBytes(SQL, bytes);
   if (dirty || !fs.existsSync(config.dbPath)) {
@@ -239,14 +263,53 @@ export function getDatabaseFileBytes(): Buffer {
   return Buffer.from(rawDb.export());
 }
 
-export function getSanitizedDatabaseFileBytes(): Buffer {
+const USER_SCOPED_EXPORT_TABLES = [
+  'user_profiles',
+  'fridge_items',
+  'user_recent_recipes',
+  'user_basket_items',
+  'mood_tags',
+  'home_filter_tags',
+  'meal_plans',
+  'challenge_joins',
+  'creative_unlocks',
+  'check_ins',
+  'orders',
+  'cart_items',
+  'drafts',
+  'favorites_likes',
+  'chat_messages',
+  'notifications',
+] as const;
+
+export function getSanitizedDatabaseFileBytes(userId: string): Buffer {
   if (!rawDb || !sqlStatic) {
     throw new Error('Database not initialized');
   }
   const cloned = new sqlStatic.Database(rawDb.export());
   try {
+    // 关闭外键级联，确保移除其他用户记录时保留公共社区帖等共享目录表
+    cloned.exec('PRAGMA foreign_keys = OFF;');
+
+    const runDelete = (sql: string, param: string) => {
+      const stmt = cloned.prepare(sql);
+      try {
+        stmt.run([param]);
+      } finally {
+        stmt.free();
+      }
+    };
+
+    runDelete('DELETE FROM users WHERE id != ?;', userId);
+    runDelete('DELETE FROM ingredients WHERE user_id IS NOT NULL AND user_id != ?;', userId);
+    for (const table of USER_SCOPED_EXPORT_TABLES) {
+      runDelete(`DELETE FROM ${table} WHERE user_id != ?;`, userId);
+    }
+
     cloned.exec("UPDATE users SET password_hash = '[REDACTED]';");
     cloned.exec("UPDATE user_profiles SET api_key = '';");
+    // 执行 VACUUM 清除已删除用户留在空闲页中的残余字节
+    cloned.exec('VACUUM;');
     return Buffer.from(cloned.export());
   } finally {
     cloned.close();

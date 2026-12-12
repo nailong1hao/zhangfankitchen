@@ -96,6 +96,8 @@ export interface UserProfile {
   friendsCount: number;
   friends: FriendItem[];
   showcaseItems: ShowcaseItem[];
+  themeId?: ThemeId;
+  uiStyleId?: UiStyleId;
 }
 
 export type FoodArtKind =
@@ -571,6 +573,7 @@ export interface HydratedAppState {
   drafts: DraftItem[];
   favorites: FavoriteBucket;
   likes: FavoriteBucket;
+  likedSeasonalIds?: string[];
   checkIns: CheckInRecord[];
   chatMessages: ChatMessage[];
   recipes: Recipe[];

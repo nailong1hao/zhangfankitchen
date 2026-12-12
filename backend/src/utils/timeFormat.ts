@@ -25,11 +25,24 @@ export function formatChinaDate(date = new Date()): string {
   });
 }
 
+const CHINA_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: CHINA_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
 export function formatChinaDateTime(date = new Date()): string {
-  return date
-    .toLocaleString('zh-CN', {
-      hour12: false,
-      timeZone: CHINA_TIMEZONE,
-    })
-    .slice(0, 16);
+  const parts = CHINA_DATE_TIME_FORMATTER.formatToParts(date);
+  const get = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((p) => p.type === type)?.value ?? '00';
+  const year = get('year');
+  const month = get('month').padStart(2, '0');
+  const day = get('day').padStart(2, '0');
+  const hour = get('hour').padStart(2, '0');
+  const minute = get('minute').padStart(2, '0');
+  return `${year}/${month}/${day} ${hour}:${minute}`;
 }

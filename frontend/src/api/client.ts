@@ -303,11 +303,11 @@ export const apiClient = {
   // 收藏与点赞
   toggleFavoriteOrLike(payload: {
     kind: 'favorite' | 'like';
-    category: FavoriteCategory;
+    category: FavoriteCategory | 'seasonal';
     targetId: string;
     extraPlan?: DailyMealPlan;
-  }): Promise<{ active?: boolean; likesCount?: number }> {
-    return request<{ active?: boolean; likesCount?: number }>('/api/favorites/toggle', {
+  }): Promise<{ active?: boolean; likes?: number; likesCount?: number }> {
+    return request<{ active?: boolean; likes?: number; likesCount?: number }>('/api/favorites/toggle', {
       method: 'POST',
       body: payload,
     });

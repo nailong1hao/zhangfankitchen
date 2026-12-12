@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { getDb, getSanitizedDatabaseFileBytes, runTx } from '../db/database.js';
 import {
@@ -6,9 +7,13 @@ import {
   inferIngredientMeta,
   readAllRecipes,
   readFavoritesAndLikes,
+  readLikedSeasonalIds,
   readUserChatMessages,
   readUserFridgeItems,
   readUserProfile,
+  readUserThemePrefs,
+  VALID_THEME_IDS,
+  VALID_UI_STYLE_IDS,
   writeUserProfile,
 } from '../db/repository.js';
 import { resetUserPersonalData, WELCOME_CHAT_MESSAGE } from '../db/seed.js';
@@ -21,8 +26,10 @@ import type {
   ChatMessage,
   CheckInRecord,
   CommunityPost,
+  CookingPersona,
   CreativeItem,
   DailyMealPlan,
+  DietGoal,
   DraftItem,
   FavoriteCategory,
   FitnessGoalType,
@@ -34,15 +41,107 @@ import type {
   OrderItem,
   PostComment,
   RestaurantSpot,
+  SaltLevel,
   SeasonalComment,
   SeasonalDish,
   ShowcaseItem,
+  SpiceLevel,
+  ThemeId,
+  UiStyleId,
   UserProfile,
 } from '../types.js';
 
 export const appRouter = Router();
 
 appRouter.use(requireAuth);
+
+const VALID_PERSONAS = new Set<CookingPersona>(['novice', 'mom', 'homecook', 'fitness', 'occasional']);
+const VALID_SPICE_LEVELS = new Set<SpiceLevel>(['不辣', '微辣', '中辣', '特辣', '爆辣']);
+const VALID_SALT_LEVELS = new Set<SaltLevel>(['清淡', '适中', '浓郁']);
+const VALID_DIET_GOALS = new Set<DietGoal>(['正常均衡', '减脂轻食', '增肌高蛋白', '重口解馋']);
+const VALID_FAVORITE_CATEGORIES = new Set<string>([
+  'notes',
+  'recipes',
+  'challenges',
+  'mealPlans',
+  'seasonal',
+]);
+
+// 服务端权威市集商品目录价格，防止客户端篡改单价
+const MARKET_CATALOG_PRICES: Record<string, number> = {
+  'mk-1': 26.8,
+  'mk-2': 19.9,
+  'mk-3': 29.9,
+  'mk-4': 9.9,
+};
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+}
+
+function makeOrderId(): string {
+  const tsPart = Date.now().toString().slice(-6);
+  const randPart = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `ZF${tsPart}-${randPart}`;
+}
+
+function sanitizeCartItems(
+  rawCart: unknown
+): { ok: true; items: CartItem[] } | { ok: false; error: string } {
+  if (!Array.isArray(rawCart)) {
+    return { ok: false, error: '购物车数据格式无效' };
+  }
+
+  const merged = new Map<string, CartItem>();
+  for (const entry of rawCart) {
+    if (!entry || typeof entry !== 'object') {
+      return { ok: false, error: '购物车包含无效商品条目' };
+    }
+    const rawEntry = entry as Partial<CartItem>;
+    const rawItem = rawEntry.item;
+    if (!rawItem || typeof rawItem !== 'object') {
+      return { ok: false, error: '购物车商品信息缺失' };
+    }
+    const itemId = typeof rawItem.id === 'string' ? rawItem.id.trim() : '';
+    const itemName = typeof rawItem.name === 'string' ? rawItem.name.trim() : '';
+    if (!itemId || !itemName) {
+      return { ok: false, error: '购物车商品缺少有效标识或名称' };
+    }
+
+    const quantity = Number(rawEntry.quantity);
+    if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 99) {
+      return { ok: false, error: `商品「${itemName}」数量必须为 1-99 的正整数` };
+    }
+
+    const catalogPrice = MARKET_CATALOG_PRICES[itemId];
+    const clientPrice = Number(rawItem.price);
+    const unitPrice = catalogPrice !== undefined ? catalogPrice : clientPrice;
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      return { ok: false, error: `商品「${itemName}」单价无效` };
+    }
+
+    const existing = merged.get(itemId);
+    if (existing) {
+      const combinedQty = existing.quantity + quantity;
+      if (combinedQty > 99) {
+        return { ok: false, error: `商品「${itemName}」单次购买数量不能超过 99` };
+      }
+      existing.quantity = combinedQty;
+    } else {
+      merged.set(itemId, {
+        item: {
+          ...rawItem,
+          id: itemId,
+          name: itemName,
+          price: Number(unitPrice.toFixed(2)),
+        },
+        quantity,
+      });
+    }
+  }
+
+  return { ok: true, items: Array.from(merged.values()) };
+}
 
 function getUserOrThrow(req: AuthenticatedRequest): { id: string; username: string } {
   if (!req.user) {
@@ -65,25 +164,96 @@ appRouter.get('/bootstrap', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const rawPatch = (req.body ?? {}) as Record<string, unknown>;
-  const { apiBaseUrl: _a, apiKey: _b, apiModel: _c, ...safePatch } = rawPatch;
-  const patch = safePatch as Partial<UserProfile>;
+  const rawPatch =
+    req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
 
-  const updated = runTx((db) => {
+  const safePatch: Partial<UserProfile> = {};
+  if (typeof rawPatch.onboarded === 'boolean') {
+    safePatch.onboarded = rawPatch.onboarded;
+  }
+  if (typeof rawPatch.nickname === 'string') {
+    const trimmed = rawPatch.nickname.trim();
+    if (trimmed) safePatch.nickname = trimmed.slice(0, 40);
+  }
+  if (typeof rawPatch.avatarEmoji === 'string') {
+    const trimmed = rawPatch.avatarEmoji.trim();
+    if (trimmed) safePatch.avatarEmoji = trimmed.slice(0, 16);
+  }
+  if (typeof rawPatch.bio === 'string') {
+    safePatch.bio = rawPatch.bio.trim().slice(0, 300);
+  }
+  if (typeof rawPatch.persona === 'string' && VALID_PERSONAS.has(rawPatch.persona as CookingPersona)) {
+    safePatch.persona = rawPatch.persona as CookingPersona;
+  }
+  if (
+    typeof rawPatch.spiceLevel === 'string' &&
+    VALID_SPICE_LEVELS.has(rawPatch.spiceLevel as SpiceLevel)
+  ) {
+    safePatch.spiceLevel = rawPatch.spiceLevel as SpiceLevel;
+  }
+  if (
+    typeof rawPatch.saltLevel === 'string' &&
+    VALID_SALT_LEVELS.has(rawPatch.saltLevel as SaltLevel)
+  ) {
+    safePatch.saltLevel = rawPatch.saltLevel as SaltLevel;
+  }
+  if (
+    typeof rawPatch.dietGoal === 'string' &&
+    VALID_DIET_GOALS.has(rawPatch.dietGoal as DietGoal)
+  ) {
+    safePatch.dietGoal = rawPatch.dietGoal as DietGoal;
+  }
+  if (Array.isArray(rawPatch.dislikes)) {
+    safePatch.dislikes = Array.from(
+      new Set(
+        rawPatch.dislikes
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) => x.trim().slice(0, 30))
+          .filter(Boolean)
+      )
+    ).slice(0, 30);
+  }
+  if (typeof rawPatch.defaultServings === 'number' && Number.isFinite(rawPatch.defaultServings)) {
+    safePatch.defaultServings = Math.max(1, Math.min(12, Math.round(rawPatch.defaultServings)));
+  }
+  if (typeof rawPatch.city === 'string') {
+    const trimmed = rawPatch.city.trim();
+    if (trimmed) safePatch.city = trimmed.slice(0, 40);
+  }
+
+  const themePrefsPatch: { themeId?: ThemeId; uiStyleId?: UiStyleId } = {};
+  if (typeof rawPatch.themeId === 'string' && VALID_THEME_IDS.has(rawPatch.themeId as ThemeId)) {
+    themePrefsPatch.themeId = rawPatch.themeId as ThemeId;
+  }
+  if (
+    typeof rawPatch.uiStyleId === 'string' &&
+    VALID_UI_STYLE_IDS.has(rawPatch.uiStyleId as UiStyleId)
+  ) {
+    themePrefsPatch.uiStyleId = rawPatch.uiStyleId as UiStyleId;
+  }
+
+  const result = runTx((db) => {
     const current = readUserProfile(db, user.id);
     const next: UserProfile = {
       ...current,
-      ...patch,
+      ...safePatch,
       id: current.id,
+      followingCount: current.followingCount,
+      followersCount: current.followersCount,
+      friendsCount: current.friends.filter((f) => f.isAdded).length,
+      friends: current.friends,
+      showcaseItems: current.showcaseItems,
     };
-    if (Array.isArray(next.friends)) {
-      next.friendsCount = next.friends.filter((f) => f.isAdded).length;
-    }
-    writeUserProfile(db, user.id, next);
-    return next;
+    writeUserProfile(db, user.id, next, themePrefsPatch);
+    const prefs = readUserThemePrefs(db, user.id);
+    return {
+      profile: next,
+      ...(prefs.themeId ? { themeId: prefs.themeId } : {}),
+      ...(prefs.uiStyleId ? { uiStyleId: prefs.uiStyleId } : {}),
+    };
   });
 
-  res.json({ profile: updated });
+  res.json(result);
 });
 
 appRouter.post('/profile/friends/toggle', (req: AuthenticatedRequest, res) => {
@@ -130,7 +300,7 @@ appRouter.post('/profile/friends/add', (req: AuthenticatedRequest, res) => {
     } else {
       friends = [
         {
-          id: `frd-${Date.now()}`,
+          id: makeId('frd'),
           nickname: keyword,
           avatar: '🍽️',
           personaLabel: '掌饭饭搭子',
@@ -160,13 +330,19 @@ appRouter.post('/profile/showcase', (req: AuthenticatedRequest, res) => {
     return;
   }
 
+  const parsedPrice = Number(price ?? 0);
+  if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+    res.status(400).json({ error: '商品价格必须为非负数字' });
+    return;
+  }
+
   const result = runTx((db) => {
     const current = readUserProfile(db, user.id);
     const item: ShowcaseItem = {
-      id: `sc-${Date.now()}`,
+      id: makeId('sc'),
       title: title.trim(),
       type: type === '食材' ? '食材' : '创新食谱',
-      price: Number(price ?? 0),
+      price: Number(parsedPrice.toFixed(2)),
       description: (description ?? '').trim(),
       art: (art ?? 'tomato-egg') as FoodArtKind,
     };
@@ -215,7 +391,7 @@ appRouter.post('/ingredients/custom', (req: AuthenticatedRequest, res) => {
 
     const inferred = inferIngredientMeta(rawName);
     const created: Ingredient = {
-      id: `ing-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: makeId('ing-custom'),
       name: rawName,
       category: req.body?.category ?? inferred.category,
       emoji: (typeof req.body?.emoji === 'string' && req.body.emoji.trim()) || inferred.emoji,
@@ -266,7 +442,7 @@ appRouter.post('/fridge', (req: AuthenticatedRequest, res) => {
 
   const inferred = inferIngredientMeta(body.name);
   const item: FridgeItem = {
-    id: body.id || `fr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: body.id || makeId('fr'),
     ingredientId: body.ingredientId,
     name: body.name.trim(),
     category: body.category ?? inferred.category,
@@ -451,7 +627,7 @@ appRouter.post('/mood-tags', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM mood_tags WHERE user_id = ?;')
       .get(user.id) as { m: number };
     const tag: MoodTagItem = {
-      id: req.body?.id || `mood-custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: req.body?.id || makeId('mood-custom'),
       label,
       hint:
         (typeof req.body?.hint === 'string' && req.body.hint.trim()) ||
@@ -501,7 +677,7 @@ appRouter.post('/filter-tags', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM home_filter_tags WHERE user_id = ?;')
       .get(user.id) as { m: number };
     const tag: HomeFilterTag = {
-      id: req.body?.id || `hf-custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: req.body?.id || makeId('hf-custom'),
       label,
       group: req.body?.group ?? 'custom',
       keywords: Array.isArray(req.body?.keywords) ? req.body.keywords : [label],
@@ -599,7 +775,7 @@ appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
   }
 
   const checkIn: CheckInRecord = {
-    id: body.id || `chk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    id: body.id || makeId('chk'),
     recipeId: body.recipeId,
     recipeName: body.recipeName,
     art: (body.art ?? 'tomato-egg') as FoodArtKind,
@@ -640,12 +816,75 @@ appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
 appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const kind = req.body?.kind === 'like' ? 'like' : 'favorite';
-  const category = typeof req.body?.category === 'string' ? req.body.category : '';
-  const targetId = typeof req.body?.targetId === 'string' ? req.body.targetId : '';
+  const category = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
+  const targetId = typeof req.body?.targetId === 'string' ? req.body.targetId.trim() : '';
   const extraPlan = req.body?.extraPlan as DailyMealPlan | undefined;
 
   if (!category || !targetId) {
     res.status(400).json({ error: '缺少 category 或 targetId' });
+    return;
+  }
+  if (!VALID_FAVORITE_CATEGORIES.has(category)) {
+    res.status(400).json({ error: '不支持的收藏/点赞分类' });
+    return;
+  }
+
+  if (category === 'seasonal') {
+    const seasonalResult = runTx((db) => {
+      const dishRow = db
+        .prepare('SELECT id, likes FROM seasonal_dishes WHERE id = ? LIMIT 1;')
+        .get(targetId) as { id: string; likes: number } | undefined;
+      if (!dishRow) return null;
+
+      const exists = db
+        .prepare(
+          "SELECT 1 AS ok FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'seasonal' AND target_id = ? LIMIT 1;"
+        )
+        .get(user.id, targetId);
+
+      const active = !exists;
+      if (exists) {
+        db.prepare(
+          "DELETE FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'seasonal' AND target_id = ?;"
+        ).run(user.id, targetId);
+      } else {
+        const minRow = db
+          .prepare(
+            "SELECT COALESCE(MIN(sort_order), 0) AS m FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'seasonal';"
+          )
+          .get(user.id) as { m: number };
+        db.prepare(
+          "INSERT INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'seasonal', ?, ?);"
+        ).run(user.id, targetId, Number(minRow?.m ?? 0) - 1);
+      }
+
+      const delta = active ? 1 : -1;
+      db.prepare('UPDATE seasonal_dishes SET likes = MAX(0, likes + ?) WHERE id = ?;').run(
+        delta,
+        targetId
+      );
+      const updatedDish = db
+        .prepare('SELECT likes FROM seasonal_dishes WHERE id = ? LIMIT 1;')
+        .get(targetId) as { likes: number } | undefined;
+      const dishLikes = Math.max(0, Number(updatedDish?.likes ?? 0));
+      const likedSeasonalIds = readLikedSeasonalIds(db, user.id);
+
+      return {
+        active,
+        kind: 'like' as const,
+        category: 'seasonal' as const,
+        targetId,
+        likes: dishLikes,
+        likesCount: dishLikes,
+        likedSeasonalIds,
+      };
+    });
+
+    if (!seasonalResult) {
+      res.status(404).json({ error: '未找到该时令风味' });
+      return;
+    }
+    res.json(seasonalResult);
     return;
   }
 
@@ -661,6 +900,12 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
       db.prepare(
         'DELETE FROM favorites_likes WHERE user_id = ? AND kind = ? AND category = ? AND target_id = ?;'
       ).run(user.id, kind, category, targetId);
+
+      if (kind === 'favorite' && category === 'mealPlans') {
+        db.prepare(
+          'UPDATE meal_plans SET is_saved = 0, updated_at = ? WHERE user_id = ? AND plan_id = ?;'
+        ).run(new Date().toISOString(), user.id, targetId);
+      }
     } else {
       const minRow = db
         .prepare(
@@ -693,6 +938,7 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
       }
     }
 
+    let likesCount: number | undefined;
     if (kind === 'like') {
       const delta = active ? 1 : -1;
       if (category === 'notes') {
@@ -700,28 +946,38 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
           delta,
           targetId
         );
+        const row = db
+          .prepare('SELECT likes FROM community_posts WHERE id = ? LIMIT 1;')
+          .get(targetId) as { likes: number } | undefined;
+        if (row) likesCount = Number(row.likes ?? 0);
       } else if (category === 'recipes') {
         db.prepare('UPDATE recipes SET likes = MAX(0, likes + ?) WHERE id = ?;').run(delta, targetId);
+        const row = db
+          .prepare('SELECT likes FROM recipes WHERE id = ? LIMIT 1;')
+          .get(targetId) as { likes: number } | undefined;
+        if (row) likesCount = Number(row.likes ?? 0);
       } else if (category === 'challenges') {
         db.prepare('UPDATE challenges SET likes = MAX(0, likes + ?) WHERE id = ?;').run(
           delta,
           targetId
         );
-      } else if (category === 'creatives') {
-        db.prepare('UPDATE creatives SET likes = MAX(0, likes + ?) WHERE id = ?;').run(
-          delta,
-          targetId
-        );
-      } else if (category === 'seasonal') {
-        db.prepare('UPDATE seasonal_dishes SET likes = MAX(0, likes + ?) WHERE id = ?;').run(
-          delta,
-          targetId
-        );
+        const row = db
+          .prepare('SELECT likes FROM challenges WHERE id = ? LIMIT 1;')
+          .get(targetId) as { likes: number } | undefined;
+        if (row) likesCount = Number(row.likes ?? 0);
       }
     }
 
     const { favorites, likes } = readFavoritesAndLikes(db, user.id);
-    return { active, kind, category: category as FavoriteCategory, targetId, favorites, likes };
+    return {
+      active,
+      kind,
+      category: category as FavoriteCategory,
+      targetId,
+      favorites,
+      likes,
+      ...(likesCount !== undefined ? { likesCount } : {}),
+    };
   });
 
   res.json(result);
@@ -745,7 +1001,7 @@ appRouter.post('/challenges', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM challenges;')
       .get() as { m: number };
     const created: Challenge = {
-      id: body.id || `ch-${Date.now()}`,
+      id: body.id || makeId('ch'),
       title,
       subtitle: (typeof body.subtitle === 'string' && body.subtitle.trim()) || `由 ${profile.nickname} 发起`,
       description: typeof body.description === 'string' ? body.description.trim() : '',
@@ -868,7 +1124,7 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM creatives;')
       .get() as { m: number };
     const created: CreativeItem = {
-      id: body.id || `cr-${Date.now()}`,
+      id: body.id || makeId('cr'),
       category: body.category ?? 'dish',
       subCategory: body.subCategory,
       title,
@@ -993,7 +1249,7 @@ appRouter.post('/seasonal-dishes', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM seasonal_dishes;')
       .get() as { m: number };
     const created: SeasonalDish = {
-      id: body.id || `sd-${Date.now()}`,
+      id: body.id || makeId('sd'),
       city: typeof body.city === 'string' && body.city.trim() ? body.city.trim() : profile.city,
       season: typeof body.season === 'string' ? body.season : '秋日赏味',
       seasonKey: body.seasonKey,
@@ -1055,7 +1311,7 @@ appRouter.post('/seasonal-dishes/:id/comments', (req: AuthenticatedRequest, res)
     const profile = readUserProfile(db, user.id);
     const comments = JSON.parse(String(row.comments_json || '[]')) as SeasonalComment[];
     const comment: SeasonalComment = {
-      id: `sc-${Date.now()}`,
+      id: makeId('sc'),
       author: profile.nickname,
       avatar: profile.avatarEmoji,
       content,
@@ -1108,7 +1364,7 @@ appRouter.post('/restaurants', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM restaurants;')
       .get() as { m: number };
     const created: RestaurantSpot = {
-      id: body.id || `rest-${Date.now()}`,
+      id: body.id || makeId('rest'),
       dishId: String(body.dishId),
       name,
       distance: typeof body.distance === 'string' ? body.distance : '1.0 km',
@@ -1161,7 +1417,7 @@ appRouter.post('/posts', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM community_posts;')
       .get() as { m: number };
     const created: CommunityPost = {
-      id: body.id || `post-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: body.id || makeId('post'),
       author: profile.nickname,
       authorId: user.id,
       authorAvatar: profile.avatarEmoji,
@@ -1244,7 +1500,7 @@ appRouter.post('/posts/:id/comments', (req: AuthenticatedRequest, res) => {
     const profile = readUserProfile(db, user.id);
     const comments = JSON.parse(String(row.comments_json || '[]')) as PostComment[];
     const comment: PostComment = {
-      id: `cmt-${Date.now()}`,
+      id: makeId('cmt'),
       author: profile.nickname,
       avatar: profile.avatarEmoji,
       content,
@@ -1325,47 +1581,63 @@ appRouter.post('/notifications/read-all', (req: AuthenticatedRequest, res) => {
 
 appRouter.put('/cart', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const cart = Array.isArray(req.body?.cart) ? (req.body.cart as CartItem[]) : [];
+  const rawCart = req.body?.cart === undefined ? [] : req.body.cart;
+  const validated = sanitizeCartItems(rawCart);
+  if (!validated.ok) {
+    res.status(400).json({ error: validated.error });
+    return;
+  }
 
   runTx((db) => {
     db.prepare('DELETE FROM cart_items WHERE user_id = ?;').run(user.id);
     const stmt = db.prepare(
       'INSERT INTO cart_items (user_id, item_id, item_json, quantity, sort_order) VALUES (?, ?, ?, ?, ?);'
     );
-    cart.forEach((entry, idx) => {
-      if (entry?.item?.id && entry.quantity > 0) {
-        stmt.run(user.id, entry.item.id, JSON.stringify(entry.item), entry.quantity, idx);
-      }
+    validated.items.forEach((entry, idx) => {
+      stmt.run(user.id, entry.item.id, JSON.stringify(entry.item), entry.quantity, idx);
     });
   });
 
-  res.json({ cart });
+  res.json({ cart: validated.items });
 });
 
 appRouter.post('/orders/checkout', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const bodyCart = Array.isArray(req.body?.cart) ? (req.body.cart as CartItem[]) : null;
+  const hasBodyCart = req.body?.cart !== undefined;
 
-  const order = runTx((db) => {
+  const outcome = runTx((db) => {
     const dbCartRows = db
       .prepare('SELECT item_json, quantity FROM cart_items WHERE user_id = ? ORDER BY sort_order ASC;')
       .all(user.id) as Array<{ item_json: string; quantity: number }>;
 
-    const items: CartItem[] =
+    const rawItems: unknown =
       dbCartRows.length > 0
         ? dbCartRows.map((r) => ({
             item: JSON.parse(r.item_json) as CartItem['item'],
             quantity: Number(r.quantity),
           }))
-        : (bodyCart ?? []);
+        : hasBodyCart
+          ? req.body.cart
+          : [];
 
-    if (items.length === 0) return null;
+    const validated = sanitizeCartItems(rawItems);
+    if (!validated.ok) {
+      return { error: validated.error as string };
+    }
+    const items = validated.items;
+    if (items.length === 0) {
+      return { error: '购物车为空，无法下单' };
+    }
 
     const total = Number(
       items.reduce((sum, c) => sum + Number(c.item.price) * Number(c.quantity), 0).toFixed(2)
     );
+    if (!Number.isFinite(total) || total <= 0) {
+      return { error: '订单总价无效，无法下单' };
+    }
+
     const created: OrderItem = {
-      id: `ZF${Date.now().toString().slice(-6)}`,
+      id: makeOrderId(),
       items,
       total,
       status: '已下单',
@@ -1390,21 +1662,21 @@ appRouter.post('/orders/checkout', (req: AuthenticatedRequest, res) => {
     );
 
     db.prepare('DELETE FROM cart_items WHERE user_id = ?;').run(user.id);
-    return created;
+    return { order: created };
   });
 
-  if (!order) {
-    res.status(400).json({ error: '购物车为空，无法下单' });
+  if ('error' in outcome) {
+    res.status(400).json({ error: outcome.error });
     return;
   }
-  res.status(201).json({ order });
+  res.status(201).json({ order: outcome.order });
 });
 
 appRouter.post('/drafts', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const body = (req.body ?? {}) as Partial<DraftItem>;
   const draft: DraftItem = {
-    id: body.id || `dr-${Date.now()}`,
+    id: body.id || makeId('dr'),
     title: body.title ?? '',
     content: body.content ?? '',
     tags: Array.isArray(body.tags) ? body.tags : [],
@@ -1451,90 +1723,100 @@ appRouter.delete('/drafts/:id', (req: AuthenticatedRequest, res) => {
 // ============================================================
 // AI Assistant Chat
 // ============================================================
-appRouter.post('/assistant/chat', async (req: AuthenticatedRequest, res) => {
-  const user = getUserOrThrow(req);
-  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
-  const imageLabel =
-    typeof req.body?.imageLabel === 'string' && req.body.imageLabel.trim()
-      ? req.body.imageLabel.trim()
-      : undefined;
+appRouter.post('/assistant/chat', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = getUserOrThrow(req);
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const imageLabel =
+      typeof req.body?.imageLabel === 'string' && req.body.imageLabel.trim()
+        ? req.body.imageLabel.trim()
+        : undefined;
 
-  if (!message) {
-    res.status(400).json({ error: '消息内容不能为空' });
-    return;
-  }
+    if (!message) {
+      res.status(400).json({ error: '消息内容不能为空' });
+      return;
+    }
 
-  const nowTime = formatChinaTimeHHMM();
-  const userMsg: ChatMessage = {
-    id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    role: 'user',
-    content: message,
-    timestamp: nowTime,
-    imageLabel,
-  };
-
-  const contextData = runTx((db) => {
-    const maxRow = db
-      .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM chat_messages WHERE user_id = ?;')
-      .get(user.id) as { m: number };
-    const nextOrder = Number(maxRow?.m ?? -1) + 1;
-
-    db.prepare(
-      `INSERT INTO chat_messages (
-        id, user_id, role, content, timestamp, recommended_recipe_ids_json, image_label, sort_order
-      ) VALUES (?, ?, 'user', ?, ?, NULL, ?, ?);`
-    ).run(userMsg.id, user.id, userMsg.content, userMsg.timestamp, userMsg.imageLabel ?? null, nextOrder);
-
-    return {
-      profile: readUserProfile(db, user.id),
-      fridgeItems: readUserFridgeItems(db, user.id),
-      recipes: readAllRecipes(db),
-      history: readUserChatMessages(db, user.id).slice(0, -1),
-      nextOrder: nextOrder + 1,
+    const nowTime = formatChinaTimeHHMM();
+    const userMsg: ChatMessage = {
+      id: makeId('msg'),
+      role: 'user',
+      content: message,
+      timestamp: nowTime,
+      imageLabel,
     };
-  });
 
-  const aiResult = await generateAssistantReply({
-    userMessage: message,
-    imageLabel,
-    profile: contextData.profile,
-    fridgeItems: contextData.fridgeItems,
-    recipes: contextData.recipes,
-    recentHistory: contextData.history,
-  });
+    const contextData = runTx((db) => {
+      const maxRow = db
+        .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM chat_messages WHERE user_id = ?;')
+        .get(user.id) as { m: number };
+      const nextOrder = Number(maxRow?.m ?? -1) + 1;
 
-  const assistantMsg: ChatMessage = {
-    id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    role: 'assistant',
-    content: aiResult.content,
-    timestamp: formatChinaTimeHHMM(),
-    recommendedRecipeIds: aiResult.recommendedRecipeIds,
-  };
+      db.prepare(
+        `INSERT INTO chat_messages (
+          id, user_id, role, content, timestamp, recommended_recipe_ids_json, image_label, sort_order
+        ) VALUES (?, ?, 'user', ?, ?, NULL, ?, ?);`
+      ).run(
+        userMsg.id,
+        user.id,
+        userMsg.content,
+        userMsg.timestamp,
+        userMsg.imageLabel ?? null,
+        nextOrder
+      );
 
-  runTx((db) => {
-    const maxRow = db
-      .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM chat_messages WHERE user_id = ?;')
-      .get(user.id) as { m: number };
-    db.prepare(
-      `INSERT INTO chat_messages (
-        id, user_id, role, content, timestamp, recommended_recipe_ids_json, image_label, sort_order
-      ) VALUES (?, ?, 'assistant', ?, ?, ?, NULL, ?);`
-    ).run(
-      assistantMsg.id,
-      user.id,
-      assistantMsg.content,
-      assistantMsg.timestamp,
-      JSON.stringify(assistantMsg.recommendedRecipeIds ?? []),
-      Number(maxRow?.m ?? -1) + 1
-    );
-  });
+      return {
+        profile: readUserProfile(db, user.id),
+        fridgeItems: readUserFridgeItems(db, user.id),
+        recipes: readAllRecipes(db),
+        history: readUserChatMessages(db, user.id).slice(0, -1),
+      };
+    });
 
-  res.json({
-    userMessage: userMsg,
-    assistantMessage: assistantMsg,
-    provider: aiResult.provider,
-    model: aiResult.model,
-  });
+    const aiResult = await generateAssistantReply({
+      userMessage: message,
+      imageLabel,
+      profile: contextData.profile,
+      fridgeItems: contextData.fridgeItems,
+      recipes: contextData.recipes,
+      recentHistory: contextData.history,
+    });
+
+    const assistantMsg: ChatMessage = {
+      id: makeId('msg'),
+      role: 'assistant',
+      content: aiResult.content,
+      timestamp: formatChinaTimeHHMM(),
+      recommendedRecipeIds: aiResult.recommendedRecipeIds,
+    };
+
+    runTx((db) => {
+      const maxRow = db
+        .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM chat_messages WHERE user_id = ?;')
+        .get(user.id) as { m: number };
+      db.prepare(
+        `INSERT INTO chat_messages (
+          id, user_id, role, content, timestamp, recommended_recipe_ids_json, image_label, sort_order
+        ) VALUES (?, ?, 'assistant', ?, ?, ?, NULL, ?);`
+      ).run(
+        assistantMsg.id,
+        user.id,
+        assistantMsg.content,
+        assistantMsg.timestamp,
+        JSON.stringify(assistantMsg.recommendedRecipeIds ?? []),
+        Number(maxRow?.m ?? -1) + 1
+      );
+    });
+
+    res.json({
+      userMessage: userMsg,
+      assistantMessage: assistantMsg,
+      provider: aiResult.provider,
+      model: aiResult.model,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 appRouter.delete('/assistant/chat', (req: AuthenticatedRequest, res) => {
@@ -1568,8 +1850,9 @@ appRouter.get('/system/db-stats', (req: AuthenticatedRequest, res) => {
   res.json(stats);
 });
 
-appRouter.get('/system/db-export', (_req: AuthenticatedRequest, res) => {
-  const bytes = getSanitizedDatabaseFileBytes();
+appRouter.get('/system/db-export', (req: AuthenticatedRequest, res) => {
+  const user = getUserOrThrow(req);
+  const bytes = getSanitizedDatabaseFileBytes(user.id);
   res.setHeader('Content-Type', 'application/x-sqlite3');
   res.setHeader('Content-Disposition', 'attachment; filename="zhangfan-kitchen.sqlite"');
   res.setHeader('Content-Length', String(bytes.byteLength));

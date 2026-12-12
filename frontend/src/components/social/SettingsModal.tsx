@@ -65,7 +65,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // 在线热更新与 Service Worker 状态
   const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
   const currentBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev-local';
-  const [swStatus, setSwStatus] = useState<'ready' | 'waiting' | 'unsupported'>('unsupported');
+  const [swStatus, setSwStatus] = useState<'ready' | 'waiting' | 'registering' | 'unregistered' | 'unsupported'>('unsupported');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
   const [updateCheckState, setUpdateCheckState] = useState<'idle' | 'latest' | 'available' | 'error'>('idle');
@@ -90,8 +90,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             setSwStatus('waiting');
           } else if (reg?.active || navigator.serviceWorker.controller) {
             setSwStatus('ready');
+          } else if (reg?.installing) {
+            setSwStatus('registering');
           } else {
-            setSwStatus('ready');
+            setSwStatus('unregistered');
           }
         })
         .catch(() => setSwStatus('unsupported'));
@@ -951,7 +953,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         ? '新版本已就绪（待刷新）'
                         : swStatus === 'ready'
                           ? '运行中 · 模型与资源已缓存'
-                          : '当前环境未启用 SW'}
+                          : swStatus === 'registering'
+                            ? '正在注册安装中…'
+                            : swStatus === 'unregistered'
+                              ? '未激活（尚未注册 SW）'
+                              : '当前环境未启用 SW'}
                     </span>
                   </div>
                   {updateCheckState === 'latest' && (
@@ -1060,7 +1066,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
                       {sqliteStatus.engine === 'sqlite-blobs'
                         ? 'sqlite + Netlify Blobs（云端持久化）'
-                        : 'sqlite-wasm（服务端持久化）'}
+                        : sqliteStatus.engine === 'node:sqlite'
+                          ? 'node:sqlite（服务端持久化）'
+                          : sqliteStatus.engine === 'sqlite-wasm'
+                            ? 'sql.js WASM（服务端持久化）'
+                            : sqliteStatus.engine === 'loading'
+                              ? '正在连接服务端数据库…'
+                              : sqliteStatus.engine === 'error'
+                                ? '数据库连接异常'
+                                : String(sqliteStatus.engine || '服务端 SQLite')}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">

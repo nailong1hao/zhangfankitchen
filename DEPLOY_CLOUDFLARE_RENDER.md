@@ -36,7 +36,7 @@ git push origin main
 如果不想用 Blueprint，也可以点击 **New +** → **Web Service** 手动填写：
 - **Root Directory**：`backend`
 - **Runtime**：`Node`
-- **Build Command**：`npm install && npm run build`
+- **Build Command**：`npm install --include=dev && npm run build`
 - **Start Command**：`npm start`
 - **Instance Type**：`Free`
 - **Health Check Path**：`/api/health`

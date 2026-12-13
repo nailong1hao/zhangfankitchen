@@ -2,7 +2,7 @@
 
 面向年轻下厨人群的轻量级移动端烹饪陪伴应用（HCI 课程项目工程），基于 **React + TypeScript + Vite + Tailwind CSS + MediaPipe Hand Landmarker + Capacitor** 构建，支持 Web 在线体验与原生 Android APK 打包。
 
-- **在线体验（Netlify）**：https://zhangfan-kitchen.netlify.app
+- **在线体验（Cloudflare Pages）**：https://zhangfankitchen.pages.dev
 - **Android 包名**：`com.zhangfan.kitchen`
 
 ---

@@ -18,9 +18,17 @@ function resolveFrontendDistDir(): string | null {
   return null;
 }
 
+function resolveShowcaseSiteDir(): string | null {
+  if (config.showcaseSiteDir && fs.existsSync(path.join(config.showcaseSiteDir, 'index.html'))) {
+    return config.showcaseSiteDir;
+  }
+  return null;
+}
+
 export function createApp(): express.Express {
   const app = express();
   const frontendDistDir = resolveFrontendDistDir();
+  const showcaseSiteDir = resolveShowcaseSiteDir();
 
   app.use(compression());
   app.use(cors({ origin: true, credentials: true }));
@@ -33,6 +41,7 @@ export function createApp(): express.Express {
       aiConfigured: Boolean(config.aiBaseUrl && config.aiApiKey),
       aiModel: config.aiModel,
       frontendServed: Boolean(frontendDistDir),
+      ...(showcaseSiteDir ? { showcaseServed: true } : {}),
     });
   });
 
@@ -43,6 +52,41 @@ export function createApp(): express.Express {
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: '接口不存在' });
   });
+
+  // 独立展示网站挂载（/site/），置于前端 SPA 回退之前
+  if (showcaseSiteDir) {
+    app.use((req, res, next) => {
+      if (
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        req.path === '/site' &&
+        !req.originalUrl.startsWith('/site/')
+      ) {
+        const queryIdx = req.originalUrl.indexOf('?');
+        const querySuffix = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : '';
+        res.redirect(301, `/site/${querySuffix}`);
+        return;
+      }
+      next();
+    });
+
+    app.use(
+      '/site',
+      express.static(showcaseSiteDir, {
+        index: 'index.html',
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, '/');
+          const ext = path.extname(normalized).toLowerCase();
+          if (ext === '.html' || ext === '.js' || ext === '.css') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (normalized.includes('/assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          }
+        },
+      })
+    );
+  }
 
   // 同源静态托管已构建的 frontend/dist
   if (frontendDistDir) {

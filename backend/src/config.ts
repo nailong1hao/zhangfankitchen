@@ -52,6 +52,13 @@ const resolvedFrontendDistDir = rawFrontendDistDir
     : path.resolve(BACKEND_ROOT, rawFrontendDistDir)
   : path.resolve(BACKEND_ROOT, '../frontend/dist');
 
+const rawShowcaseSiteDir = process.env.SHOWCASE_SITE_DIR?.trim() || '';
+const resolvedShowcaseSiteDir = rawShowcaseSiteDir
+  ? path.isAbsolute(rawShowcaseSiteDir)
+    ? rawShowcaseSiteDir
+    : path.resolve(BACKEND_ROOT, rawShowcaseSiteDir)
+  : '';
+
 const rawTlsCertPath = process.env.TLS_CERT_PATH?.trim() || '';
 const rawTlsKeyPath = process.env.TLS_KEY_PATH?.trim() || '';
 const resolvedTlsCertPath = rawTlsCertPath
@@ -69,6 +76,7 @@ export const config = {
   host: process.env.HOST?.trim() || '0.0.0.0',
   port: Number(process.env.PORT || 3001),
   frontendDistDir: resolvedFrontendDistDir,
+  showcaseSiteDir: resolvedShowcaseSiteDir,
   tlsCertPath: resolvedTlsCertPath,
   tlsKeyPath: resolvedTlsKeyPath,
   jwtSecret,

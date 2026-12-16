@@ -187,10 +187,6 @@ export async function generateAssistantReply(params: {
     : userMessage;
 
   const endpoint = resolveChatEndpoint(activeBaseUrl);
-  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), isServerless ? 8500 : 22000);
 
   const payload: Record<string, unknown> = {
     model: activeModel,
@@ -200,62 +196,73 @@ export async function generateAssistantReply(params: {
       { role: 'user', content: currentUserContent },
     ],
     temperature: 0.7,
-    max_tokens: 1500,
+    max_tokens: 4096,
+    thinking: { type: 'disabled' },
   };
-  if (activeModel.toLowerCase().includes('glm')) {
-    payload.thinking = { type: 'disabled' };
+
+  const maxAttempts = 3;
+  let lastErrorMessage = '';
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 22000);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${activeApiKey}`,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const data = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
+      };
+      const replyText = data.choices?.[0]?.message?.content?.trim();
+      if (!replyText) {
+        throw new Error('Empty AI reply');
+      }
+
+      const matchedIds = recipes
+        .filter((r) => replyText.includes(r.name))
+        .slice(0, 2)
+        .map((r) => r.id);
+
+      const recommendedRecipeIds =
+        matchedIds.length > 0
+          ? matchedIds
+          : buildOfflineAssistantReply(userMessage, profile, fridgeItems, recipes).recommendedRecipeIds;
+
+      return {
+        content: replyText,
+        recommendedRecipeIds,
+        provider,
+        model: activeModel,
+      };
+    } catch (err) {
+      clearTimeout(timeoutId);
+      lastErrorMessage = err instanceof Error ? err.message : String(err);
+      if (attempt < maxAttempts) {
+        console.warn(`[AI Assistant retry ${attempt}/${maxAttempts}]`, lastErrorMessage);
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+    }
   }
 
-  try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${activeApiKey}`,
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-
-    const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
-    };
-    const replyText = data.choices?.[0]?.message?.content?.trim();
-    if (!replyText) {
-      throw new Error('Empty AI reply');
-    }
-
-    const matchedIds = recipes
-      .filter((r) => replyText.includes(r.name))
-      .slice(0, 2)
-      .map((r) => r.id);
-
-    const recommendedRecipeIds =
-      matchedIds.length > 0
-        ? matchedIds
-        : buildOfflineAssistantReply(userMessage, profile, fridgeItems, recipes).recommendedRecipeIds;
-
-    return {
-      content: replyText,
-      recommendedRecipeIds,
-      provider,
-      model: activeModel,
-    };
-  } catch (err) {
-    clearTimeout(timeoutId);
-    console.warn('[AI Assistant fallback]', err instanceof Error ? err.message : String(err));
-    const offline = buildOfflineAssistantReply(userMessage, profile, fridgeItems, recipes);
-    return {
-      content: offline.content,
-      recommendedRecipeIds: offline.recommendedRecipeIds,
-      provider: 'offline-fallback',
-      model: 'offline-smart-engine',
-    };
-  }
+  console.warn('[AI Assistant fallback]', lastErrorMessage);
+  const offline = buildOfflineAssistantReply(userMessage, profile, fridgeItems, recipes);
+  return {
+    content: offline.content,
+    recommendedRecipeIds: offline.recommendedRecipeIds,
+    provider: 'offline-fallback',
+    model: 'offline-smart-engine',
+  };
 }

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { FoodArtKind } from '../types';
 
 interface FoodArtProps {
@@ -8,40 +8,112 @@ interface FoodArtProps {
   showSteam?: boolean;
 }
 
+interface FoodPhotoMeta {
+  src: string;
+  label: string;
+  bg: string;
+}
+
+const DEFAULT_FOOD_PHOTO: FoodPhotoMeta = {
+  src: '/assets/food/tomato-egg.jpg',
+  label: '番茄炒蛋',
+  bg: '#FAF5EC',
+};
+
 /**
- * 掌饭小厨 · 奶油鼠尾草暖色料理静物插画色盘
- * 与 #FAFAF6 奶油底、#E8EFE3 柔绿、#E99A68 暖杏及真实摄影图自然衔接。
+ * 18 道实拍美食摄影素材映射（位于 public/assets/food/）
  */
-const CHEF_PALETTES: Record<
-  string,
-  {
-    paper: string;
-    wash: string;
-    vessel: string;
-    ink: string;
-    tone1: string;
-    tone2: string;
-    herb: string;
-  }
-> = {
-  'tomato-egg': { paper: '#FAF5EC', wash: '#F1E4D1', vessel: '#FFFFFF', ink: '#42483F', tone1: '#DF6D51', tone2: '#F0BD5E', herb: '#7A9A69' },
-  'fried-tomato-egg': { paper: '#F9F2EA', wash: '#EEDCC9', vessel: '#FFFFFF', ink: '#42483F', tone1: '#D55E43', tone2: '#E7B052', herb: '#6E8E5F' },
-  'steamed-fish': { paper: '#EFF5EE', wash: '#E0EBDD', vessel: '#FFFFFF', ink: '#42483F', tone1: '#8CA39A', tone2: '#B4C7BE', herb: '#6E8760' },
-  'chicken-grain-bowl': { paper: '#F2F5ED', wash: '#E5ECE0', vessel: '#FFFFFF', ink: '#42483F', tone1: '#D8925C', tone2: '#E5BE8A', herb: '#7E9D6D' },
-  'oat-egg-plate': { paper: '#FAF6EE', wash: '#EFE6D5', vessel: '#FFFFFF', ink: '#42483F', tone1: '#D6B688', tone2: '#EBB95E', herb: '#84A073' },
-  'chestnut-chicken': { paper: '#F8F1E8', wash: '#EDE0CF', vessel: '#FFFFFF', ink: '#42483F', tone1: '#A76A43', tone2: '#D89B67', herb: '#739163' },
-  'fermented-rice-balls': { paper: '#FAF4EE', wash: '#F1E5DA', vessel: '#FFFFFF', ink: '#42483F', tone1: '#F4EDE4', tone2: '#E3B063', herb: '#D97B66' },
-  'tomato-beef-soup': { paper: '#FAF2EC', wash: '#F0DFD3', vessel: '#FFFFFF', ink: '#42483F', tone1: '#D4684C', tone2: '#8B5940', herb: '#739464' },
-  'baby-steamed-egg': { paper: '#FBF7EC', wash: '#F2E9CF', vessel: '#FFFFFF', ink: '#42483F', tone1: '#ECCD78', tone2: '#D9AD54', herb: '#84A173' },
-  'garlic-broccoli': { paper: '#EEF4EC', wash: '#E0ECDC', vessel: '#FFFFFF', ink: '#42483F', tone1: '#6F9968', tone2: '#95B78A', herb: '#D8BE6B' },
-  'hot-sour-potato': { paper: '#FAF5EB', wash: '#EFE5CE', vessel: '#FFFFFF', ink: '#42483F', tone1: '#E2BC64', tone2: '#D6694E', herb: '#769567' },
-  'mango-pomelo-sago': { paper: '#FBF6E9', wash: '#F3E7CB', vessel: '#FFFFFF', ink: '#42483F', tone1: '#EAB24E', tone2: '#E28674', herb: '#7A9C6D' },
-  'osmanthus-latte': { paper: '#F8F2EA', wash: '#ECE1D3', vessel: '#FFFFFF', ink: '#42483F', tone1: '#A57551', tone2: '#DFBA88', herb: '#DFAD52' },
-  'caramel-pudding': { paper: '#FAF3EA', wash: '#EFE1D0', vessel: '#FFFFFF', ink: '#42483F', tone1: '#E8C680', tone2: '#B46437', herb: '#D9725B' },
-  'pumpkin-soup': { paper: '#FBF4EB', wash: '#F2E2D0', vessel: '#FFFFFF', ink: '#42483F', tone1: '#E28F51', tone2: '#F0BA82', herb: '#759467' },
-  'avocado-toast': { paper: '#EFF4EC', wash: '#E1ECDC', vessel: '#FFFFFF', ink: '#42483F', tone1: '#86A774', tone2: '#C79B6E', herb: '#DEC16B' },
-  'shrimp-salad': { paper: '#F0F5EE', wash: '#E2ECE0', vessel: '#FFFFFF', ink: '#42483F', tone1: '#E48165', tone2: '#89A978', herb: '#DFBC64' },
-  'warm-noodle': { paper: '#F9F3EA', wash: '#EEE2D2', vessel: '#FFFFFF', ink: '#42483F', tone1: '#DFAC64', tone2: '#D46E4E', herb: '#779568' },
+const FOOD_PHOTO_MAP: Record<FoodArtKind, FoodPhotoMeta> = {
+  'tomato-egg': {
+    src: '/assets/food/tomato-egg.jpg',
+    label: '番茄炒蛋',
+    bg: '#FAF5EC',
+  },
+  'fried-tomato-egg': {
+    src: '/assets/food/fried-tomato-egg.jpg',
+    label: '番茄脆煎蛋',
+    bg: '#F9F2EA',
+  },
+  'steamed-fish': {
+    src: '/assets/food/steamed-fish.jpg',
+    label: '清蒸鲈鱼',
+    bg: '#EFF5EE',
+  },
+  'chicken-grain-bowl': {
+    src: '/assets/food/chicken-grain-bowl.jpg',
+    label: '香煎鸡胸杂粮碗',
+    bg: '#F2F5ED',
+  },
+  'oat-egg-plate': {
+    src: '/assets/food/oat-egg-plate.jpg',
+    label: '暖心燕麦水煮蛋早餐盘',
+    bg: '#FAF6EE',
+  },
+  'chestnut-chicken': {
+    src: '/assets/food/chestnut-chicken.jpg',
+    label: '板栗焖鸡',
+    bg: '#F8F1E8',
+  },
+  'fermented-rice-balls': {
+    src: '/assets/food/fermented-rice-balls.jpg',
+    label: '桂花酒酿小圆子',
+    bg: '#FAF4EE',
+  },
+  'tomato-beef-soup': {
+    src: '/assets/food/tomato-beef-soup.jpg',
+    label: '番茄牛腩汤',
+    bg: '#FAF2EC',
+  },
+  'baby-steamed-egg': {
+    src: '/assets/food/baby-steamed-egg.jpg',
+    label: '嫩滑蒸蛋羹',
+    bg: '#FBF7EC',
+  },
+  'garlic-broccoli': {
+    src: '/assets/food/garlic-broccoli.jpg',
+    label: '蒜蓉西兰花',
+    bg: '#EEF4EC',
+  },
+  'hot-sour-potato': {
+    src: '/assets/food/hot-sour-potato.jpg',
+    label: '酸辣土豆丝',
+    bg: '#FAF5EB',
+  },
+  'mango-pomelo-sago': {
+    src: '/assets/food/mango-pomelo-sago.jpg',
+    label: '杨枝甘露',
+    bg: '#FBF6E9',
+  },
+  'osmanthus-latte': {
+    src: '/assets/food/osmanthus-latte.jpg',
+    label: '桂花蜜拿铁',
+    bg: '#F8F2EA',
+  },
+  'caramel-pudding': {
+    src: '/assets/food/caramel-pudding.jpg',
+    label: '焦糖烤布丁',
+    bg: '#FAF3EA',
+  },
+  'pumpkin-soup': {
+    src: '/assets/food/pumpkin-soup.jpg',
+    label: '奶油烤南瓜浓汤',
+    bg: '#FBF4EB',
+  },
+  'avocado-toast': {
+    src: '/assets/food/avocado-toast.jpg',
+    label: '牛油果水波蛋吐司',
+    bg: '#EFF4EC',
+  },
+  'shrimp-salad': {
+    src: '/assets/food/shrimp-salad.jpg',
+    label: '蒜香鲜虾沙拉碗',
+    bg: '#F0F5EE',
+  },
+  'warm-noodle': {
+    src: '/assets/food/warm-noodle.jpg',
+    label: '番茄滑蛋暖心汤面',
+    bg: '#F9F3EA',
+  },
 };
 
 export const FoodArt: React.FC<FoodArtProps> = ({
@@ -50,140 +122,21 @@ export const FoodArt: React.FC<FoodArtProps> = ({
   rounded,
   showSteam = false,
 }) => {
-  const pal = CHEF_PALETTES[kind] ?? CHEF_PALETTES['tomato-egg'];
+  const meta =
+    (FOOD_PHOTO_MAP as Record<string, FoodPhotoMeta | undefined>)[kind] ?? DEFAULT_FOOD_PHOTO;
+  const [imgSrc, setImgSrc] = useState(meta.src);
+  const [failedAll, setFailedAll] = useState(false);
 
-  const renderStillLife = () => {
-    switch (kind) {
-      case 'mango-pomelo-sago':
-      case 'osmanthus-latte':
-        return (
-          <g>
-            <circle cx="54" cy="46" r="30" fill={pal.wash} fillOpacity="0.8" />
-            <ellipse cx="100" cy="118" rx="44" ry="8" fill={pal.wash} />
-            <path
-              d="M78 38 L83 114 Q100 118 117 114 L122 38 Z"
-              fill={pal.vessel}
-              stroke={pal.ink}
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-            <path d="M82 78 L84 112 Q100 115 116 112 L118 78 Z" fill={pal.tone2} fillOpacity="0.72" />
-            <path d="M80 54 L81.8 78 L118.2 78 L120 54 Z" fill={pal.tone1} fillOpacity="0.86" />
-            <rect x="88" y="59" width="10" height="9" rx="2.5" fill="none" stroke={pal.vessel} strokeWidth="1.3" opacity="0.88" />
-            <rect x="103" y="63" width="9" height="8" rx="2.5" fill="none" stroke={pal.vessel} strokeWidth="1.3" opacity="0.78" />
-            <line x1="112" y1="22" x2="103" y2="68" stroke={pal.ink} strokeWidth="1.8" strokeLinecap="round" />
-            <circle cx="94" cy="48" r="3.2" fill={pal.herb} />
-            <circle cx="106" cy="49" r="2.4" fill={pal.tone2} />
-          </g>
-        );
+  useEffect(() => {
+    setImgSrc(meta.src);
+    setFailedAll(false);
+  }, [meta.src]);
 
-      case 'caramel-pudding':
-        return (
-          <g>
-            <circle cx="144" cy="44" r="24" fill={pal.wash} fillOpacity="0.85" />
-            <ellipse cx="100" cy="111" rx="54" ry="9" fill={pal.wash} />
-            <path
-              d="M54 103 L146 103 Q138 112 100 112 Q62 112 54 103 Z"
-              fill={pal.vessel}
-              stroke={pal.ink}
-              strokeWidth="1.4"
-            />
-            <path
-              d="M72 103 L81 58 Q100 54 119 58 L128 103 Z"
-              fill={pal.tone1}
-              stroke={pal.ink}
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-            <path d="M81 58 Q100 54 119 58 L121 68 L79 68 Z" fill={pal.tone2} />
-            <path
-              d="M79 68 Q88 74 95 68 Q103 75 111 68 Q117 72 121 68"
-              fill="none"
-              stroke={pal.tone2}
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
-            <circle cx="100" cy="49" r="4.5" fill={pal.herb} />
-          </g>
-        );
-
-      case 'steamed-fish':
-        return (
-          <g>
-            <ellipse cx="100" cy="80" rx="68" ry="34" fill={pal.wash} fillOpacity="0.7" />
-            <ellipse cx="100" cy="76" rx="60" ry="28" fill={pal.vessel} stroke={pal.ink} strokeWidth="1.4" />
-            <ellipse cx="100" cy="76" rx="50" ry="21" fill="none" stroke={pal.ink} strokeWidth="0.8" strokeOpacity="0.18" />
-            <path
-              d="M55 76 Q86 55 127 69 L142 62 L138 76 L142 90 L127 83 Q86 97 55 76 Z"
-              fill={pal.tone2}
-              fillOpacity="0.45"
-              stroke={pal.ink}
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-            <path d="M74 74 Q94 66 116 74" fill="none" stroke={pal.herb} strokeWidth="2" strokeLinecap="round" />
-            <path d="M80 79 Q98 72 118 79" fill="none" stroke={pal.herb} strokeWidth="1.5" strokeLinecap="round" />
-            <circle cx="68" cy="74" r="1.9" fill={pal.ink} />
-          </g>
-        );
-
-      case 'pumpkin-soup':
-      case 'fermented-rice-balls':
-      case 'baby-steamed-egg':
-      case 'tomato-beef-soup':
-        return (
-          <g>
-            <circle cx="144" cy="44" r="28" fill={pal.wash} fillOpacity="0.8" />
-            <ellipse cx="100" cy="112" rx="48" ry="8" fill={pal.wash} />
-            <path
-              d="M54 64 L59 102 Q100 112 141 102 L146 64 Z"
-              fill={pal.vessel}
-              stroke={pal.ink}
-              strokeWidth="1.45"
-              strokeLinejoin="round"
-            />
-            <ellipse cx="100" cy="64" rx="46" ry="13" fill={pal.vessel} stroke={pal.ink} strokeWidth="1.45" />
-            <ellipse cx="100" cy="64" rx="39" ry="9.5" fill={pal.tone1} />
-            {kind === 'fermented-rice-balls' ? (
-              <g>
-                <circle cx="86" cy="64" r="5.2" fill={pal.vessel} stroke={pal.ink} strokeWidth="1.1" />
-                <circle cx="100" cy="66" r="5.5" fill={pal.vessel} stroke={pal.ink} strokeWidth="1.1" />
-                <circle cx="114" cy="63" r="5" fill={pal.vessel} stroke={pal.ink} strokeWidth="1.1" />
-                <circle cx="94" cy="59" r="2.2" fill={pal.tone2} />
-                <circle cx="108" cy="60" r="2.2" fill={pal.herb} />
-              </g>
-            ) : kind === 'tomato-beef-soup' ? (
-              <g>
-                <rect x="80" y="60" width="12" height="7.5" rx="3" fill={pal.tone2} />
-                <rect x="103" y="59" width="13" height="8" rx="3" fill={pal.tone2} />
-                <circle cx="97" cy="66" r="3.6" fill={pal.herb} />
-              </g>
-            ) : (
-              <g>
-                <path d="M82 64 Q100 58 118 64" fill="none" stroke={pal.vessel} strokeWidth="1.8" strokeLinecap="round" />
-                <circle cx="100" cy="63.5" r="2.8" fill={pal.herb} />
-              </g>
-            )}
-          </g>
-        );
-
-      default:
-        return (
-          <g>
-            <circle cx="62" cy="54" r="36" fill={pal.wash} fillOpacity="0.8" />
-            <circle cx="152" cy="40" r="16" fill={pal.wash} fillOpacity="0.55" />
-            <circle cx="100" cy="76" r="44" fill={pal.vessel} stroke={pal.ink} strokeWidth="1.4" />
-            <circle cx="100" cy="76" r="35" fill="none" stroke={pal.ink} strokeWidth="0.8" strokeOpacity="0.16" />
-            <circle cx="90" cy="71" r="14" fill={pal.tone1} fillOpacity="0.9" />
-            <circle cx="110" cy="75" r="13" fill={pal.tone2} fillOpacity="0.9" />
-            <path d="M84 85 Q100 96 116 83" fill="none" stroke={pal.ink} strokeWidth="1.3" strokeOpacity="0.4" strokeLinecap="round" />
-            <circle cx="99" cy="85" r="9.5" fill={pal.tone1} fillOpacity="0.75" />
-            <path d="M97 65 Q104 56 111 63 Q104 69 97 65 Z" fill={pal.herb} />
-            <circle cx="84" cy="82" r="2.8" fill={pal.herb} />
-            <line x1="156" y1="42" x2="152" y2="112" stroke={pal.ink} strokeWidth="1.4" strokeOpacity="0.5" strokeLinecap="round" />
-            <line x1="163" y1="42" x2="159" y2="112" stroke={pal.ink} strokeWidth="1.4" strokeOpacity="0.5" strokeLinecap="round" />
-          </g>
-        );
+  const handleImgError = () => {
+    if (imgSrc !== DEFAULT_FOOD_PHOTO.src) {
+      setImgSrc(DEFAULT_FOOD_PHOTO.src);
+    } else {
+      setFailedAll(true);
     }
   };
 
@@ -191,20 +144,32 @@ export const FoodArt: React.FC<FoodArtProps> = ({
     <div
       className={`relative overflow-hidden select-none ${rounded ?? ''} ${className}`}
       style={{
-        backgroundColor: pal.paper,
+        backgroundColor: meta.bg,
         borderRadius: rounded ? undefined : 'var(--r-media)',
       }}
     >
-      <svg viewBox="0 0 200 144" className="w-full h-full block" aria-hidden="true">
-        {showSteam && (
-          <g stroke={pal.ink} strokeOpacity="0.28" strokeWidth="1.4" strokeLinecap="round" fill="none">
-            <path d="M88 38 Q85 31 89 24" />
-            <path d="M100 34 Q97 27 101 20" />
-            <path d="M112 38 Q109 31 113 24" />
-          </g>
-        )}
-        {renderStillLife()}
-      </svg>
+      {!failedAll ? (
+        <img
+          src={imgSrc}
+          alt={meta.label}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={handleImgError}
+          className="w-full h-full object-cover block"
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center bg-[#E8EFE3] text-[#6E8760] text-[12px] font-semibold px-2 text-center">
+          {meta.label}
+        </div>
+      )}
+
+      {showSteam && !failedAll && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-white/25 to-transparent"
+        />
+      )}
     </div>
   );
 };

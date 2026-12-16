@@ -7,31 +7,19 @@ import {
   Coffee,
   Flame,
   HeartHandshake,
-  LayoutGrid,
   Minus,
-  Moon,
-  Palette,
   Plus,
-  Snowflake,
   Sparkles,
   Sprout,
-  Sun,
   Users,
   Utensils,
   UtensilsCrossed,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DISLIKE_OPTIONS, PERSONA_OPTIONS } from '../data/mockData';
-import { ChefMascot } from '../components/FoodArt';
-import type {
-  CookingPersona,
-  DietGoal,
-  SaltLevel,
-  SpiceLevel,
-  ThemeConfig,
-  UiStyleId,
-  UiStyleMeta,
-} from '../types';
+import type { CookingPersona, DietGoal, SaltLevel, SpiceLevel } from '../types';
+
+const CHEF_CHAR_IMG = '/assets/chef/chef_character_9a666fed.png';
 
 const SPICE_OPTIONS: Array<{ value: SpiceLevel; level: string; hint: string }> = [
   { value: '不辣', level: 'LV.0', hint: '原汁原味' },
@@ -47,335 +35,25 @@ const SALT_OPTIONS: Array<{ value: SaltLevel; desc: string }> = [
   { value: '浓郁', desc: '酱香醇厚，下饭首选' },
 ];
 
-const DIET_GOAL_OPTIONS: Array<{ value: DietGoal; code: string; desc: string }> = [
-  { value: '正常均衡', code: 'BALANCED', desc: '三餐均衡，顺应时令' },
-  { value: '减脂轻食', code: 'FAT LOSS', desc: '温和控卡，高纤饱腹' },
-  { value: '增肌高蛋白', code: 'PROTEIN', desc: '优质蛋白，恢复塑形' },
-  { value: '重口解馋', code: 'COMFORT', desc: '地道烟火，治愈味蕾' },
+const DIET_GOAL_OPTIONS: Array<{ value: DietGoal; badge: string; desc: string }> = [
+  { value: '正常均衡', badge: '均衡时令', desc: '三餐均衡，顺应时令' },
+  { value: '减脂轻食', badge: '温和控卡', desc: '轻盈饱腹，高纤低负担' },
+  { value: '增肌高蛋白', badge: '优质蛋白', desc: '营养充能，恢复塑形' },
+  { value: '重口解馋', badge: '烟火治愈', desc: '地道下饭，治愈味蕾' },
 ];
 
 const PERSONA_ICONS: Record<CookingPersona, React.ReactNode> = {
-  novice: <Sprout size={18} strokeWidth={1.7} />,
-  mom: <HeartHandshake size={18} strokeWidth={1.7} />,
-  homecook: <UtensilsCrossed size={18} strokeWidth={1.7} />,
-  fitness: <Activity size={18} strokeWidth={1.7} />,
-  occasional: <Coffee size={18} strokeWidth={1.7} />,
+  novice: <Sprout size={18} strokeWidth={1.9} />,
+  mom: <HeartHandshake size={18} strokeWidth={1.9} />,
+  homecook: <UtensilsCrossed size={18} strokeWidth={1.9} />,
+  fitness: <Activity size={18} strokeWidth={1.9} />,
+  occasional: <Coffee size={18} strokeWidth={1.9} />,
 };
 
-const TOTAL_STEPS = 4;
-
-interface StylePreviewCardProps {
-  styleMeta: UiStyleMeta;
-  selected: boolean;
-  onSelect: () => void;
-}
-
-const StylePreviewCard: React.FC<StylePreviewCardProps> = ({ styleMeta, selected, onSelect }) => {
-  const isModern = styleMeta.id === 'modern';
-  const isSwiss = styleMeta.id === 'swiss';
-  const isArch = styleMeta.id === 'architectural';
-  const previewRadius = isModern
-    ? '12px'
-    : styleMeta.radiusPreview.endsWith('px')
-      ? styleMeta.radiusPreview
-      : '4px';
-  const radiusLabel = isModern ? '20px 柔光玻璃' : `圆角 ${styleMeta.radiusPreview}`;
-
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className="relative text-left p-2.5 transition-all duration-150 cursor-pointer flex flex-col justify-between"
-      style={{
-        backgroundColor: selected ? 'var(--bg-elevated)' : 'var(--bg-card)',
-        border: selected
-          ? `1.5px solid var(--brand)`
-          : `var(--border-w) solid var(--border)`,
-        borderRadius: 'var(--r-card)',
-        boxShadow: selected ? 'var(--shadow-card)' : 'none',
-      }}
-    >
-      {/* 极简微缩版式示意图（直接呈现各风格的圆角、边框、阴影与按钮对比） */}
-      {isModern ? (
-        <div
-          className="w-full h-14 p-1.5 mb-2 flex flex-col justify-between overflow-hidden"
-          style={{
-            background: 'linear-gradient(145deg, var(--bg-page) 0%, var(--bg-soft) 100%)',
-            border: '1px solid var(--glass-border, var(--border-strong))',
-            borderRadius: previewRadius,
-            boxShadow: 'var(--shadow-card)',
-          }}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span
-              className="text-[8.5px] font-bold tracking-tight"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              Aa
-            </span>
-            <span
-              className="h-2.5 w-7 rounded-full block"
-              style={{
-                backgroundColor: 'var(--brand)',
-                backgroundImage: 'var(--gradient-btn)',
-              }}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-1">
-            <span
-              className="h-3 block"
-              style={{
-                backgroundColor: 'var(--glass-bg, var(--bg-card))',
-                border: '1px solid var(--glass-border, var(--border))',
-                borderRadius: '6px',
-              }}
-            />
-            <span
-              className="h-3 block"
-              style={{
-                backgroundColor: 'var(--brand-soft)',
-                border: '1px solid var(--glass-border, var(--border))',
-                borderRadius: '6px',
-              }}
-            />
-          </div>
-          <div
-            className="mx-auto w-[78%] h-2.5 px-1.5 flex items-center justify-around rounded-full"
-            style={{
-              backgroundColor: 'var(--glass-bg-strong, var(--bg-card))',
-              border: '1px solid var(--glass-border, var(--border-strong))',
-            }}
-          >
-            <span className="w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--text-muted)', opacity: 0.65 }} />
-            <span className="w-3.5 h-1 rounded-full" style={{ backgroundColor: 'var(--brand)' }} />
-            <span className="w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--text-muted)', opacity: 0.65 }} />
-          </div>
-        </div>
-      ) : (
-        <div
-          className="w-full h-14 p-1.5 mb-2 flex flex-col justify-between"
-          style={{
-            backgroundColor: 'var(--bg-page)',
-            border: `${isSwiss ? '1.5px' : '1px'} solid var(--border-strong)`,
-            borderRadius: previewRadius,
-            boxShadow: isSwiss ? '2px 2px 0 var(--border-strong)' : 'none',
-          }}
-        >
-          <div className="flex items-center justify-between">
-            <span
-              className="text-[8px] font-bold tracking-wider"
-              style={{
-                fontFamily:
-                  styleMeta.id === 'editorial'
-                    ? 'Georgia, serif'
-                    : 'system-ui, sans-serif',
-                color: 'var(--text-primary)',
-              }}
-            >
-              Aa
-            </span>
-            <span
-              className="h-1 w-6"
-              style={{ backgroundColor: 'var(--border-strong)' }}
-            />
-          </div>
-
-          <div className="flex items-end justify-between gap-1">
-            <div className="space-y-1 flex-1">
-              <div className="h-1 w-full" style={{ backgroundColor: 'var(--border-strong)' }} />
-              <div className="h-1 w-2/3" style={{ backgroundColor: 'var(--border)' }} />
-            </div>
-            <div
-              className="h-3.5 w-6 shrink-0"
-              style={{
-                backgroundColor: isArch ? 'var(--surface-contrast)' : 'var(--brand)',
-                borderRadius: isSwiss ? '0px' : isArch ? '4px' : '2px',
-                boxShadow: isSwiss ? '1.5px 1.5px 0 var(--ink-strong)' : 'none',
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      <div>
-        <div className="flex items-center justify-between gap-1">
-          <span className="zf-eyebrow text-[8.5px] truncate">{styleMeta.enName}</span>
-          {selected && (
-            <span
-              className="w-3.5 h-3.5 flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: 'var(--brand)',
-                color: 'var(--text-on-brand, #FFFFFF)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
-              <Check size={9} strokeWidth={3} />
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 mt-0.5">
-          <span
-            className="text-[12.5px] font-bold leading-snug truncate"
-            style={{ color: selected ? 'var(--brand-strong)' : 'var(--text-primary)' }}
-          >
-            {styleMeta.name}
-          </span>
-          {isModern && (
-            <span
-              className="px-1.5 py-0.2 text-[8.5px] font-semibold rounded-full shrink-0"
-              style={{
-                backgroundColor: 'var(--brand)',
-                color: 'var(--text-on-brand, #FFFFFF)',
-              }}
-            >
-              推荐
-            </span>
-          )}
-        </div>
-        <div className="text-[10px] zf-num mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-          {radiusLabel}
-        </div>
-      </div>
-    </button>
-  );
-};
-
-interface PaletteSwatchCardProps {
-  theme: ThemeConfig;
-  selected: boolean;
-  onSelect: () => void;
-  fullSpan?: boolean;
-}
-
-const PaletteSwatchCard: React.FC<PaletteSwatchCardProps> = ({ theme, selected, onSelect, fullSpan }) => {
-  const { preview } = theme;
-  const isDark = Boolean(theme.isDark);
-  const isModernTheme = theme.tone === 'modern';
-
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={`relative text-left p-2.5 transition-all duration-150 cursor-pointer ${fullSpan ? 'col-span-2' : ''}`}
-      style={{
-        backgroundColor: selected ? 'var(--bg-elevated)' : 'var(--bg-card)',
-        border: selected
-          ? `1.5px solid ${preview.brand}`
-          : `var(--border-w) solid var(--border)`,
-        borderRadius: 'var(--r-card)',
-        boxShadow: selected ? 'var(--shadow-card)' : 'none',
-      }}
-    >
-      {/* 现代色盘展示亮/暗玻璃界面缩略条；经典色盘展示四色矿石色带 */}
-      {isModernTheme ? (
-        <div
-          className="w-full h-9 p-1.5 mb-2 flex items-center justify-between gap-1.5 border"
-          style={{
-            backgroundColor: preview.bg,
-            borderColor: preview.border,
-            borderRadius: '10px',
-          }}
-        >
-          <div
-            className="flex-1 h-full px-1.5 flex items-center justify-between gap-1"
-            style={{
-              backgroundColor: preview.card,
-              border: `1px solid ${preview.border}`,
-              borderRadius: '6px',
-            }}
-          >
-            <div className="space-y-1">
-              <span
-                className="block h-1.5 w-8 rounded-full"
-                style={{ backgroundColor: isDark ? '#E2E8F0' : '#1E293B', opacity: 0.85 }}
-              />
-              <span
-                className="block h-1 w-5 rounded-full"
-                style={{ backgroundColor: isDark ? '#94A3B8' : '#64748B', opacity: 0.6 }}
-              />
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full block" style={{ backgroundColor: preview.accent }} />
-              <span className="h-3 w-5 rounded-full block" style={{ backgroundColor: preview.brand }} />
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div
-          className="w-full h-7 flex overflow-hidden mb-2 border"
-          style={{ borderColor: preview.border, borderRadius: 'var(--r-chip)' }}
-        >
-          <span className="flex-[1.3] h-full" style={{ backgroundColor: preview.bg }} />
-          <span className="flex-1 h-full" style={{ backgroundColor: preview.soft }} />
-          <span className="flex-[1.4] h-full" style={{ backgroundColor: preview.brand }} />
-          <span className="flex-[0.8] h-full" style={{ backgroundColor: preview.accent }} />
-        </div>
-      )}
-
-      <div className="flex items-center justify-between gap-1">
-        <div className="flex items-center gap-1 min-w-0">
-          <span className="text-[13px] font-bold leading-snug truncate" style={{ color: 'var(--text-primary)' }}>
-            {theme.name}
-          </span>
-          {isDark && (
-            <span
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.2 text-[9px] font-bold rounded-full shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-soft)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-strong)',
-              }}
-            >
-              <Moon size={8.5} />
-              暗色
-            </span>
-          )}
-          {isModernTheme && !isDark && (
-            <span
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.2 text-[9px] font-bold rounded-full shrink-0"
-              style={{
-                backgroundColor: 'var(--brand-soft)',
-                color: 'var(--brand-strong)',
-              }}
-            >
-              <Sun size={8.5} />
-              亮色
-            </span>
-          )}
-        </div>
-        {selected && (
-          <span
-            className="w-4 h-4 flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: preview.brand,
-              color: '#FFFFFF',
-              borderRadius: 'var(--r-chip)',
-            }}
-          >
-            <Check size={10} strokeWidth={3} />
-          </span>
-        )}
-      </div>
-      <div className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--text-secondary)' }}>
-        {theme.subtitle}
-      </div>
-    </button>
-  );
-};
+const TOTAL_STEPS = 3;
 
 export const OnboardingPage: React.FC = () => {
-  const {
-    themeId,
-    currentTheme,
-    themes,
-    setThemeId,
-    uiStyleId,
-    currentUiStyle,
-    uiStyles,
-    setUiStyleId,
-    profile,
-    completeOnboarding,
-  } = useApp();
+  const { profile, completeOnboarding } = useApp();
 
   const [step, setStep] = useState<number>(1);
   const [persona, setPersona] = useState<CookingPersona>(profile.persona);
@@ -386,10 +64,6 @@ export const OnboardingPage: React.FC = () => {
   const [defaultServings, setDefaultServings] = useState<number>(profile.defaultServings);
   const [nickname, setNickname] = useState<string>(profile.nickname);
 
-  const modernThemes = useMemo(() => themes.filter((t) => t.tone === 'modern'), [themes]);
-  const warmThemes = useMemo(() => themes.filter((t) => t.tone === 'warm'), [themes]);
-  const coolThemes = useMemo(() => themes.filter((t) => t.tone === 'cool'), [themes]);
-  const isModernStyle = uiStyleId === 'modern';
   const selectedPersonaObj = useMemo(
     () => PERSONA_OPTIONS.find((p) => p.id === persona) ?? PERSONA_OPTIONS[0],
     [persona]
@@ -426,54 +100,35 @@ export const OnboardingPage: React.FC = () => {
     });
   };
 
-  const handleSelectStyle = (id: UiStyleId) => {
-    setUiStyleId(id);
-  };
-
   return (
-    <div
-      className="flex flex-col h-full w-full overflow-hidden"
-      style={{ backgroundColor: 'var(--bg-page)' }}
-    >
+    <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
       {/* 顶部进度条与跳过 */}
-      <header
-        className="pt-safe px-5 pb-3 shrink-0 border-b"
-        style={{
-          backgroundColor: isModernStyle ? 'var(--glass-bg-strong, var(--nav-bg))' : undefined,
-          backdropFilter: isModernStyle ? 'blur(var(--glass-blur, 18px)) saturate(170%)' : undefined,
-          borderColor: 'var(--border)',
-        }}
-      >
-        <div className="flex items-center justify-between mb-2.5">
+      <header className="pt-safe px-5 pb-3.5 shrink-0 bg-[#FAFAF6]/95 backdrop-blur-md border-b border-[#E8EFE3]">
+        <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <span className="zf-eyebrow">ZHANGFAN KITCHEN</span>
-            <span className="text-[11px] zf-num font-semibold" style={{ color: 'var(--brand-strong)' }}>
-              0{step} / 0{TOTAL_STEPS}
+            <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#6E8760] text-[11px] font-semibold">
+              掌饭小厨
+            </span>
+            <span className="text-[12px] zf-num font-semibold text-[#6E8760]">
+              第 {step} / {TOTAL_STEPS} 步
             </span>
           </div>
           <button
             type="button"
             onClick={handleSkip}
-            className="zf-btn-secondary px-2.5 py-1 text-[11px] cursor-pointer"
+            className="px-3 py-1 rounded-full bg-[#F2F6EE] hover:bg-[#E8EFE3] text-[#687063] text-[12px] font-medium transition-colors cursor-pointer"
           >
-            跳过
+            先逛逛
           </button>
         </div>
 
-        {/* 4段极细进度线 */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {[1, 2, 3, 4].map((idx) => (
-            <div
-              key={idx}
-              className="h-[2.5px] overflow-hidden"
-              style={{ backgroundColor: 'var(--border)' }}
-            >
+        {/* 3 段柔和进度条 */}
+        <div className="grid grid-cols-3 gap-2">
+          {[1, 2, 3].map((idx) => (
+            <div key={idx} className="h-1.5 rounded-full overflow-hidden bg-[#E8EFE3]">
               <div
-                className="h-full transition-all duration-300"
-                style={{
-                  width: idx <= step ? '100%' : '0%',
-                  backgroundColor: 'var(--brand)',
-                }}
+                className="h-full rounded-full transition-all duration-300 bg-[#91A982]"
+                style={{ width: idx <= step ? '100%' : '0%' }}
               />
             </div>
           ))}
@@ -482,187 +137,49 @@ export const OnboardingPage: React.FC = () => {
 
       {/* 主内容滚动区 */}
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-4 pb-6">
-        {/* STEP 1: 外观定制（3 种界面风格 + 4 套低饱和冷暖色盘） */}
+        {/* STEP 1: 下厨身份与场景 */}
         {step === 1 && (
           <div key="step-1" className="animate-zf-pop space-y-4">
-            {/* 编辑式头卡 */}
-            <div className="zf-card p-4">
-              <div className="flex items-center gap-3.5">
-                <ChefMascot mood="waving" size={44} />
-                <div className="flex-1 min-w-0">
-                  <div className="zf-eyebrow mb-0.5">APPEARANCE STUDIO</div>
-                  <h1
-                    className="zf-display text-[19px] font-bold leading-snug"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    定制你的厨房界面与色调
-                  </h1>
-                </div>
+            <div className="zf-card-sage p-4 flex items-center gap-3.5">
+              <div className="w-14 h-14 rounded-2xl bg-white/85 border border-[#91A982]/20 p-1.5 flex items-center justify-center shrink-0">
+                <img
+                  src={CHEF_CHAR_IMG}
+                  alt="掌饭小厨"
+                  className="w-full h-full object-contain"
+                />
               </div>
-
-              <div
-                className="mt-3 pt-2.5 border-t flex items-center justify-between text-[11px]"
-                style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-              >
-                <span className="truncate">
-                  当前：<strong style={{ color: 'var(--text-primary)' }}>{currentUiStyle.name}</strong> ·{' '}
-                  <strong style={{ color: 'var(--brand-strong)' }}>{currentTheme.name}</strong>
-                </span>
-                <span className="zf-chip px-2 py-0.5 text-[10px] font-semibold shrink-0">
-                  实时生效
-                </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-[#6E8760]">步骤一 · 认识你的厨房日常</div>
+                <h1 className="text-[19px] font-bold text-[#42483F] leading-snug mt-0.5">
+                  平时你是什么下厨角色？
+                </h1>
+                <p className="text-[12px] text-[#687063] mt-0.5">
+                  我们会据此匹配步骤详略与首页灵感内容
+                </p>
               </div>
-            </div>
-
-            {/* 模块一：先选界面风格（4 套 2×2 网格） */}
-            <section className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <LayoutGrid size={14} style={{ color: 'var(--brand)' }} />
-                  <h2 className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                    01 · 选择界面风格
-                  </h2>
-                </div>
-                <span className="zf-eyebrow">{uiStyles.length} LAYOUT SYSTEMS</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {uiStyles.map((st) => (
-                  <StylePreviewCard
-                    key={st.id}
-                    styleMeta={st}
-                    selected={uiStyleId === st.id}
-                    onSelect={() => handleSelectStyle(st.id)}
-                  />
-                ))}
-              </div>
-
-              <p
-                className="text-[11px] leading-relaxed px-2.5 py-1.5 zf-surface"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {currentUiStyle.desc}
-              </p>
-            </section>
-
-            {/* 模块二：再选主题色盘（现代亮暗 + 低饱和冷暖） */}
-            <section className="space-y-2.5 pt-1 border-t" style={{ borderColor: 'var(--border)' }}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Palette size={14} style={{ color: 'var(--brand)' }} />
-                  <h2 className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                    02 · 选择主题色盘
-                  </h2>
-                </div>
-                <span className="zf-eyebrow">LIGHT / DARK / CLASSIC</span>
-              </div>
-
-              {/* 现代专属亮/暗双色盘 */}
-              {modernThemes.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="flex items-center gap-1 font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                      <Sparkles size={12} style={{ color: 'var(--brand)' }} /> 现代专属 · 晴空亮色与午夜暗色
-                    </span>
-                    <span className="zf-eyebrow text-[9px]">MODERN</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {modernThemes.map((t) => (
-                      <PaletteSwatchCard
-                        key={t.id}
-                        theme={t}
-                        selected={themeId === t.id}
-                        onSelect={() => setThemeId(t.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 暖色系 */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="flex items-center gap-1 font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    <Sun size={12} style={{ color: 'var(--brand)' }} /> 低饱和暖调 · 纸感与器物温度
-                  </span>
-                  <span className="zf-eyebrow text-[9px]">WARM</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {warmThemes.map((t, idx) => (
-                    <PaletteSwatchCard
-                      key={t.id}
-                      theme={t}
-                      selected={themeId === t.id}
-                      fullSpan={warmThemes.length % 2 === 1 && idx === warmThemes.length - 1}
-                      onSelect={() => setThemeId(t.id)}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {/* 冷色系 */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="flex items-center gap-1 font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                    <Snowflake size={12} style={{ color: 'var(--brand)' }} /> 低饱和冷调 · 矿石与理性专注
-                  </span>
-                  <span className="zf-eyebrow text-[9px]">COOL</span>
-                </div>
-                <div className={coolThemes.length === 1 ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'}>
-                  {coolThemes.map((t) => (
-                    <PaletteSwatchCard
-                      key={t.id}
-                      theme={t}
-                      selected={themeId === t.id}
-                      onSelect={() => setThemeId(t.id)}
-                    />
-                  ))}
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {/* STEP 2: 你的下厨身份与场景 */}
-        {step === 2 && (
-          <div key="step-2" className="animate-zf-pop space-y-3.5">
-            <div className="pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
-              <div className="zf-eyebrow mb-1">CULINARY PERSONA</div>
-              <h1 className="zf-display text-[20px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                你的日常下厨身份
-              </h1>
-              <p className="text-[12px] mt-1" style={{ color: 'var(--text-secondary)' }}>
-                依据你的厨房场景，为你匹配步骤详略与首页灵感内容
-              </p>
             </div>
 
             <div className="space-y-2.5">
-              {PERSONA_OPTIONS.map((opt, idx) => {
+              {PERSONA_OPTIONS.map((opt) => {
                 const isSelected = persona === opt.id;
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => setPersona(opt.id)}
-                    className="w-full text-left p-3.5 transition-all duration-150 cursor-pointer"
-                    style={{
-                      backgroundColor: isSelected ? 'var(--bg-elevated)' : 'var(--bg-card)',
-                      border: isSelected
-                        ? '1.5px solid var(--brand)'
-                        : 'var(--border-w) solid var(--border)',
-                      borderRadius: 'var(--r-card)',
-                      boxShadow: isSelected ? 'var(--shadow-card)' : 'none',
-                    }}
+                    className={`w-full text-left p-4 rounded-[22px] transition-all duration-150 cursor-pointer border ${
+                      isSelected
+                        ? 'bg-white border-[#91A982] shadow-[0_6px_20px_rgba(145,169,130,0.16)] ring-2 ring-[#91A982]/20'
+                        : 'bg-white border-[#E8ECE4] hover:border-[#91A982]/50'
+                    }`}
                   >
                     <div className="flex items-start gap-3">
                       <div
-                        className="w-10 h-10 flex items-center justify-center shrink-0 border"
-                        style={{
-                          backgroundColor: isSelected ? 'var(--brand)' : 'var(--bg-soft)',
-                          borderColor: isSelected ? 'var(--brand-strong)' : 'var(--border)',
-                          color: isSelected ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-primary)',
-                          borderRadius: 'var(--r-btn)',
-                        }}
+                        className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 transition-colors ${
+                          isSelected
+                            ? 'bg-[#91A982] text-white'
+                            : 'bg-[#E8EFE3] text-[#5B7350]'
+                        }`}
                       >
                         {PERSONA_ICONS[opt.id]}
                       </div>
@@ -670,45 +187,36 @@ export const OnboardingPage: React.FC = () => {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-[11px] zf-num font-semibold" style={{ color: 'var(--text-muted)' }}>
-                              0{idx + 1}
-                            </span>
-                            <span className="text-[15px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                            <span className="text-[15px] font-bold text-[#42483F] truncate">
                               {opt.label}
                             </span>
                             <span
-                              className={`text-[10px] font-semibold px-1.5 py-0.5 shrink-0 ${
-                                isSelected ? 'zf-chip-active' : 'zf-chip'
+                              className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                                isSelected
+                                  ? 'bg-[#FDF1E8] text-[#B86839]'
+                                  : 'bg-[#F2F6EE] text-[#6E8760]'
                               }`}
                             >
                               {opt.badge}
                             </span>
                           </div>
-                          <div
-                            className="w-4 h-4 flex items-center justify-center shrink-0 border"
-                            style={{
-                              backgroundColor: isSelected ? 'var(--brand)' : 'transparent',
-                              borderColor: isSelected ? 'var(--brand)' : 'var(--border-strong)',
-                              borderRadius: 'var(--r-chip)',
-                              color: 'var(--text-on-brand, #FFFFFF)',
-                            }}
+                          <span
+                            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                              isSelected
+                                ? 'bg-[#91A982] border-[#91A982] text-white'
+                                : 'border-[#CFD9C8] bg-transparent'
+                            }`}
                           >
-                            {isSelected && <Check size={10} strokeWidth={3} />}
-                          </div>
+                            {isSelected && <Check size={11} strokeWidth={3} />}
+                          </span>
                         </div>
 
-                        <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                        <p className="text-[12px] text-[#687063] mt-1 leading-relaxed">
                           {opt.description}
                         </p>
 
-                        <div
-                          className="mt-2 pt-1.5 border-t text-[11px] leading-snug"
-                          style={{
-                            borderColor: 'var(--border)',
-                            color: isSelected ? 'var(--brand-strong)' : 'var(--text-muted)',
-                          }}
-                        >
-                          痛点共鸣 · {opt.painPoint}
+                        <div className="mt-2 pt-1.5 border-t border-[#F0F3EC] text-[11px] text-[#8A9185]">
+                          贴心适配 · <span className="text-[#6E8760]">{opt.painPoint}</span>
                         </div>
                       </div>
                     </div>
@@ -719,30 +227,28 @@ export const OnboardingPage: React.FC = () => {
           </div>
         )}
 
-        {/* STEP 3: 个性化口味偏好 */}
-        {step === 3 && (
-          <div key="step-3" className="animate-zf-pop space-y-4">
-            <div className="pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
-              <div className="zf-eyebrow mb-1">TASTE PROFILE</div>
-              <h1 className="zf-display text-[20px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                设定口味与用餐档案
+        {/* STEP 2: 个性化口味偏好 */}
+        {step === 2 && (
+          <div key="step-2" className="animate-zf-pop space-y-4">
+            <div className="px-1">
+              <span className="text-[11px] font-semibold text-[#6E8760]">步骤二 · 口味与份量档案</span>
+              <h1 className="text-[20px] font-bold text-[#42483F] mt-0.5">
+                设定你的专属口味偏好
               </h1>
-              <p className="text-[12px] mt-1" style={{ color: 'var(--text-secondary)' }}>
-                后续食谱推荐、避忌提示与食材用量将自动按此档案适配
+              <p className="text-[12px] text-[#8A9185] mt-1">
+                后续食谱推荐、忌口提醒与勺数克重换算都会按此档案自动适配
               </p>
             </div>
 
             {/* 辣度 */}
             <section className="zf-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <Flame size={15} style={{ color: 'var(--brand)' }} />
-                  <span className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                    辣度偏好
-                  </span>
+                  <Flame size={16} className="text-[#E99A68]" />
+                  <span className="text-[13.5px] font-bold text-[#42483F]">辣度偏好</span>
                 </div>
-                <span className="zf-chip px-2 py-0.5 text-[11px] font-semibold zf-num">
-                  {SPICE_OPTIONS[spiceIndex]?.level} · {spiceLevel}（{SPICE_OPTIONS[spiceIndex]?.hint}）
+                <span className="px-2.5 py-0.5 rounded-full bg-[#FDF1E8] text-[#B86839] text-[11px] font-semibold zf-num">
+                  {spiceLevel} · {SPICE_OPTIONS[spiceIndex]?.hint}
                 </span>
               </div>
 
@@ -753,7 +259,7 @@ export const OnboardingPage: React.FC = () => {
                 step={1}
                 value={spiceIndex >= 0 ? spiceIndex : 1}
                 onChange={(e) => setSpiceLevel(SPICE_OPTIONS[Number(e.target.value)].value)}
-                className="w-full accent-[var(--brand)] cursor-pointer"
+                className="w-full accent-[#91A982] cursor-pointer"
                 aria-label="选择辣度"
               />
 
@@ -779,10 +285,8 @@ export const OnboardingPage: React.FC = () => {
             {/* 咸淡偏好 */}
             <section className="zf-card p-4 space-y-2.5">
               <div className="flex items-center gap-1.5">
-                <Utensils size={14} style={{ color: 'var(--brand)' }} />
-                <span className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                  咸淡口味
-                </span>
+                <Utensils size={15} className="text-[#91A982]" />
+                <span className="text-[13.5px] font-bold text-[#42483F]">咸淡口味</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {SALT_OPTIONS.map((opt) => {
@@ -792,20 +296,20 @@ export const OnboardingPage: React.FC = () => {
                       key={opt.value}
                       type="button"
                       onClick={() => setSaltLevel(opt.value)}
-                      className="p-2.5 text-left transition-all cursor-pointer border"
-                      style={{
-                        backgroundColor: active ? 'var(--brand-soft)' : 'var(--bg-input)',
-                        borderColor: active ? 'var(--brand)' : 'var(--border)',
-                        borderRadius: 'var(--r-btn)',
-                      }}
+                      className={`p-3 rounded-2xl text-left transition-all cursor-pointer border ${
+                        active
+                          ? 'bg-[#E8EFE3] border-[#91A982]'
+                          : 'bg-[#FAFAF6] border-[#E8ECE4] hover:border-[#91A982]/40'
+                      }`}
                     >
                       <div
-                        className="text-[13px] font-bold"
-                        style={{ color: active ? 'var(--brand-strong)' : 'var(--text-primary)' }}
+                        className={`text-[13px] font-bold ${
+                          active ? 'text-[#42483F]' : 'text-[#5D6659]'
+                        }`}
                       >
                         {opt.value}
                       </div>
-                      <div className="text-[10px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                      <div className="text-[10.5px] text-[#8A9185] mt-0.5 leading-snug">
                         {opt.desc}
                       </div>
                     </button>
@@ -817,10 +321,8 @@ export const OnboardingPage: React.FC = () => {
             {/* 饮食目标 */}
             <section className="zf-card p-4 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                  近期饮食目标
-                </span>
-                <span className="zf-eyebrow">DIET GOAL</span>
+                <span className="text-[13.5px] font-bold text-[#42483F]">近期饮食目标</span>
+                <span className="text-[11px] text-[#8A9185]">可随时修改</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {DIET_GOAL_OPTIONS.map((opt) => {
@@ -830,21 +332,19 @@ export const OnboardingPage: React.FC = () => {
                       key={opt.value}
                       type="button"
                       onClick={() => setDietGoal(opt.value)}
-                      className="p-2.5 text-left transition-all cursor-pointer border"
-                      style={{
-                        backgroundColor: active ? 'var(--brand-soft)' : 'var(--bg-input)',
-                        borderColor: active ? 'var(--brand)' : 'var(--border)',
-                        borderRadius: 'var(--r-btn)',
-                      }}
+                      className={`p-3 rounded-2xl text-left transition-all cursor-pointer border ${
+                        active
+                          ? 'bg-[#E8EFE3] border-[#91A982]'
+                          : 'bg-[#FAFAF6] border-[#E8ECE4] hover:border-[#91A982]/40'
+                      }`}
                     >
-                      <div className="zf-eyebrow text-[8.5px]">{opt.code}</div>
-                      <div
-                        className="text-[13px] font-bold mt-0.5"
-                        style={{ color: active ? 'var(--brand-strong)' : 'var(--text-primary)' }}
-                      >
+                      <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/85 text-[#6E8760]">
+                        {opt.badge}
+                      </span>
+                      <div className="text-[13.5px] font-bold text-[#42483F] mt-1.5">
                         {opt.value}
                       </div>
-                      <div className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                      <div className="text-[10.5px] text-[#8A9185] mt-0.5 truncate">
                         {opt.desc}
                       </div>
                     </button>
@@ -854,15 +354,11 @@ export const OnboardingPage: React.FC = () => {
             </section>
 
             {/* 忌口与用餐人数 */}
-            <section className="zf-card p-4 space-y-3.5">
+            <section className="zf-card p-4 space-y-4">
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                    常见忌口（多选）
-                  </span>
-                  <span className="text-[11px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                    已选 {dislikes.length} 项
-                  </span>
+                  <span className="text-[13.5px] font-bold text-[#42483F]">常见忌口（多选）</span>
+                  <span className="text-[11px] zf-num text-[#8A9185]">已选 {dislikes.length} 项</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {DISLIKE_OPTIONS.map((item) => {
@@ -872,30 +368,25 @@ export const OnboardingPage: React.FC = () => {
                         key={item}
                         type="button"
                         onClick={() => toggleDislike(item)}
-                        className={`px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
+                        className={`px-3 py-1.5 text-[12px] font-medium cursor-pointer ${
                           active ? 'zf-chip-active' : 'zf-chip'
                         }`}
                       >
-                        {active ? `× 避开${item}` : item}
+                        {active ? `避开 ${item}` : item}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div
-                className="pt-3 border-t flex items-center justify-between"
-                style={{ borderColor: 'var(--border)' }}
-              >
-                <div className="flex items-center gap-2">
-                  <Users size={15} style={{ color: 'var(--brand)' }} />
+              <div className="pt-3.5 border-t border-[#E8EFE3] flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-9 h-9 rounded-full bg-[#E8EFE3] text-[#6E8760] flex items-center justify-center">
+                    <Users size={16} />
+                  </span>
                   <div>
-                    <div className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                      默认用餐人数
-                    </div>
-                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                      食谱瓷勺与克重自动按份数换算
-                    </div>
+                    <div className="text-[13.5px] font-bold text-[#42483F]">默认用餐人数</div>
+                    <div className="text-[10.5px] text-[#8A9185]">调料勺数与克重自动按份数换算</div>
                   </div>
                 </div>
 
@@ -904,22 +395,19 @@ export const OnboardingPage: React.FC = () => {
                     type="button"
                     onClick={() => setDefaultServings((v) => Math.max(1, v - 1))}
                     disabled={defaultServings <= 1}
-                    className="zf-btn-secondary w-8 h-8 flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-[#F2F6EE] hover:bg-[#E8EFE3] text-[#42483F] flex items-center justify-center disabled:opacity-35 cursor-pointer"
                     aria-label="减少人数"
                   >
                     <Minus size={14} />
                   </button>
-                  <span
-                    className="w-11 text-center text-[14px] font-bold zf-num"
-                    style={{ color: 'var(--brand-strong)' }}
-                  >
+                  <span className="w-11 text-center text-[14px] font-bold zf-num text-[#42483F]">
                     {defaultServings} 人
                   </span>
                   <button
                     type="button"
                     onClick={() => setDefaultServings((v) => Math.min(6, v + 1))}
                     disabled={defaultServings >= 6}
-                    className="zf-btn-secondary w-8 h-8 flex items-center justify-center disabled:opacity-35 cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-[#F2F6EE] hover:bg-[#E8EFE3] text-[#42483F] flex items-center justify-center disabled:opacity-35 cursor-pointer"
                     aria-label="增加人数"
                   >
                     <Plus size={14} />
@@ -930,131 +418,103 @@ export const OnboardingPage: React.FC = () => {
           </div>
         )}
 
-        {/* STEP 4: 专属厨房生成完成页 */}
-        {step === 4 && (
-          <div key="step-4" className="animate-zf-pop space-y-4">
+        {/* STEP 3: 专属厨房生成完成页 */}
+        {step === 3 && (
+          <div key="step-3" className="animate-zf-pop space-y-4">
             <div className="zf-card p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="zf-eyebrow mb-1">KITCHEN READY · ARCHIVE</div>
-                  <h1 className="zf-display text-[21px] font-bold leading-snug" style={{ color: 'var(--text-primary)' }}>
-                    {nickname.trim() || '掌饭小萌新'} 的专属厨房
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#6E8760] text-[11px] font-semibold">
+                    <Sparkles className="w-3 h-3 text-[#E99A68]" />
+                    专属厨房已就绪
+                  </span>
+                  <h1 className="text-[21px] font-bold text-[#42483F] leading-snug mt-2">
+                    {nickname.trim() || '掌饭小萌新'} 的小厨房
                   </h1>
-                  <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                    视觉格调、色盘与口味档案均已同步就绪，随时可在首页或个人抽屉中自由切换。
+                  <p className="text-[12px] text-[#687063] mt-1 leading-relaxed">
+                    你的口味与下厨偏好都已记好啦，随时可以在「我的」页面中修改调整。
                   </p>
                 </div>
-                <ChefMascot mood="cheer" size={48} />
+                <div className="w-16 h-16 rounded-2xl bg-[#E8EFE3] border border-[#91A982]/25 p-1.5 flex items-center justify-center shrink-0">
+                  <img
+                    src={CHEF_CHAR_IMG}
+                    alt="掌饭小厨"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
               </div>
 
-              {/* 昵称输入框 */}
-              <div className="pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
-                <label className="zf-eyebrow block mb-1.5">NICKNAME · 厨房称呼</label>
+              <div className="pt-3 border-t border-[#E8EFE3]">
+                <label className="block text-[12px] font-semibold text-[#5D6659] mb-1.5">
+                  给你的厨房取个昵称
+                </label>
                 <input
                   type="text"
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
                   maxLength={14}
                   placeholder="输入你的厨房昵称"
-                  className="zf-input w-full px-3 py-2 text-[13px] font-medium"
+                  className="zf-input w-full px-3.5 py-2.5 text-[13.5px] font-medium"
                 />
               </div>
             </div>
 
-            {/* 细线结构化档案总览 */}
+            {/* 定制档案总览 */}
             <div className="zf-card overflow-hidden">
-              <div
-                className="px-4 py-2.5 border-b flex items-center justify-between"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-soft)' }}
-              >
-                <span className="text-[12px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                  定制档案摘要
-                </span>
+              <div className="px-4 py-2.5 bg-[#E8EFE3]/65 border-b border-[#E8EFE3] flex items-center justify-between">
+                <span className="text-[12.5px] font-bold text-[#42483F]">口味档案摘要</span>
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="text-[11px] font-semibold cursor-pointer"
-                  style={{ color: 'var(--brand)' }}
+                  className="text-[11.5px] font-semibold text-[#6E8760] hover:underline cursor-pointer"
                 >
-                  返回重调
+                  重新调整
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 divide-x divide-y" style={{ borderColor: 'var(--border)' }}>
-                <div className="p-3.5" style={{ borderColor: 'var(--border)' }}>
-                  <div className="zf-eyebrow">INTERFACE STYLE</div>
-                  <div className="text-[13px] font-bold mt-1" style={{ color: 'var(--text-primary)' }}>
-                    {currentUiStyle.name}
-                  </div>
-                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    {currentUiStyle.enName}
-                  </div>
-                </div>
-
-                <div className="p-3.5" style={{ borderColor: 'var(--border)' }}>
-                  <div className="zf-eyebrow">COLOR PALETTE</div>
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <span
-                      className="w-3 h-3 shrink-0"
-                      style={{
-                        backgroundColor: currentTheme.preview.brand,
-                        borderRadius: 'var(--r-chip)',
-                      }}
-                    />
-                    <span className="text-[13px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                      {currentTheme.name}
-                    </span>
-                  </div>
-                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    {currentTheme.toneLabel}
-                  </div>
-                </div>
-
-                <div className="p-3.5" style={{ borderColor: 'var(--border)' }}>
-                  <div className="zf-eyebrow">PERSONA</div>
-                  <div className="text-[13px] font-bold mt-1" style={{ color: 'var(--text-primary)' }}>
+              <div className="grid grid-cols-2 divide-x divide-y divide-[#EFF3EB]">
+                <div className="p-3.5">
+                  <div className="text-[10.5px] text-[#8A9185]">下厨身份</div>
+                  <div className="text-[13.5px] font-bold text-[#42483F] mt-1">
                     {selectedPersonaObj.label}
                   </div>
-                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--brand-strong)' }}>
+                  <div className="text-[10.5px] text-[#6E8760] mt-0.5">
                     {selectedPersonaObj.badge}
                   </div>
                 </div>
 
-                <div className="p-3.5" style={{ borderColor: 'var(--border)' }}>
-                  <div className="zf-eyebrow">SERVINGS & GOAL</div>
-                  <div className="text-[13px] font-bold mt-1 zf-num" style={{ color: 'var(--text-primary)' }}>
+                <div className="p-3.5">
+                  <div className="text-[10.5px] text-[#8A9185]">份量与目标</div>
+                  <div className="text-[13.5px] font-bold text-[#42483F] mt-1 zf-num">
                     {defaultServings} 人份 · {dietGoal}
                   </div>
-                  <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[10.5px] text-[#8A9185] mt-0.5">
                     {spiceLevel} / {saltLevel}
                   </div>
                 </div>
               </div>
 
-              <div
-                className="px-4 py-2.5 border-t text-[11px] flex items-center justify-between gap-2"
-                style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-              >
-                <span className="shrink-0 font-semibold">避开忌口</span>
+              <div className="px-4 py-2.5 border-t border-[#EFF3EB] text-[11.5px] flex items-center justify-between gap-2 text-[#687063]">
+                <span className="shrink-0 font-semibold text-[#42483F]">避开忌口</span>
                 <span className="truncate">
-                  {dislikes.length > 0 ? dislikes.join(' / ') : '不挑食，全部接受'}
+                  {dislikes.length > 0 ? dislikes.join('、') : '不挑食，全部接受'}
                 </span>
               </div>
             </div>
 
-            {/* 3 项核心体验清单 */}
-            <div className="zf-card p-4 space-y-2.5">
-              <div className="zf-eyebrow">ACTIVATED FEATURES</div>
+            {/* 核心体验清单 */}
+            <div className="zf-card-warm p-4 space-y-2.5">
+              <div className="text-[12px] font-bold text-[#A45D41]">已为你开启的贴心能力</div>
               {[
-                { no: '01', text: '瓷勺与盐勺定量自动换算，告别“少许盐、适量油”' },
-                { no: '02', text: '今日心情与健身一日食谱双模式，快速解决吃什么' },
-                { no: '03', text: '冰箱临期食材预警与趣味配菜台，零浪费下厨' },
-              ].map((item) => (
-                <div key={item.no} className="flex items-start gap-2.5 text-[12px]" style={{ color: 'var(--text-primary)' }}>
-                  <span className="zf-num text-[11px] font-bold shrink-0 mt-0.5" style={{ color: 'var(--brand)' }}>
-                    {item.no}
+                '调料勺子图示 + 克重双标注，告别“少许盐、适量油”',
+                '今日心情与健身一日食谱双模式，快速解决吃什么',
+                '冰箱临期食材预警与趣味配菜台，零浪费下厨',
+              ].map((text, index) => (
+                <div key={text} className="flex items-start gap-2.5 text-[12px] text-[#42483F]">
+                  <span className="w-5 h-5 rounded-full bg-white text-[#E99A68] text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    {index + 1}
                   </span>
-                  <span className="leading-snug">{item.text}</span>
+                  <span className="leading-snug">{text}</span>
                 </div>
               ))}
             </div>
@@ -1063,30 +523,16 @@ export const OnboardingPage: React.FC = () => {
       </div>
 
       {/* 底部操作栏 */}
-      <footer
-        className="px-5 pt-3 pb-safe shrink-0 border-t flex items-center gap-3"
-        style={{
-          backgroundColor: isModernStyle ? 'var(--glass-bg-strong, var(--nav-bg))' : 'var(--nav-bg)',
-          backdropFilter: isModernStyle ? 'blur(var(--glass-blur, 18px)) saturate(170%)' : undefined,
-          borderColor: 'var(--border)',
-        }}
-      >
-        {step > 1 ? (
+      <footer className="px-5 pt-3 pb-safe shrink-0 bg-[#FAFAF6]/95 backdrop-blur-md border-t border-[#E8EFE3] flex items-center gap-3">
+        {step > 1 && (
           <button
             type="button"
             onClick={() => setStep((s) => Math.max(1, s - 1))}
-            className="zf-btn-secondary h-11 px-4 text-[13px] flex items-center justify-center gap-1.5 cursor-pointer"
+            className="zf-btn-soft h-11 px-4 text-[13px] flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft size={15} />
             上一步
           </button>
-        ) : (
-          <div className="text-[11px] leading-tight pr-1" style={{ color: 'var(--text-muted)' }}>
-            <span className="zf-num font-semibold" style={{ color: 'var(--text-primary)' }}>{uiStyles.length}</span> 格调 ×{' '}
-            <span className="zf-num font-semibold" style={{ color: 'var(--text-primary)' }}>{themes.length}</span> 色盘
-            <br />
-            点选即刻切换
-          </div>
         )}
 
         {step < TOTAL_STEPS ? (

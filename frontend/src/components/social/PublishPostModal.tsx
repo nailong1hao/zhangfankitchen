@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Camera, FileText, Hash, ImagePlus, Trash2, Trophy, X } from 'lucide-react';
+import { BookOpen, Camera, FileText, Hash, ImagePlus, Trash2, Trophy } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { readAndCompressImage } from '../../utils/imageUpload';
+import { SubPageHeader } from '../common/SubPageHeader';
 import type { DraftItem, FoodArtKind } from '../../types';
 
 const PRESET_TAGS = [
@@ -175,55 +176,43 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
     onClose();
   };
 
+  const headerTitle = challengeContext
+    ? '发帖参加美食大赛'
+    : initialDraft
+      ? '继续编辑草稿'
+      : '发布厨房作品';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-      style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-[404px] max-h-[88vh] flex flex-col zf-modal overflow-hidden animate-zf-pop"
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 顶栏 */}
-        <div
-          className="flex items-center justify-between px-5 py-3.5 border-b shrink-0"
-          style={{ borderColor: 'var(--border)', borderBottomWidth: 'var(--border-w)' }}
-        >
-          <div>
-            <div className="zf-eyebrow">{challengeContext ? 'CONTEST SUBMISSION' : 'NEW ENTRY'}</div>
-            <h3 className="text-[16px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-              {challengeContext
-                ? '发帖参加美食大赛'
-                : initialDraft
-                  ? '继续编辑草稿'
-                  : '发布厨房作品'}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭发布弹窗"
-            className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <SubPageHeader
+          title={headerTitle}
+          subtitle="鼓励不攀比，记录认真完成的每一餐"
+          onBack={onClose}
+          rightSlot={
+            <button
+              type="button"
+              onClick={handleSaveDraft}
+              className="px-3 py-1.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>存草稿</span>
+            </button>
+          }
+        />
 
         {/* 内容滚动区 */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 no-scrollbar">
+        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 no-scrollbar">
           {/* 参赛通道专属横幅 或 鼓励不攀比提示条 */}
           {challengeContext ? (
-            <div
-              className="px-3.5 py-2.5 text-[12px] leading-relaxed flex items-start gap-2"
-              style={{
-                backgroundColor: 'var(--brand-soft)',
-                color: 'var(--brand-strong)',
-                borderLeft: '3px solid var(--brand)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
-              <Trophy className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="px-3.5 py-3 rounded-[18px] bg-[#FDF1E8] border border-[#E99A68]/40 text-[#A45D41] text-[12px] leading-relaxed flex items-start gap-2.5">
+              <Trophy className="w-4 h-4 shrink-0 mt-0.5 text-[#D88246]" />
               <div>
                 <div className="font-bold">正在参赛：{challengeContext.title}</div>
                 <div className="text-[11px] opacity-90 mt-0.5">
@@ -232,34 +221,26 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
               </div>
             </div>
           ) : (
-            <div
-              className="px-3.5 py-2.5 text-[12px] leading-relaxed"
-              style={{
-                backgroundColor: 'var(--bg-soft)',
-                color: 'var(--text-secondary)',
-                borderLeft: '2.5px solid var(--brand)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
+            <div className="px-3.5 py-2.5 rounded-[16px] bg-[#E8EFE3]/75 border border-[#91A982]/25 text-[#5B7350] text-[12px] leading-relaxed">
               不比摆盘不攀比，无论成功或小翻车，每一顿认真完成的饭菜都值得被记录。
             </div>
           )}
 
           {/* 从相册上传配图（必选） */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-[12.5px] font-bold flex items-center gap-1" style={{ color: 'var(--text-primary)' }}>
-                <Camera className="w-3.5 h-3.5" style={{ color: 'var(--brand)' }} />
-                作品配图（从相册上传）*
+          <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[13px] font-bold text-[#42483F] flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-[#91A982]" />
+                <span>作品配图（相册上传）*</span>
               </label>
               {imageUrl && (
                 <button
                   type="button"
                   onClick={() => setImageUrl('')}
-                  className="text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                  style={{ color: 'var(--danger)' }}
+                  className="text-[11.5px] font-medium text-[#D96B52] inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Trash2 className="w-3 h-3" /> 移除重选
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>移除重选</span>
                 </button>
               )}
             </div>
@@ -273,29 +254,19 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
             />
 
             {imageUrl ? (
-              <div
-                className="relative overflow-hidden border"
-                style={{
-                  borderColor: 'var(--border-strong)',
-                  borderRadius: 'var(--r-media)',
-                }}
-              >
+              <div className="relative rounded-[16px] overflow-hidden border border-[#E8EFE3]">
                 <img
                   src={imageUrl}
                   alt="作品配图预览"
-                  className="w-full h-48 object-cover block"
+                  className="w-full h-52 object-cover block"
                 />
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="absolute bottom-2.5 right-2.5 px-3 py-1.5 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
-                  style={{
-                    backgroundColor: 'rgba(20, 18, 16, 0.72)',
-                    color: '#FFFFFF',
-                    borderRadius: 'var(--r-btn)',
-                  }}
+                  className="absolute bottom-2.5 right-2.5 px-3 py-1.5 rounded-full bg-[#42483F]/75 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Camera className="w-3.5 h-3.5" /> 更换相册图片
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>更换相册图片</span>
                 </button>
               </div>
             ) : (
@@ -303,101 +274,86 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="w-full py-8 px-4 border border-dashed flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: 'var(--bg-soft)',
-                  borderColor: 'var(--border-strong)',
-                  borderRadius: 'var(--r-media)',
-                  color: 'var(--text-secondary)',
-                }}
+                className="w-full py-8 px-4 rounded-[16px] border border-dashed border-[#91A982]/45 bg-[#FAFAF6] hover:bg-[#E8EFE3]/45 flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors"
               >
-                <div
-                  className="w-11 h-11 flex items-center justify-center border"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor: 'var(--border)',
-                    borderRadius: 'var(--r-btn)',
-                    color: 'var(--brand)',
-                  }}
-                >
+                <div className="w-12 h-12 rounded-full bg-[#E8EFE3] text-[#6E8760] flex items-center justify-center">
                   <ImagePlus className="w-5 h-5" />
                 </div>
-                <div className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                <div className="text-[13px] font-bold text-[#42483F]">
                   {uploading ? '正在压缩并读取照片…' : '点击从相册上传美食实拍图'}
                 </div>
-                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                <div className="text-[11px] text-[#8A9185]">
                   支持 JPG / PNG / WebP，本地相册直选，自动适配画幅
                 </div>
               </button>
             )}
-          </div>
+          </section>
 
-          {/* 标题 */}
-          <div>
-            <label className="block text-[12.5px] font-bold mb-1.5" style={{ color: 'var(--text-primary)' }}>
-              作品标题 *
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={40}
-              placeholder={
-                challengeContext
-                  ? `例如：我的参赛作品——香浓热乎的秋日炖菜`
-                  : '例如：第一次做番茄炒蛋居然没糊锅'
-              }
-              className="w-full px-3.5 py-2.5 text-[13.5px] zf-input"
-            />
-          </div>
-
-          {/* 感受内容 */}
-          <div>
-            <label className="block text-[12.5px] font-bold mb-1.5" style={{ color: 'var(--text-primary)' }}>
-              下厨记录与心得 *
-            </label>
-            <textarea
-              rows={3}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              maxLength={240}
-              placeholder="记录火候心得、味道惊喜，或邀请饭搭子一起支招…"
-              className="w-full px-3.5 py-2.5 text-[13px] leading-relaxed resize-none zf-input"
-            />
-          </div>
-
-          {/* 关联食谱 */}
-          <div>
-            <label className="flex items-center gap-1.5 text-[12.5px] font-bold mb-1.5" style={{ color: 'var(--text-primary)' }}>
-              <BookOpen className="w-3.5 h-3.5" style={{ color: 'var(--brand)' }} />
-              关联同款食谱（可选）
-            </label>
-            <select
-              value={recipeId}
-              onChange={(e) => handleSelectRecipe(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-[13px] zf-input"
-            >
-              <option value="">暂不关联食谱</option>
-              {recipes.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}（{r.cookTime}分钟 · {r.difficulty}）
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* 话题标签 */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="flex items-center gap-1 text-[12.5px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                <Hash className="w-3.5 h-3.5" style={{ color: 'var(--brand)' }} />
-                话题标签
+          {/* 标题与正文卡片 */}
+          <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3.5">
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1.5">
+                作品标题 *
               </label>
-              <span className="text-[11px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                {selectedTags.length} / 4
-              </span>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={40}
+                placeholder={
+                  challengeContext
+                    ? '例如：我的参赛作品——香浓热乎的秋日炖菜'
+                    : '例如：第一次做番茄炒蛋居然没糊锅'
+                }
+                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13.5px] text-[#42483F] placeholder:text-[#8A9185] outline-none"
+              />
             </div>
-            <div className="flex flex-wrap gap-1.5 mb-2">
+
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1.5">
+                下厨记录与心得 *
+              </label>
+              <textarea
+                rows={4}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                maxLength={240}
+                placeholder="记录火候心得、味道惊喜，或邀请饭搭子一起支招…"
+                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] placeholder:text-[#8A9185] leading-relaxed resize-none outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#42483F] mb-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-[#91A982]" />
+                <span>关联同款食谱（可选）</span>
+              </label>
+              <select
+                value={recipeId}
+                onChange={(e) => handleSelectRecipe(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] outline-none"
+              >
+                <option value="">暂不关联食谱</option>
+                {recipes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}（{r.cookTime}分钟 · {r.difficulty}）
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
+
+          {/* 话题标签卡片 */}
+          <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="flex items-center gap-1 text-[12.5px] font-bold text-[#42483F]">
+                <Hash className="w-3.5 h-3.5 text-[#91A982]" />
+                <span>话题标签</span>
+              </label>
+              <span className="text-[11px] text-[#8A9185] zf-num">{selectedTags.length} / 4</span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
               {selectedTags
                 .filter((t) => !PRESET_TAGS.includes(t))
                 .map((tag) => (
@@ -405,7 +361,7 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                     key={tag}
                     type="button"
                     onClick={() => toggleTag(tag)}
-                    className="px-2.5 py-1 text-[11px] font-medium cursor-pointer zf-chip-active"
+                    className="px-2.5 py-1 rounded-full bg-[#91A982] text-white text-[11px] font-semibold cursor-pointer"
                   >
                     {tag} ×
                   </button>
@@ -417,8 +373,10 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                     key={tag}
                     type="button"
                     onClick={() => toggleTag(tag)}
-                    className={`px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
-                      active ? 'zf-chip-active' : 'zf-chip'
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#91A982] text-white'
+                        : 'bg-[#FAFAF6] text-[#687063] border border-[#E8EFE3] hover:bg-[#E8EFE3]/60'
                     }`}
                   >
                     {tag}
@@ -426,7 +384,8 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                 );
               })}
             </div>
-            <div className="flex gap-2">
+
+            <div className="flex gap-2 pt-1">
               <input
                 type="text"
                 value={customTag}
@@ -438,43 +397,28 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                   }
                 }}
                 placeholder="输入自定义话题，回车添加"
-                className="flex-1 px-3 py-1.5 text-[12px] zf-input"
+                className="flex-1 px-3.5 py-2 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[12px] text-[#42483F] outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddCustomTag}
-                className="px-3 py-1.5 text-[12px] font-semibold cursor-pointer zf-btn-secondary"
+                className="px-3.5 py-2 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold cursor-pointer"
               >
                 添加
               </button>
             </div>
-          </div>
+          </section>
         </div>
 
-        {/* 底部操作区 */}
-        <div
-          className="px-5 py-3.5 border-t flex items-center gap-3 shrink-0 pb-safe"
-          style={{
-            borderColor: 'var(--border)',
-            borderTopWidth: 'var(--border-w)',
-            backgroundColor: 'var(--bg-page)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="flex items-center justify-center gap-1.5 px-4 py-2.5 text-[13px] cursor-pointer zf-btn-secondary"
-          >
-            <FileText className="w-4 h-4" />
-            存草稿
-          </button>
+        {/* 底部发布按钮 */}
+        <div className="px-4 py-3.5 border-t border-[#E8EFE3] bg-[#FAFAF6] shrink-0 pb-safe">
           <button
             type="button"
             onClick={handlePublish}
             disabled={uploading}
-            className="flex-1 py-2.5 text-[13.5px] zf-btn-primary cursor-pointer"
+            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] active:scale-[0.99] text-white text-[14px] font-bold cursor-pointer transition-all shadow-[0_6px_18px_rgba(145,169,130,0.28)] disabled:opacity-50"
           >
-            {challengeContext ? '发布帖子并参加大赛' : '发布作品'}
+            {challengeContext ? '发布帖子并参加大赛' : '发布厨房作品'}
           </button>
         </div>
       </div>

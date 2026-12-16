@@ -130,22 +130,28 @@ function loadFromBytes(SQL: SqlJsStatic, bytes?: Uint8Array | null): SqlDb {
   rawDb = instance;
   compatDb = wrapped;
   instance.exec(SCHEMA_SQL);
-  const profileCols = wrapped.prepare('PRAGMA table_info(user_profiles);').all();
-  const colNames = new Set(profileCols.map((c) => String(c.name ?? '')));
+  const ensureColumn = (table: string, column: string, definition: string): boolean => {
+    const cols = wrapped.prepare(`PRAGMA table_info(${table});`).all();
+    const names = new Set(cols.map((c) => String(c.name ?? '')));
+    if (names.has(column)) return false;
+    instance.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+    return true;
+  };
   let schemaMigrated = false;
-  if (!colNames.has('theme_id')) {
-    instance.exec("ALTER TABLE user_profiles ADD COLUMN theme_id TEXT NOT NULL DEFAULT '';");
-    schemaMigrated = true;
-  }
-  if (!colNames.has('ui_style_id')) {
-    instance.exec("ALTER TABLE user_profiles ADD COLUMN ui_style_id TEXT NOT NULL DEFAULT '';");
-    schemaMigrated = true;
-  }
+  schemaMigrated = ensureColumn('user_profiles', 'theme_id', "TEXT NOT NULL DEFAULT ''") || schemaMigrated;
+  schemaMigrated = ensureColumn('user_profiles', 'ui_style_id', "TEXT NOT NULL DEFAULT ''") || schemaMigrated;
+  schemaMigrated = ensureColumn('check_ins', 'mood_id', 'TEXT') || schemaMigrated;
+  schemaMigrated = ensureColumn('check_ins', 'mood_label', 'TEXT') || schemaMigrated;
+  schemaMigrated = ensureColumn('creatives', 'video_url', 'TEXT') || schemaMigrated;
+  schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_count', 'REAL') || schemaMigrated;
+  schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_type', 'TEXT') || schemaMigrated;
+  schemaMigrated = ensureColumn('recipe_ingredients', 'gram_hint', 'TEXT') || schemaMigrated;
+
   const wasSeeded = wrapped
     .prepare("SELECT value FROM app_meta WHERE key = 'catalog_seeded' LIMIT 1;")
     .get();
-  seedCatalogAndDemoIfNeeded(wrapped);
-  dirty = !bytes || bytes.byteLength === 0 || !wasSeeded || schemaMigrated;
+  const seedUpgraded = seedCatalogAndDemoIfNeeded(wrapped);
+  dirty = !bytes || bytes.byteLength === 0 || !wasSeeded || schemaMigrated || seedUpgraded;
   touchSyncedAt();
   return wrapped;
 }
@@ -280,6 +286,7 @@ const USER_SCOPED_EXPORT_TABLES = [
   'favorites_likes',
   'chat_messages',
   'notifications',
+  'direct_messages',
 ] as const;
 
 export function getSanitizedDatabaseFileBytes(userId: string): Buffer {

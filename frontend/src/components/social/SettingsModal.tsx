@@ -1,32 +1,56 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bell,
   Bot,
   Check,
   CloudDownload,
   Database,
   Download,
   Flame,
-  LayoutGrid,
+  Hand,
   LogOut,
   Minus,
-  Moon,
-  Palette,
   Plus,
   RefreshCw,
   RotateCcw,
-  Settings,
-  Sparkles,
-  Sun,
+  Shield,
+  SlidersHorizontal,
   Users,
-  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { DISLIKE_OPTIONS, PERSONA_OPTIONS } from '../../data/mockData';
-import type { DietGoal, SaltLevel, SpiceLevel, ThemeConfig, ThemeId, UiStyleId } from '../../types';
+import { SubPageHeader } from '../common/SubPageHeader';
+import type { DietGoal, SaltLevel, SpiceLevel } from '../../types';
 
 const SPICE_OPTIONS: SpiceLevel[] = ['不辣', '微辣', '中辣', '特辣', '爆辣'];
 const SALT_OPTIONS: SaltLevel[] = ['清淡', '适中', '浓郁'];
 const DIET_OPTIONS: DietGoal[] = ['正常均衡', '减脂轻食', '增肌高蛋白', '重口解馋'];
+
+const PRIVACY_PREFS_KEY = 'zhangfan_privacy_notify_prefs_v1';
+
+interface PrivacyNotifyPrefs {
+  dmAlerts: boolean;
+  expiryAlerts: boolean;
+  publicNewPosts: boolean;
+  allowDmFromAll: boolean;
+}
+
+const DEFAULT_PREFS: PrivacyNotifyPrefs = {
+  dmAlerts: true,
+  expiryAlerts: true,
+  publicNewPosts: true,
+  allowDmFromAll: true,
+};
+
+function readPrefs(): PrivacyNotifyPrefs {
+  try {
+    const raw = localStorage.getItem(PRIVACY_PREFS_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    return { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<PrivacyNotifyPrefs>) };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
 
 export interface SettingsModalProps {
   open: boolean;
@@ -42,15 +66,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const {
     authUser,
     logout,
-    themeId,
-    themes,
-    setThemeId,
-    uiStyleId,
-    uiStyles,
-    setUiStyleId,
     profile,
     updateProfile,
     resetOnboarding,
+    gestureEnabled,
+    setGestureEnabled,
     showToast,
     sqliteStatus,
     exportSqliteDatabase,
@@ -59,16 +79,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   } = useApp();
 
   const [mode, setMode] = useState<'personalization' | 'system'>(initialMode);
+  const [prefs, setPrefs] = useState<PrivacyNotifyPrefs>(() => readPrefs());
   const [confirmResetSqlite, setConfirmResetSqlite] = useState(false);
   const [resettingSqlite, setResettingSqlite] = useState(false);
 
   // 在线热更新与 Service Worker 状态
   const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
   const currentBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev-local';
-  const [swStatus, setSwStatus] = useState<'ready' | 'waiting' | 'registering' | 'unregistered' | 'unsupported'>('unsupported');
+  const [swStatus, setSwStatus] = useState<
+    'ready' | 'waiting' | 'registering' | 'unregistered' | 'unsupported'
+  >('unsupported');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
-  const [updateCheckState, setUpdateCheckState] = useState<'idle' | 'latest' | 'available' | 'error'>('idle');
+  const [updateCheckState, setUpdateCheckState] = useState<
+    'idle' | 'latest' | 'available' | 'error'
+  >('idle');
   const [remoteVersionInfo, setRemoteVersionInfo] = useState<{
     version: string;
     buildId: string;
@@ -86,21 +111,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       navigator.serviceWorker
         .getRegistration()
         .then((reg) => {
-          if (reg?.waiting) {
-            setSwStatus('waiting');
-          } else if (reg?.active || navigator.serviceWorker.controller) {
-            setSwStatus('ready');
-          } else if (reg?.installing) {
-            setSwStatus('registering');
-          } else {
-            setSwStatus('unregistered');
-          }
+          if (reg?.waiting) setSwStatus('waiting');
+          else if (reg?.active || navigator.serviceWorker.controller) setSwStatus('ready');
+          else if (reg?.installing) setSwStatus('registering');
+          else setSwStatus('unregistered');
         })
         .catch(() => setSwStatus('unsupported'));
     } else {
       setSwStatus('unsupported');
     }
-  }, [open, initialMode]);
+  }, [open, initialMode, refreshSqliteStats]);
 
   useEffect(() => {
     const onSwUpdate = () => {
@@ -113,19 +133,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!open) return null;
 
-  const modernThemes = themes.filter((t) => t.tone === 'modern');
-  const warmThemes = themes.filter((t) => t.tone === 'warm');
-  const coolThemes = themes.filter((t) => t.tone === 'cool');
-  const isModernStyle = uiStyleId === 'modern';
-
-  const handleSelectStyle = (id: UiStyleId, name: string) => {
-    setUiStyleId(id);
-    showToast(`界面风格已切换为「${name}」`, 'success');
-  };
-
-  const handleSelectTheme = (id: ThemeId, name: string) => {
-    setThemeId(id);
-    showToast(`色盘已切换为「${name}」`, 'success');
+  const updatePref = (key: keyof PrivacyNotifyPrefs) => {
+    setPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(PRIVACY_PREFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
   };
 
   const toggleDislike = (item: string) => {
@@ -142,9 +159,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setCheckingUpdate(true);
     try {
       const resp = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
-      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = (await resp.json()) as {
         version?: string;
         buildId?: string;
@@ -167,22 +182,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const isNewBuild = Boolean(remoteBuildId && remoteBuildId !== currentBuildId);
       const isNewVersion = remoteVersion !== currentVersion;
 
+      setRemoteVersionInfo({
+        version: remoteVersion,
+        buildId: remoteBuildId || currentBuildId,
+        buildTime: data.buildTime,
+        notes: data.notes,
+      });
+
       if (isNewBuild || isNewVersion || hasWaitingSw) {
-        setRemoteVersionInfo({
-          version: remoteVersion,
-          buildId: remoteBuildId || currentBuildId,
-          buildTime: data.buildTime,
-          notes: data.notes,
-        });
         setUpdateCheckState('available');
-        showToast(`发现线上新版本 v${remoteVersion} (${remoteBuildId || '最新'})`, 'success');
+        showToast(`发现线上新版本 v${remoteVersion}`, 'success');
       } else {
-        setRemoteVersionInfo({
-          version: remoteVersion,
-          buildId: remoteBuildId || currentBuildId,
-          buildTime: data.buildTime,
-          notes: data.notes,
-        });
         setUpdateCheckState('latest');
         showToast('当前已是最新版本', 'info');
       }
@@ -201,477 +211,130 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();
-        if (reg?.waiting) {
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-        }
+        if (reg?.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
         reg?.active?.postMessage({ type: 'CLEAR_PAGES_CACHE' });
         await reg?.update().catch(() => undefined);
       }
       if ('caches' in window) {
         const keys = await caches.keys();
         await Promise.all(
-          keys
-            .filter((k) => k.startsWith('zhangfan-pages'))
-            .map((k) => caches.delete(k))
+          keys.filter((k) => k.startsWith('zhangfan-pages')).map((k) => caches.delete(k))
         );
       }
     } catch {
-      // 即使清理缓存异常也直接刷新
+      // ignore
     }
     window.setTimeout(() => {
       window.location.reload();
     }, 180);
   };
 
-  const renderStyleMiniPreview = (id: UiStyleId) => {
-    if (id === 'modern') {
-      return (
-        <div
-          className="w-full h-14 p-1.5 flex flex-col justify-between mb-2 relative overflow-hidden"
-          style={{
-            background: 'linear-gradient(145deg, var(--bg-page) 0%, var(--bg-soft) 100%)',
-            border: '1px solid var(--glass-border, var(--border-strong))',
-            borderRadius: '11px',
-            boxShadow: 'var(--shadow-card)',
-          }}
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span
-              className="h-1.5 w-9 block rounded-full"
-              style={{ backgroundColor: 'var(--text-primary)', opacity: 0.78 }}
-            />
-            <span
-              className="h-2.5 w-7 block rounded-full"
-              style={{
-                backgroundColor: 'var(--brand)',
-                backgroundImage: 'var(--gradient-btn)',
-              }}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-1">
-            <span
-              className="h-3 block"
-              style={{
-                backgroundColor: 'var(--glass-bg, var(--bg-card))',
-                border: '1px solid var(--glass-border, var(--border))',
-                borderRadius: '6px',
-              }}
-            />
-            <span
-              className="h-3 block"
-              style={{
-                backgroundColor: 'var(--brand-soft)',
-                border: '1px solid var(--glass-border, var(--border))',
-                borderRadius: '6px',
-              }}
-            />
-          </div>
-          {/* 悬浮毛玻璃胶囊底部导航示意 */}
-          <div
-            className="mx-auto w-[78%] h-2.5 px-1.5 flex items-center justify-around rounded-full"
-            style={{
-              backgroundColor: 'var(--glass-bg-strong, var(--bg-card))',
-              border: '1px solid var(--glass-border, var(--border-strong))',
-              boxShadow: '0 2px 6px rgba(15, 23, 42, 0.14)',
-            }}
-          >
-            <span className="w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--text-muted)', opacity: 0.65 }} />
-            <span className="w-3.5 h-1 rounded-full" style={{ backgroundColor: 'var(--brand)' }} />
-            <span className="w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--text-muted)', opacity: 0.65 }} />
-          </div>
-        </div>
-      );
-    }
-
-    const r = id === 'editorial' ? '3px' : id === 'architectural' ? '6px' : '0px';
-    const bw = id === 'swiss' ? '1.5px' : '1px';
-    const sh = id === 'swiss' ? '2px 2px 0 var(--ink-strong)' : 'none';
-    const btnBg = id === 'architectural' ? 'var(--surface-contrast)' : 'var(--brand)';
-    return (
-      <div
-        className="w-full h-14 p-1.5 flex flex-col justify-between mb-2"
-        style={{
-          backgroundColor: 'var(--bg-page)',
-          border: `${bw} solid var(--border-strong)`,
-          borderRadius: r,
-          boxShadow: sh,
-        }}
-      >
-        <div className="flex items-center justify-between">
-          <span
-            className="h-1.5 w-9 block"
-            style={{
-              backgroundColor: 'var(--text-primary)',
-              borderRadius: id === 'swiss' ? '0px' : '1px',
-            }}
-          />
-          <span
-            className="h-2.5 w-6 block"
-            style={{
-              backgroundColor: btnBg,
-              borderRadius: r,
-            }}
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-1">
-          <span
-            className="h-4 block"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              border: `${bw} solid var(--border)`,
-              borderRadius: r,
-            }}
-          />
-          <span
-            className="h-4 block"
-            style={{
-              backgroundColor: 'var(--bg-soft)',
-              border: `${bw} solid var(--border)`,
-              borderRadius: r,
-            }}
-          />
-        </div>
-        <span
-          className="w-full h-1.5 block"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderTop: `${bw} solid var(--border-strong)`,
-          }}
-        />
+  const renderToggleRow = (
+    title: string,
+    desc: string,
+    checked: boolean,
+    onToggle: () => void
+  ) => (
+    <div className="flex items-center justify-between gap-3 py-2">
+      <div className="min-w-0">
+        <div className="text-[13px] font-bold text-[#42483F]">{title}</div>
+        <p className="text-[11px] text-[#8A9185] mt-0.5 leading-relaxed">{desc}</p>
       </div>
-    );
-  };
-
-  const renderThemeSwatchCard = (t: ThemeConfig, fullSpan = false) => {
-    const active = themeId === t.id;
-    const isDark = Boolean(t.isDark);
-    const isModernTheme = t.tone === 'modern';
-    const titleColor = isDark ? '#F1F5F9' : t.tone === 'cool' ? '#141D1B' : '#1C1917';
-    const subColor = isDark ? '#94A3B8' : t.tone === 'cool' ? '#495668' : '#575049';
-
-    return (
       <button
-        key={t.id}
         type="button"
-        onClick={() => handleSelectTheme(t.id, t.name)}
-        className={`relative p-3 text-left transition-all cursor-pointer ${fullSpan ? 'col-span-2' : ''}`}
-        style={{
-          backgroundColor: t.preview.bg,
-          border: `${active ? '1.5px' : '1px'} solid ${active ? t.preview.brand : t.preview.border}`,
-          borderRadius: 'var(--r-btn)',
-          boxShadow: active ? `0 0 0 1px ${t.preview.brand}33` : 'none',
-        }}
+        role="switch"
+        aria-checked={checked}
+        onClick={onToggle}
+        className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
+          checked ? 'bg-[#91A982] justify-end' : 'bg-[#DCE2D7] justify-start'
+        }`}
       >
-        {isModernTheme ? (
-          /* 现代色盘迷你界面卡片示意：深/浅玻璃卡 + 亮色按钮 */
-          <div
-            className="w-full p-1.5 mb-2 flex items-center justify-between gap-1.5"
-            style={{
-              backgroundColor: t.preview.card,
-              border: `1px solid ${t.preview.border}`,
-              borderRadius: '8px',
-            }}
-          >
-            <div className="space-y-1 flex-1 min-w-0">
-              <span
-                className="block h-1.5 w-10 rounded-full"
-                style={{ backgroundColor: isDark ? '#E2E8F0' : '#1E293B', opacity: 0.85 }}
-              />
-              <span
-                className="block h-1 w-7 rounded-full"
-                style={{ backgroundColor: isDark ? '#94A3B8' : '#64748B', opacity: 0.6 }}
-              />
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <span
-                className="w-2 h-2 rounded-full block"
-                style={{ backgroundColor: t.preview.accent }}
-              />
-              <span
-                className="h-3 w-6 rounded-full block"
-                style={{ backgroundColor: t.preview.brand }}
-              />
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 mb-2">
-            <span className="w-4 h-2.5 block" style={{ backgroundColor: t.preview.brand }} />
-            <span className="w-3.5 h-2.5 block" style={{ backgroundColor: t.preview.accent }} />
-            <span
-              className="w-3.5 h-2.5 block"
-              style={{ backgroundColor: t.preview.soft, border: `1px solid ${t.preview.border}` }}
-            />
-          </div>
-        )}
-
-        <div className="flex items-center gap-1.5 pr-5">
-          <div className="text-[13px] font-bold zf-display truncate" style={{ color: titleColor }}>
-            {t.name}
-          </div>
-          {isDark && (
-            <span
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-bold rounded-full shrink-0"
-              style={{
-                backgroundColor: 'rgba(148, 163, 184, 0.2)',
-                color: '#E2E8F0',
-                border: '1px solid rgba(148, 163, 184, 0.35)',
-              }}
-            >
-              <Moon className="w-2.5 h-2.5" />
-              暗色
-            </span>
-          )}
-          {isModernTheme && !isDark && (
-            <span
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-bold rounded-full shrink-0"
-              style={{
-                backgroundColor: 'rgba(15, 23, 42, 0.06)',
-                color: '#334155',
-                border: '1px solid rgba(15, 23, 42, 0.1)',
-              }}
-            >
-              <Sun className="w-2.5 h-2.5" />
-              亮色
-            </span>
-          )}
-        </div>
-        <div className="text-[10px] mt-0.5 line-clamp-1" style={{ color: subColor }}>
-          {t.subtitle}
-        </div>
-        {active && (
-          <span
-            className="absolute top-2 right-2 w-4 h-4 flex items-center justify-center"
-            style={{
-              backgroundColor: t.preview.brand,
-              color: '#FFFFFF',
-              borderRadius: 'var(--r-chip)',
-            }}
-          >
-            <Check className="w-2.5 h-2.5" strokeWidth={3} />
-          </span>
-        )}
+        <span className="w-5 h-5 rounded-full bg-white shadow-xs block" />
       </button>
-    );
-  };
+    </div>
+  );
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-      style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
+      className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-[404px] h-[88vh] sm:h-[780px] max-h-[90vh] flex flex-col zf-modal overflow-hidden animate-zf-pop"
-        style={{ backgroundColor: 'var(--bg-page)' }}
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 顶部栏 */}
-        <div
-          className="px-4 pt-4 pb-3 border-b shrink-0"
-          style={{
-            backgroundColor: isModernStyle ? 'var(--glass-bg-strong, var(--bg-card))' : 'var(--bg-card)',
-            backdropFilter: isModernStyle ? 'blur(var(--glass-blur, 18px)) saturate(170%)' : undefined,
-            borderColor: 'var(--border)',
-            borderBottomWidth: 'var(--border-w)',
-          }}
-        >
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <div className="zf-eyebrow">
-                {mode === 'personalization' ? 'APPEARANCE & TASTE' : 'ENGINE & SYSTEM'}
-              </div>
-              <div className="flex items-center gap-2 mt-0.5">
-                {mode === 'personalization' ? (
-                  <Palette className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-                ) : (
-                  <Settings className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-                )}
-                <h3 className="text-[16px] font-bold zf-display" style={{ color: 'var(--text-primary)' }}>
-                  {mode === 'personalization' ? '个性化外观与口味' : '系统与小厨 AI 设置'}
-                </h3>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭设置弹窗"
-              className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+        <SubPageHeader
+          title={mode === 'personalization' ? '口味与交互偏好' : '系统与账号设置'}
+          subtitle="掌饭小厨 · 奶油鼠尾草定制体验"
+          onBack={onClose}
+        />
 
-          {/* 顶部模式分段切换 */}
-          <div
-            className="grid grid-cols-2 p-0.5"
-            style={{
-              backgroundColor: 'var(--bg-soft)',
-              border: 'var(--border-w) solid var(--border)',
-              borderRadius: 'var(--r-btn)',
-            }}
-          >
+        {/* 顶部模式分段切换 */}
+        <div className="px-4 pt-3 pb-2 shrink-0 bg-[#FAFAF6]">
+          <div className="bg-white rounded-2xl p-1 border border-[#E8EFE3] grid grid-cols-2 gap-1">
             <button
               type="button"
               onClick={() => setMode('personalization')}
-              className="py-1.5 text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-              style={{
-                borderRadius: 'var(--r-chip)',
-                backgroundColor: mode === 'personalization' ? 'var(--bg-card)' : 'transparent',
-                color: mode === 'personalization' ? 'var(--text-primary)' : 'var(--text-muted)',
-                border: mode === 'personalization' ? '1px solid var(--border-strong)' : '1px solid transparent',
-              }}
+              className={`py-2 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                mode === 'personalization'
+                  ? 'bg-[#91A982] text-white'
+                  : 'text-[#687063] hover:bg-[#FAFAF6]'
+              }`}
             >
-              <Palette className="w-3.5 h-3.5" />
-              个性化设置
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>口味与偏好</span>
             </button>
             <button
               type="button"
               onClick={() => setMode('system')}
-              className="py-1.5 text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-              style={{
-                borderRadius: 'var(--r-chip)',
-                backgroundColor: mode === 'system' ? 'var(--bg-card)' : 'transparent',
-                color: mode === 'system' ? 'var(--text-primary)' : 'var(--text-muted)',
-                border: mode === 'system' ? '1px solid var(--border-strong)' : '1px solid transparent',
-              }}
+              className={`py-2 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                mode === 'system'
+                  ? 'bg-[#91A982] text-white'
+                  : 'text-[#687063] hover:bg-[#FAFAF6]'
+              }`}
             >
               <Bot className="w-3.5 h-3.5" />
-              AI 接口与系统
+              <span>手势与系统</span>
             </button>
           </div>
         </div>
 
         {/* 内容区 */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar pb-safe">
+        <div className="flex-1 overflow-y-auto px-4 pt-2 pb-8 space-y-3.5 no-scrollbar pb-safe">
           {mode === 'personalization' ? (
             <>
-              {/* 模块 1：4 种界面风格实时切换（2x2 精致网格） */}
-              <section className="zf-card p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="zf-eyebrow">INTERFACE STYLE · 4 SYSTEMS</div>
-                    <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                      界面风格体系
-                    </h4>
-                  </div>
-                  <LayoutGrid className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+              {/* MediaPipe 隔空手势快捷开关 */}
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6E8760] mb-1">
+                  <Hand className="w-3.5 h-3.5" />
+                  <span>HAND GESTURE · MEDIAPIPE</span>
                 </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  {uiStyles.map((st) => {
-                    const active = uiStyleId === st.id;
-                    return (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => handleSelectStyle(st.id, st.name)}
-                        className="relative p-2.5 text-left transition-all cursor-pointer"
-                        style={{
-                          backgroundColor: active ? 'var(--brand-soft)' : 'var(--bg-card)',
-                          border: `var(--border-w) solid ${active ? 'var(--brand)' : 'var(--border)'}`,
-                          borderRadius: 'var(--r-btn)',
-                        }}
-                      >
-                        {renderStyleMiniPreview(st.id)}
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[12.5px] font-bold leading-tight truncate" style={{ color: 'var(--text-primary)' }}>
-                            {st.name}
-                          </span>
-                          {st.id === 'modern' && (
-                            <span
-                              className="px-1.5 py-0.2 text-[9px] font-semibold rounded-full shrink-0"
-                              style={{
-                                backgroundColor: 'var(--brand)',
-                                color: 'var(--text-on-brand, #FFFFFF)',
-                              }}
-                            >
-                              新
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[9.5px] tracking-wider uppercase mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-                          {st.enName}
-                        </div>
-                        {active && (
-                          <span
-                            className="absolute top-2 right-2 w-4 h-4 flex items-center justify-center"
-                            style={{
-                              backgroundColor: 'var(--brand)',
-                              color: 'var(--text-on-brand, #FFFFFF)',
-                              borderRadius: 'var(--r-chip)',
-                            }}
-                          >
-                            <Check className="w-2.5 h-2.5" strokeWidth={3} />
-                          </span>
-                        )}
-                      </button>
+                {renderToggleRow(
+                  '隔空手势控屏（MediaPipe）',
+                  '做饭手上有油污时，挥手切换页面或上下滚动，握拳确认当前卡片',
+                  gestureEnabled,
+                  () => {
+                    const next = !gestureEnabled;
+                    setGestureEnabled(next);
+                    showToast(
+                      next ? '已开启隔空手势控屏' : '已关闭隔空手势控屏',
+                      next ? 'success' : 'info'
                     );
-                  })}
-                </div>
-                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  {uiStyles.find((s) => s.id === uiStyleId)?.desc}
-                </p>
-              </section>
-
-              {/* 模块 2：6 套主题色盘实时切换（现代专属 + 低饱和暖调 + 低饱和冷调） */}
-              <section className="zf-card p-4 space-y-3.5">
-                <div>
-                  <div className="zf-eyebrow">COLOR PALETTE · 6 THEMES</div>
-                  <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    主题色盘与暗色模式
-                  </h4>
-                </div>
-
-                {/* 现代专属：晴空微光 / 午夜琉璃 */}
-                {modernThemes.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-[11px] font-semibold flex items-center justify-between" style={{ color: 'var(--text-secondary)' }}>
-                      <span className="inline-flex items-center gap-1">
-                        <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--brand)' }} />
-                        现代专属 · 晴空微光 / 午夜琉璃
-                      </span>
-                      <span className="zf-eyebrow">MODERN</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {modernThemes.map((t) => renderThemeSwatchCard(t))}
-                    </div>
-                  </div>
+                  }
                 )}
-
-                {/* 低饱和暖调（3套） */}
-                <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                  <div className="text-[11px] font-semibold flex items-center justify-between" style={{ color: 'var(--text-secondary)' }}>
-                    <span>低饱和暖调 · 陶土、亚麻与蜜黄（{warmThemes.length}套）</span>
-                    <span className="zf-eyebrow">WARM</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {warmThemes.map((t, idx) =>
-                      renderThemeSwatchCard(t, warmThemes.length % 2 === 1 && idx === warmThemes.length - 1)
-                    )}
-                  </div>
-                </div>
-
-                {/* 低饱和冷调（1套） */}
-                <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                  <div className="text-[11px] font-semibold flex items-center justify-between" style={{ color: 'var(--text-secondary)' }}>
-                    <span>低饱和冷调 · 深海岩蓝（{coolThemes.length}套）</span>
-                    <span className="zf-eyebrow">COOL</span>
-                  </div>
-                  <div className={coolThemes.length === 1 ? 'grid grid-cols-1 gap-2.5' : 'grid grid-cols-2 gap-2.5'}>
-                    {coolThemes.map((t) => renderThemeSwatchCard(t))}
-                  </div>
-                </div>
               </section>
 
               {/* 厨艺阶段 */}
-              <section className="zf-card p-4 space-y-2.5">
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-2.5">
                 <div>
-                  <div className="zf-eyebrow">COOKING STAGE</div>
-                  <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                  <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
+                    COOKING STAGE
+                  </div>
+                  <h4 className="text-[14.5px] font-bold text-[#42483F] mt-0.5">
                     我的厨艺阶段
                   </h4>
                 </div>
-                <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
+                <div className="space-y-1.5">
                   {PERSONA_OPTIONS.map((opt) => {
                     const active = profile.persona === opt.id;
                     return (
@@ -682,25 +345,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           updateProfile({ persona: opt.id });
                           showToast(`厨艺身份已更新为「${opt.label}」`, 'success');
                         }}
-                        className="w-full flex items-center gap-3 py-2.5 px-2 text-left transition-colors cursor-pointer"
-                        style={{
-                          backgroundColor: active ? 'var(--brand-soft)' : 'transparent',
-                        }}
+                        className={`w-full flex items-center gap-3 p-2.5 rounded-[14px] text-left cursor-pointer transition-colors border ${
+                          active
+                            ? 'bg-[#E8EFE3]/85 border-[#91A982]'
+                            : 'bg-[#FAFAF6] border-transparent hover:bg-[#E8EFE3]/40'
+                        }`}
                       >
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                            <span className="text-[13px] font-bold text-[#42483F]">
                               {opt.label}
                             </span>
-                            <span className="zf-chip px-1.5 py-0.5 text-[10px] font-medium">
+                            <span className="px-2 py-0.5 rounded-full bg-white text-[#5B7350] text-[10px] font-semibold border border-[#E8EFE3]">
                               {opt.badge}
                             </span>
                           </div>
-                          <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          <p className="text-[11px] text-[#8A9185] truncate mt-0.5">
                             {opt.description}
                           </p>
                         </div>
-                        {active && <Check className="w-4 h-4 shrink-0" style={{ color: 'var(--brand)' }} />}
+                        {active && <Check className="w-4 h-4 text-[#6E8760] shrink-0" />}
                       </button>
                     );
                   })}
@@ -708,22 +372,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </section>
 
               {/* 口味、目标与人数 */}
-              <section className="zf-card p-4 space-y-3.5">
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="zf-eyebrow">PREFERENCES</div>
-                    <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                    <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
+                      TASTE & DIET
+                    </div>
+                    <h4 className="text-[14.5px] font-bold text-[#42483F] mt-0.5">
                       口味偏好与默认份量
                     </h4>
                   </div>
-                  <Flame className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+                  <Flame className="w-4 h-4 text-[#E99A68]" />
                 </div>
 
                 {/* 辣度 */}
                 <div>
-                  <div className="text-[11.5px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                    辣度偏好
-                  </div>
+                  <div className="text-[12px] font-semibold text-[#687063] mb-2">辣度偏好</div>
                   <div className="flex flex-wrap gap-1.5">
                     {SPICE_OPTIONS.map((level) => {
                       const active = profile.spiceLevel === level;
@@ -732,8 +396,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={level}
                           type="button"
                           onClick={() => updateProfile({ spiceLevel: level })}
-                          className={`px-3 py-1 text-[12px] font-semibold cursor-pointer ${
-                            active ? 'zf-chip-active' : 'zf-chip'
+                          className={`px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#91A982] text-white'
+                              : 'bg-[#FAFAF6] text-[#687063] border border-[#E8EFE3]'
                           }`}
                         >
                           {level}
@@ -745,9 +411,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* 咸淡 */}
                 <div>
-                  <div className="text-[11.5px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                    咸淡口味
-                  </div>
+                  <div className="text-[12px] font-semibold text-[#687063] mb-2">咸淡口味</div>
                   <div className="grid grid-cols-3 gap-2">
                     {SALT_OPTIONS.map((level) => {
                       const active = profile.saltLevel === level;
@@ -756,8 +420,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={level}
                           type="button"
                           onClick={() => updateProfile({ saltLevel: level })}
-                          className={`py-1.5 text-[12px] font-semibold justify-center cursor-pointer ${
-                            active ? 'zf-chip-active' : 'zf-chip'
+                          className={`py-1.5 rounded-full text-[12px] font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#91A982] text-white'
+                              : 'bg-[#FAFAF6] text-[#687063] border border-[#E8EFE3]'
                           }`}
                         >
                           {level}
@@ -769,9 +435,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* 饮食目标 */}
                 <div>
-                  <div className="text-[11.5px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                    饮食目标
-                  </div>
+                  <div className="text-[12px] font-semibold text-[#687063] mb-2">饮食目标</div>
                   <div className="grid grid-cols-2 gap-2">
                     {DIET_OPTIONS.map((goal) => {
                       const active = profile.dietGoal === goal;
@@ -780,8 +444,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={goal}
                           type="button"
                           onClick={() => updateProfile({ dietGoal: goal })}
-                          className={`py-1.5 text-[12px] font-semibold justify-center cursor-pointer ${
-                            active ? 'zf-chip-active' : 'zf-chip'
+                          className={`py-1.5 rounded-full text-[12px] font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#91A982] text-white'
+                              : 'bg-[#FAFAF6] text-[#687063] border border-[#E8EFE3]'
                           }`}
                         >
                           {goal}
@@ -792,15 +458,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* 默认用餐人数 */}
-                <div
-                  className="flex items-center justify-between pt-3 border-t"
-                  style={{ borderColor: 'var(--border)' }}
-                >
+                <div className="flex items-center justify-between pt-3 border-t border-[#E8EFE3]">
                   <div className="flex items-center gap-1.5">
-                    <Users className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-                    <span className="text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                      默认做饭人数
-                    </span>
+                    <Users className="w-4 h-4 text-[#91A982]" />
+                    <span className="text-[12.5px] font-semibold text-[#42483F]">默认做饭人数</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -808,11 +469,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onClick={() =>
                         updateProfile({ defaultServings: Math.max(1, profile.defaultServings - 1) })
                       }
-                      className="w-7 h-7 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                      className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-[14px] font-bold w-9 text-center zf-num" style={{ color: 'var(--brand)' }}>
+                    <span className="text-[14px] font-bold w-9 text-center text-[#5B7350] zf-num">
                       {profile.defaultServings}人
                     </span>
                     <button
@@ -820,7 +481,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onClick={() =>
                         updateProfile({ defaultServings: Math.min(6, profile.defaultServings + 1) })
                       }
-                      className="w-7 h-7 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                      className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -828,8 +489,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* 忌口 */}
-                <div className="pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                  <div className="text-[11.5px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                <div className="pt-3 border-t border-[#E8EFE3]">
+                  <div className="text-[12px] font-semibold text-[#687063] mb-2">
                     忌口排除（多选）
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -840,13 +501,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={item}
                           type="button"
                           onClick={() => toggleDislike(item)}
-                          className="px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors"
-                          style={{
-                            borderRadius: 'var(--r-chip)',
-                            backgroundColor: active ? 'var(--danger-soft)' : 'var(--bg-card)',
-                            color: active ? 'var(--danger)' : 'var(--text-secondary)',
-                            border: `var(--border-w) solid ${active ? 'var(--danger)' : 'var(--border)'}`,
-                          }}
+                          className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium cursor-pointer transition-colors border ${
+                            active
+                              ? 'bg-[#FCECE8] text-[#D96B52] border-[#D96B52]/40'
+                              : 'bg-[#FAFAF6] text-[#687063] border-[#E8EFE3]'
+                          }`}
                         >
                           {active ? `× ${item}` : item}
                         </button>
@@ -856,6 +515,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </section>
 
+              {/* 通知与隐私偏好 */}
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] divide-y divide-[#E8EFE3]">
+                <div className="pb-2 flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6E8760]">
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>NOTIFICATIONS & PRIVACY</span>
+                </div>
+                {renderToggleRow(
+                  '私信与互动消息提醒',
+                  '收到厨友新私信、点赞或暖心评论时优先展示角标提示',
+                  prefs.dmAlerts,
+                  () => updatePref('dmAlerts')
+                )}
+                {renderToggleRow(
+                  '临期食材保质期提醒',
+                  '冰箱食材剩余保质期 ≤ 2 天时优先提醒消耗',
+                  prefs.expiryAlerts,
+                  () => updatePref('expiryAlerts')
+                )}
+                {renderToggleRow(
+                  '允许厨友向我发起私信',
+                  '关闭后仅已互加好友可向你发送 1 对 1 私信',
+                  prefs.allowDmFromAll,
+                  () => updatePref('allowDmFromAll')
+                )}
+              </section>
+
               {/* 重新体验首次引导 */}
               <button
                 type="button"
@@ -863,127 +548,95 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClose();
                   resetOnboarding();
                 }}
-                className="w-full py-2.5 text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer zf-btn-secondary"
+                className="w-full py-2.5 rounded-full bg-white hover:bg-[#E8EFE3]/60 border border-[#E8EFE3] text-[#42483F] text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
-                <RotateCcw className="w-4 h-4" />
-                重新体验首次登录引导页
+                <RotateCcw className="w-4 h-4 text-[#6E8760]" />
+                <span>重新体验首次登录引导页</span>
               </button>
             </>
           ) : (
-            /* 系统与小厨 AI 状态 */
             <>
-              <section className="zf-card p-4 space-y-2.5">
+              {/* MediaPipe 手势控屏 */}
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6E8760] mb-1">
+                  <Hand className="w-3.5 h-3.5" />
+                  <span>GESTURE ENGINE</span>
+                </div>
+                {renderToggleRow(
+                  '全局隔空手势控屏（MediaPipe）',
+                  '开启前置摄像头手势识别，免触屏浏览食谱、社区与我的页面',
+                  gestureEnabled,
+                  () => {
+                    const next = !gestureEnabled;
+                    setGestureEnabled(next);
+                    showToast(
+                      next ? '已开启隔空手势控屏' : '已关闭隔空手势控屏',
+                      next ? 'success' : 'info'
+                    );
+                  }
+                )}
+              </section>
+
+              {/* 小厨 AI 引擎状态 */}
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="zf-eyebrow">MANAGED AI ROUTER · SERVER ENCRYPTED</div>
-                    <h4 className="text-[14px] font-bold zf-display mt-0.5 flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
-                      <Bot className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-                      小厨 AI 引擎托管状态
+                    <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
+                      MANAGED AI ROUTER
+                    </div>
+                    <h4 className="text-[14px] font-bold text-[#42483F] mt-0.5 flex items-center gap-1.5">
+                      <Bot className="w-4 h-4 text-[#91A982]" />
+                      <span>小厨 AI 引擎托管状态</span>
                     </h4>
-                    <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      小厨 AI 接口与密钥已由服务端 AES-256-GCM 加密托管并统一调度，前端不保存、不回传任何密钥。
+                    <p className="text-[11.5px] mt-1 leading-relaxed text-[#8A9185]">
+                      小厨 AI 接口与密钥已由服务端 AES-256-GCM 加密托管并统一调度，前端不保存任何密钥。
                     </p>
                   </div>
-                  <span
-                    className="px-2 py-0.5 text-[10px] font-bold shrink-0"
-                    style={{
-                      borderRadius: 'var(--r-chip)',
-                      backgroundColor: 'var(--success-soft)',
-                      color: 'var(--success)',
-                      border: '1px solid var(--border)',
-                    }}
-                  >
-                    服务端托管已就绪
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10.5px] font-bold shrink-0">
+                    已就绪
                   </span>
                 </div>
               </section>
 
               {/* 版本与在线热更新 */}
-              <section className="zf-card p-4 space-y-3">
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="zf-eyebrow">HOT UPDATE · ONLINE SHELL</div>
-                    <h4 className="text-[14px] font-bold zf-display mt-0.5 flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
-                      <CloudDownload className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-                      版本与在线热更新
+                    <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
+                      HOT UPDATE
+                    </div>
+                    <h4 className="text-[14px] font-bold text-[#42483F] mt-0.5 flex items-center gap-1.5">
+                      <CloudDownload className="w-4 h-4 text-[#91A982]" />
+                      <span>版本与在线热更新</span>
                     </h4>
-                    <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      已启用在线热更新与本地静态资源缓存，网页端发布新版本后无需重装 APK 即可一键同步。
-                    </p>
                   </div>
-                  <span
-                    className="px-2 py-0.5 text-[10px] font-bold shrink-0"
-                    style={{
-                      borderRadius: 'var(--r-chip)',
-                      backgroundColor:
-                        updateCheckState === 'available' || swStatus === 'waiting'
-                          ? 'var(--brand-soft)'
-                          : 'var(--success-soft)',
-                      color:
-                        updateCheckState === 'available' || swStatus === 'waiting'
-                          ? 'var(--brand-strong)'
-                          : 'var(--success)',
-                      border: '1px solid var(--border)',
-                    }}
-                  >
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10.5px] font-bold shrink-0">
                     {updateCheckState === 'available' || swStatus === 'waiting'
                       ? '有新版本'
-                      : '在线热更新已开启'}
+                      : '已是最新'}
                   </span>
                 </div>
 
-                <div
-                  className="p-3 space-y-1.5 text-[11.5px]"
-                  style={{
-                    borderRadius: 'var(--r-btn)',
-                    backgroundColor: 'var(--bg-soft)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
+                <div className="p-3 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] space-y-1.5 text-[11.5px]">
                   <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-muted)' }}>当前版本</span>
-                    <span className="font-mono font-bold zf-num" style={{ color: 'var(--text-primary)' }}>
+                    <span className="text-[#8A9185]">当前版本</span>
+                    <span className="font-mono font-bold text-[#42483F] zf-num">
                       v{currentVersion} · {currentBuildId}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-muted)' }}>离线缓存引擎 (SW)</span>
-                    <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    <span className="text-[#8A9185]">离线缓存 (SW)</span>
+                    <span className="font-semibold text-[#687063]">
                       {swStatus === 'waiting'
-                        ? '新版本已就绪（待刷新）'
+                        ? '新版本待刷新'
                         : swStatus === 'ready'
-                          ? '运行中 · 模型与资源已缓存'
-                          : swStatus === 'registering'
-                            ? '正在注册安装中…'
-                            : swStatus === 'unregistered'
-                              ? '未激活（尚未注册 SW）'
-                              : '当前环境未启用 SW'}
+                          ? '运行中'
+                          : '标准模式'}
                     </span>
                   </div>
-                  {updateCheckState === 'latest' && (
-                    <div className="pt-1 text-[11px] font-medium" style={{ color: 'var(--success)' }}>
-                      ✓ 当前已是最新版本，与线上服务保持同步
-                    </div>
-                  )}
-                  {updateCheckState === 'error' && (
-                    <div className="pt-1 text-[11px] font-medium" style={{ color: 'var(--danger)' }}>
-                      未能连接到更新清单，请确认当前网络畅通
-                    </div>
-                  )}
-                  {(updateCheckState === 'available' || swStatus === 'waiting') && (
-                    <div
-                      className="pt-1.5 mt-1 border-t space-y-1"
-                      style={{ borderColor: 'var(--border)' }}
-                    >
-                      <div className="text-[11.5px] font-bold" style={{ color: 'var(--brand)' }}>
-                        发现线上最新版：v{remoteVersionInfo?.version ?? currentVersion}
-                        {remoteVersionInfo?.buildId ? ` · ${remoteVersionInfo.buildId}` : ''}
-                      </div>
-                      {remoteVersionInfo?.notes && (
-                        <div className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                          {remoteVersionInfo.notes}
-                        </div>
-                      )}
+                  {remoteVersionInfo?.notes && updateCheckState === 'available' && (
+                    <div className="pt-1.5 border-t border-[#E8EFE3] text-[11px] text-[#5B7350]">
+                      {remoteVersionInfo.notes}
                     </div>
                   )}
                 </div>
@@ -993,57 +646,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     disabled={checkingUpdate || applyingUpdate}
                     onClick={handleCheckHotUpdate}
-                    className="flex-1 py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-secondary disabled:opacity-60"
+                    className="flex-1 py-2 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                    {checkingUpdate ? '正在检查…' : '检查更新'}
+                    <span>{checkingUpdate ? '检查中…' : '检查更新'}</span>
                   </button>
                   <button
                     type="button"
                     disabled={applyingUpdate}
                     onClick={handleApplyHotUpdate}
-                    className="flex-1 py-2 text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-primary disabled:opacity-60"
+                    className="flex-1 py-2 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <CloudDownload className="w-3.5 h-3.5" />
-                    {applyingUpdate ? '正在刷新…' : '立即刷新至最新版'}
+                    <span>{applyingUpdate ? '刷新中…' : '立即同步'}</span>
                   </button>
                 </div>
               </section>
 
-              {/* 后端 SQLite 关系数据库 */}
-              <section className="zf-card p-4 space-y-3">
+              {/* 后端 SQLite 数据存储 */}
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="zf-eyebrow">BACKEND SQLITE · NODE:SQLITE</div>
-                    <h4
-                      className="text-[14px] font-bold zf-display mt-0.5 flex items-center gap-1.5"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      <Database className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-                      后端 SQLite 关系数据库
+                    <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
+                      BACKEND SQLITE
+                    </div>
+                    <h4 className="text-[14px] font-bold text-[#42483F] mt-0.5 flex items-center gap-1.5">
+                      <Database className="w-4 h-4 text-[#91A982]" />
+                      <span>服务端 SQLite 数据持久化</span>
                     </h4>
-                    <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      由服务端 SQLite 驱动真实关系库（线上通过 Netlify Blobs 持久化），支持多账号独立数据隔离与实时落盘。
-                    </p>
                   </div>
                   <span
-                    className="px-2 py-0.5 text-[10px] font-bold shrink-0"
-                    style={{
-                      borderRadius: 'var(--r-chip)',
-                      backgroundColor:
-                        sqliteStatus.engine === 'error'
-                          ? 'var(--danger-soft)'
-                          : sqliteStatus.ready
-                            ? 'var(--success-soft)'
-                            : 'var(--brand-soft)',
-                      color:
-                        sqliteStatus.engine === 'error'
-                          ? 'var(--danger)'
-                          : sqliteStatus.ready
-                            ? 'var(--success)'
-                            : 'var(--brand-strong)',
-                      border: '1px solid var(--border)',
-                    }}
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 ${
+                      sqliteStatus.engine === 'error'
+                        ? 'bg-[#FCECE8] text-[#D96B52]'
+                        : 'bg-[#E8EFE3] text-[#5B7350]'
+                    }`}
                   >
                     {sqliteStatus.engine === 'error'
                       ? '异常'
@@ -1053,108 +690,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </span>
                 </div>
 
-                <div
-                  className="p-3 space-y-2 text-[11.5px]"
-                  style={{
-                    borderRadius: 'var(--r-btn)',
-                    backgroundColor: 'var(--bg-soft)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
+                <div className="p-3 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] space-y-2 text-[11.5px]">
                   <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-muted)' }}>存储引擎</span>
-                    <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      {sqliteStatus.engine === 'sqlite-blobs'
-                        ? 'sqlite + Netlify Blobs（云端持久化）'
-                        : sqliteStatus.engine === 'node:sqlite'
-                          ? 'node:sqlite（服务端持久化）'
-                          : sqliteStatus.engine === 'sqlite-wasm'
-                            ? 'sql.js WASM（服务端持久化）'
-                            : sqliteStatus.engine === 'loading'
-                              ? '正在连接服务端数据库…'
-                              : sqliteStatus.engine === 'error'
-                                ? '数据库连接异常'
-                                : String(sqliteStatus.engine || '服务端 SQLite')}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-muted)' }}>数据库体积</span>
-                    <span className="font-mono font-bold zf-num" style={{ color: 'var(--text-primary)' }}>
+                    <span className="text-[#8A9185]">数据库体积</span>
+                    <span className="font-mono font-bold text-[#42483F] zf-num">
                       {sqliteStatus.dbSizeBytes > 0
                         ? `${(sqliteStatus.dbSizeBytes / 1024).toFixed(1)} KB`
                         : '计算中…'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-muted)' }}>持久化状态</span>
-                    <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-                      {sqliteStatus.persistedOnServer !== false ? '已落盘服务端 SQLite' : '等待首次同步'}
+                    <span className="text-[#8A9185]">持久化状态</span>
+                    <span className="font-medium text-[#687063]">
+                      {sqliteStatus.persistedOnServer !== false ? '已落盘服务端 SQLite' : '等待同步'}
                       {sqliteStatus.lastSyncedAt ? ` · ${sqliteStatus.lastSyncedAt}` : ''}
                     </span>
                   </div>
-                  {sqliteStatus.errorMessage && (
-                    <div className="text-[11px] font-medium" style={{ color: 'var(--danger)' }}>
-                      {sqliteStatus.errorMessage}
+
+                  {sqliteStatus.tables.length > 0 && (
+                    <div className="pt-2 border-t border-[#E8EFE3] grid grid-cols-3 gap-1.5">
+                      {sqliteStatus.tables.slice(0, 9).map((stat) => (
+                        <div
+                          key={stat.table}
+                          className="px-2 py-1.5 rounded-lg bg-white border border-[#E8EFE3] flex items-center justify-between gap-1"
+                        >
+                          <span className="text-[10.5px] text-[#8A9185] truncate" title={stat.table}>
+                            {stat.label}
+                          </span>
+                          <span className="text-[11px] font-mono font-bold text-[#42483F] zf-num">
+                            {stat.count}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   )}
-
-                  <div className="pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                        服务端关系表实时行数
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void refreshSqliteStats()}
-                        className="text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                        style={{ color: 'var(--brand)' }}
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        刷新统计
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {sqliteStatus.tables
-                        .filter((t) =>
-                          [
-                            'ingredients',
-                            'fridge_items',
-                            'recipes',
-                            'recipe_videos',
-                            'check_ins',
-                            'community_posts',
-                            'challenges',
-                            'creatives',
-                            'chat_messages',
-                          ].includes(t.table)
-                        )
-                        .map((stat) => (
-                          <div
-                            key={stat.table}
-                            className="px-2 py-1.5 flex items-center justify-between gap-1"
-                            style={{
-                              borderRadius: '6px',
-                              backgroundColor: 'var(--bg-card)',
-                              border: '1px solid var(--border)',
-                            }}
-                          >
-                            <span
-                              className="text-[10.5px] truncate"
-                              style={{ color: 'var(--text-muted)' }}
-                              title={stat.table}
-                            >
-                              {stat.label}
-                            </span>
-                            <span
-                              className="text-[11px] font-mono font-bold zf-num"
-                              style={{ color: 'var(--text-primary)' }}
-                            >
-                              {stat.count}
-                            </span>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
                 </div>
 
                 <div className="flex gap-2">
@@ -1162,10 +731,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     disabled={!sqliteStatus.ready}
                     onClick={() => void exportSqliteDatabase()}
-                    className="flex-1 py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-secondary disabled:opacity-50"
+                    className="flex-1 py-2 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    导出服务端 .sqlite
+                    <span>导出 .sqlite</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void refreshSqliteStats()}
+                    className="px-4 py-2 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063] text-[12px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>刷新</span>
                   </button>
                 </div>
 
@@ -1174,28 +751,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     disabled={!sqliteStatus.ready || resettingSqlite}
                     onClick={() => setConfirmResetSqlite(true)}
-                    className="w-full py-2 text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-secondary disabled:opacity-50"
+                    className="w-full py-2 rounded-full bg-[#FAFAF6] hover:bg-[#E8EFE3]/60 border border-[#E8EFE3] text-[#687063] text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    重置当前账号数据为初始种子
+                    <span>重置当前账号数据为初始种子</span>
                   </button>
                 ) : (
-                  <div
-                    className="p-2.5 space-y-2"
-                    style={{
-                      borderRadius: 'var(--r-btn)',
-                      backgroundColor: 'var(--bg-soft)',
-                      border: '1px solid var(--border-strong)',
-                    }}
-                  >
-                    <p className="text-[11.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                  <div className="p-3 rounded-[14px] bg-[#FDF1E8] border border-[#E99A68]/40 space-y-2">
+                    <p className="text-[11.5px] font-medium text-[#42483F]">
                       确认将当前账号的冰箱、打卡、草稿与偏好重置为初始种子数据吗？（不影响其他账号）
                     </p>
                     <div className="flex gap-2">
                       <button
                         type="button"
                         onClick={() => setConfirmResetSqlite(false)}
-                        className="flex-1 py-1.5 text-[11.5px] font-semibold cursor-pointer zf-btn-secondary"
+                        className="flex-1 py-1.5 rounded-full bg-white text-[#42483F] text-[11.5px] font-semibold cursor-pointer"
                       >
                         取消
                       </button>
@@ -1207,25 +777,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           setConfirmResetSqlite(false);
                           void resetSqliteDatabase().finally(() => setResettingSqlite(false));
                         }}
-                        className="flex-1 py-1.5 text-[11.5px] font-bold cursor-pointer zf-btn-primary"
+                        className="flex-1 py-1.5 rounded-full bg-[#D96B52] text-white text-[11.5px] font-bold cursor-pointer"
                       >
-                        确认重置账号数据
+                        确认重置
                       </button>
                     </div>
                   </div>
                 )}
               </section>
 
-              {/* 账号会话与切换账号 */}
-              <section className="zf-card p-4 space-y-3">
-                <div>
-                  <div className="zf-eyebrow">ACCOUNT SESSION</div>
-                  <h4 className="text-[14px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                    账号与切换登录
-                  </h4>
-                  <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                    当前登录账号：<strong style={{ color: 'var(--text-primary)' }}>{authUser?.username ?? '-'}</strong>（{profile.nickname}），所有厨房数据均按账号独立保存在后端 SQLite 中。
-                  </p>
+              {/* 账号与退出登录 */}
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3">
+                <div className="flex items-start gap-2">
+                  <Shield className="w-4 h-4 text-[#91A982] mt-0.5 shrink-0" />
+                  <div>
+                    <h4 className="text-[14px] font-bold text-[#42483F]">账号与切换登录</h4>
+                    <p className="text-[11.5px] mt-1 leading-relaxed text-[#8A9185]">
+                      当前登录账号：<strong className="text-[#42483F]">{authUser?.username ?? '-'}</strong>（{profile.nickname}），所有厨房数据均独立保存在后端 SQLite 中。
+                    </p>
+                  </div>
                 </div>
 
                 <button
@@ -1234,16 +804,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClose();
                     logout();
                   }}
-                  className="w-full py-2.5 text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{
-                    borderRadius: 'var(--r-btn)',
-                    backgroundColor: 'var(--danger-soft)',
-                    color: 'var(--danger)',
-                    border: 'var(--border-w) solid var(--danger)',
-                  }}
+                  className="w-full py-2.5 rounded-full bg-[#FCECE8] hover:bg-[#F9DFD8] border border-[#D96B52]/35 text-[#D96B52] text-[12.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  退出登录 / 切换账号
+                  <span>退出登录 / 切换账号</span>
                 </button>
               </section>
             </>

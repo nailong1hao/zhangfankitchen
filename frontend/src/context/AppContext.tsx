@@ -10,6 +10,7 @@ import {
   INITIAL_CHALLENGES,
   INITIAL_CHECKINS,
   INITIAL_CREATIVES,
+  INITIAL_DM_THREADS,
   INITIAL_DRAFTS,
   INITIAL_FRIDGE_ITEMS,
   INITIAL_INGREDIENTS,
@@ -19,6 +20,8 @@ import {
   INITIAL_RECIPES,
   INITIAL_RESTAURANTS,
   INITIAL_SEASONAL_DISHES,
+  MOOD_OPTIONS,
+  parseNaturalList,
   THEMES,
   UI_STYLES,
 } from '../data/mockData';
@@ -33,6 +36,8 @@ import type {
   CommunityPost,
   CreativeItem,
   DailyMealPlan,
+  DirectMessage,
+  DirectMessageThread,
   DraftItem,
   FavoriteBucket,
   FavoriteCategory,
@@ -49,6 +54,7 @@ import type {
   MealOption,
   MealSlot,
   MoodTagItem,
+  MoodType,
   NotificationItem,
   OrderItem,
   Recipe,
@@ -96,6 +102,65 @@ function getApiErrorMessage(err: unknown, fallback: string): string {
     return err.message.trim();
   }
   return fallback;
+}
+
+const DM_PEER_PALETTE = ['#FDF1E8', '#E8EFE3', '#FDEFD9', '#EFE8F3', '#E4F0F2'];
+
+function pickDmPeerColor(peerName: string): string {
+  let hash = 0;
+  for (let i = 0; i < peerName.length; i += 1) {
+    hash = (hash * 31 + peerName.charCodeAt(i)) >>> 0;
+  }
+  return DM_PEER_PALETTE[hash % DM_PEER_PALETTE.length];
+}
+
+function resolveCheckInMood(input: {
+  moodId?: string;
+  moodLabel?: string;
+  moodEmoji?: string;
+  fallbackMoodId?: MoodType;
+}): { moodId: string; moodLabel: string; moodEmoji: string } {
+  const aliasMap: Record<string, MoodType> = {
+    happy: 'happy',
+    calm: 'calm',
+    tired: 'tired',
+    sad: 'sad',
+    down: 'sad',
+    anxious: 'anxious',
+    irritable: 'anxious',
+  };
+  const rawId = input.moodId?.trim().toLowerCase();
+  if (rawId === 'excited') {
+    return {
+      moodId: 'excited',
+      moodLabel: input.moodLabel?.trim() || '超满足',
+      moodEmoji: input.moodEmoji?.trim() || '🎉',
+    };
+  }
+  if (rawId && aliasMap[rawId]) {
+    const found = MOOD_OPTIONS.find((m) => m.id === aliasMap[rawId]);
+    return {
+      moodId: aliasMap[rawId],
+      moodLabel: input.moodLabel?.trim() || found?.label || '开心',
+      moodEmoji: input.moodEmoji?.trim() || found?.emoji || '😄',
+    };
+  }
+  if (input.moodEmoji?.trim()) {
+    const byEmoji = MOOD_OPTIONS.find((m) => m.emoji === input.moodEmoji?.trim());
+    if (byEmoji) {
+      return {
+        moodId: rawId || byEmoji.id,
+        moodLabel: input.moodLabel?.trim() || byEmoji.label,
+        moodEmoji: input.moodEmoji.trim(),
+      };
+    }
+  }
+  const fallback = MOOD_OPTIONS.find((m) => m.id === (input.fallbackMoodId ?? 'happy')) ?? MOOD_OPTIONS[0];
+  return {
+    moodId: rawId || fallback.id,
+    moodLabel: input.moodLabel?.trim() || fallback.label,
+    moodEmoji: input.moodEmoji?.trim() || fallback.emoji,
+  };
 }
 
 function buildPlan(goal: FitnessGoalType, variantIndex = 0, existingId?: string): DailyMealPlan {
@@ -229,6 +294,8 @@ export interface AppContextValue {
   clearBasket: () => void;
 
   // 首页标签化筛选与心情标签
+  selectedMoodId: MoodType;
+  setSelectedMoodId: (moodId: MoodType) => void;
   moodTags: MoodTagItem[];
   addMoodTag: (label: string, hint?: string) => MoodTagItem | null;
   removeMoodTag: (id: string) => void;
@@ -264,7 +331,15 @@ export interface AppContextValue {
   }) => void;
   creatives: CreativeItem[];
   unlockCreative: (id: string) => void;
-  addCreative: (data: Omit<CreativeItem, 'id' | 'likes' | 'learners' | 'author' | 'authorAvatar'>) => void;
+  addCreative: (
+    data: Omit<
+      CreativeItem,
+      'id' | 'likes' | 'learners' | 'author' | 'authorAvatar' | 'ingredients' | 'steps'
+    > & {
+      ingredients: string[] | string;
+      steps: string[] | string;
+    }
+  ) => void;
   seasonalDishes: SeasonalDish[];
   addSeasonalDish: (data: Omit<SeasonalDish, 'id' | 'likes' | 'isOfficial' | 'author' | 'comments'>) => void;
   addSeasonalDishComment: (dishId: string, content: string) => void;
@@ -289,6 +364,17 @@ export interface AppContextValue {
   notifications: NotificationItem[];
   unreadNotificationCount: number;
   markAllNotificationsRead: () => void;
+
+  // 私信 (Direct Messages)
+  dmThreads: DirectMessageThread[];
+  unreadDmCount: number;
+  activeDmPeer: string | null;
+  setActiveDmPeer: (peerName: string | null) => void;
+  refreshDirectMessages: () => Promise<void>;
+  sendDirectMessage: (peerName: string, content: string, peerAvatar?: string) => Promise<void>;
+  markDmRead: (peerName: string) => void;
+  openDmWith: (peerName: string, peerAvatar?: string) => void;
+
   marketItems: MarketItem[];
   cart: CartItem[];
   addToCart: (item: MarketItem) => void;
@@ -317,6 +403,8 @@ export interface AppContextValue {
     imageUrl?: string;
     note: string;
     moodEmoji?: string;
+    moodId?: string;
+    moodLabel?: string;
   }) => void;
   badges: BadgeItem[];
 
@@ -347,14 +435,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getAuthToken()));
 
-  const [themeId, setThemeIdState] = useState<ThemeId>(() => {
-    const saved = readStorage<string>('theme_v2', 'modern-glass-light');
-    return THEMES.some((t) => t.id === saved) ? (saved as ThemeId) : 'modern-glass-light';
-  });
-  const [uiStyleId, setUiStyleIdState] = useState<UiStyleId>(() => {
-    const saved = readStorage<string>('style_v2', 'modern');
-    return UI_STYLES.some((s) => s.id === saved) ? (saved as UiStyleId) : 'modern';
-  });
+  // 统一采用掌饭奶油鼠尾草主题，保留 setter 签名以兼容历史调用
+  const themeId: ThemeId = 'chef-sage';
+  const uiStyleId: UiStyleId = 'chef';
 
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
   const [routeStack, setRouteStack] = useState<RouteView[]>([{ name: 'tab', tab: 'home' }]);
@@ -376,6 +459,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [basketNames, setBasketNamesState] = useState<string[]>(['番茄', '鸡蛋']);
   const [recipeIngredientFilter, setRecipeIngredientFilter] = useState<string | null>(null);
 
+  const [selectedMoodId, setSelectedMoodId] = useState<MoodType>('happy');
   const [moodTags, setMoodTags] = useState<MoodTagItem[]>(DEFAULT_MOOD_TAGS);
   const [homeFilterTags, setHomeFilterTags] = useState<HomeFilterTag[]>(DEFAULT_HOME_FILTER_TAGS);
 
@@ -397,6 +481,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [restaurants, setRestaurants] = useState<RestaurantSpot[]>(INITIAL_RESTAURANTS);
   const [posts, setPosts] = useState<CommunityPost[]>(INITIAL_POSTS);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [dmThreads, setDmThreads] = useState<DirectMessageThread[]>(INITIAL_DM_THREADS);
+  const [activeDmPeer, setActiveDmPeer] = useState<string | null>(null);
   const [marketItems] = useState<MarketItem[]>(INITIAL_MARKET_ITEMS);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [orders, setOrders] = useState<OrderItem[]>([]);
@@ -419,14 +505,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const applyHydratedState = useCallback((next: HydratedAppState) => {
-    const remoteTheme = next.themeId ?? next.profile?.themeId;
-    if (remoteTheme && THEMES.some((t) => t.id === remoteTheme)) {
-      setThemeIdState(remoteTheme);
-    }
-    const remoteStyle = next.uiStyleId ?? next.profile?.uiStyleId;
-    if (remoteStyle && UI_STYLES.some((s) => s.id === remoteStyle)) {
-      setUiStyleIdState(remoteStyle);
-    }
     setProfile(next.profile ?? DEFAULT_USER_PROFILE);
     setCustomIngredients(next.customIngredients ?? []);
     if (next.ingredients && next.ingredients.length > 0) {
@@ -448,6 +526,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRestaurants(next.restaurants ?? INITIAL_RESTAURANTS);
     setPosts(next.posts ?? []);
     setNotifications(next.notifications ?? []);
+    setDmThreads(next.dmThreads && next.dmThreads.length > 0 ? next.dmThreads : INITIAL_DM_THREADS);
+    setActiveDmPeer(null);
     setCart(next.cart ?? []);
     setOrders(next.orders ?? []);
     setDrafts(next.drafts ?? []);
@@ -571,6 +651,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearAuthToken();
     setAuthUser(null);
     setLikedSeasonalIds([]);
+    setDmThreads(INITIAL_DM_THREADS);
+    setActiveDmPeer(null);
     setGestureEnabledState(false);
     setIsLandscapeMode(false);
     setSqliteStatus(INITIAL_DB_STATUS);
@@ -588,66 +670,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [uiStyleId]
   );
 
-  // 同步 HTML 主题属性、色彩模式与状态栏颜色
+  // 同步 HTML 统一奶油鼠尾草主题属性与状态栏颜色
   useEffect(() => {
-    const colorScheme = currentTheme.isDark ? 'dark' : 'light';
     document.documentElement.dataset.theme = themeId;
-    document.documentElement.dataset.colorScheme = colorScheme;
-    document.documentElement.style.colorScheme = colorScheme;
+    document.documentElement.dataset.style = uiStyleId;
+    document.documentElement.dataset.colorScheme = 'light';
+    document.documentElement.style.colorScheme = 'light';
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute('content', currentTheme.themeColor);
     }
     writeStorage('theme_v2', themeId);
-  }, [themeId, currentTheme]);
-
-  // 同步 HTML 界面风格属性
-  useEffect(() => {
-    document.documentElement.dataset.style = uiStyleId;
     writeStorage('style_v2', uiStyleId);
-  }, [uiStyleId]);
+  }, [themeId, uiStyleId, currentTheme]);
 
-  const setThemeId = useCallback(
-    (id: ThemeId) => {
-      setThemeIdState(id);
-      setProfile((prev) => ({ ...prev, themeId: id }));
-      if (authUserRef.current) {
-        void apiClient
-          .patchProfile({ themeId: id })
-          .then((res) => {
-            if (res.profile) setProfile(res.profile);
-          })
-          .catch((err) => {
-            showToast(
-              `色盘已保存至本地，云端同步失败：${getApiErrorMessage(err, '网络异常')}`,
-              'warning'
-            );
-          });
-      }
-    },
-    [showToast]
-  );
+  // 保留主题与风格 setter 签名作为安全空操作，确保旧调用方不报错
+  const setThemeId = useCallback((_id: ThemeId) => {
+    // 主题已统一为掌饭奶油鼠尾草色系
+  }, []);
 
-  const setUiStyleId = useCallback(
-    (id: UiStyleId) => {
-      setUiStyleIdState(id);
-      setProfile((prev) => ({ ...prev, uiStyleId: id }));
-      if (authUserRef.current) {
-        void apiClient
-          .patchProfile({ uiStyleId: id })
-          .then((res) => {
-            if (res.profile) setProfile(res.profile);
-          })
-          .catch((err) => {
-            showToast(
-              `界面风格已保存至本地，云端同步失败：${getApiErrorMessage(err, '网络异常')}`,
-              'warning'
-            );
-          });
-      }
-    },
-    [showToast]
-  );
+  const setUiStyleId = useCallback((_id: UiStyleId) => {
+    // 界面风格已统一为掌饭柔暖风
+  }, []);
 
   const currentRoute = routeStack[routeStack.length - 1] ?? { name: 'tab', tab: 'home' };
 
@@ -847,17 +891,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [recipes]
   );
 
-  const recordRecipeView = useCallback(
-    (recipeId: string) => {
-      const prevRecent = recentRecipeIds;
-      const next = [recipeId, ...prevRecent.filter((id) => id !== recipeId)].slice(0, 15);
-      setRecentRecipeIds(next);
-      void apiClient.putRecentRecipes(next).catch(() => {
-        setRecentRecipeIds(prevRecent);
-      });
-    },
-    [recentRecipeIds]
-  );
+  const recentRecipeIdsRef = useRef(recentRecipeIds);
+  recentRecipeIdsRef.current = recentRecipeIds;
+
+  const recordRecipeView = useCallback((recipeId: string) => {
+    const prevRecent = recentRecipeIdsRef.current;
+    if (prevRecent[0] === recipeId) return;
+    const next = [recipeId, ...prevRecent.filter((id) => id !== recipeId)].slice(0, 15);
+    recentRecipeIdsRef.current = next;
+    setRecentRecipeIds(next);
+    void apiClient.putRecentRecipes(next).catch(() => {
+      recentRecipeIdsRef.current = prevRecent;
+      setRecentRecipeIds(prevRecent);
+    });
+  }, []);
 
   const getFridgeMatchForRecipe = useCallback(
     (recipe: Recipe) => {
@@ -1247,21 +1294,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void apiClient
         .joinChallenge(id)
         .then((res) => {
-          if (typeof res.joined === 'boolean' || typeof res.participants === 'number') {
+          const updated = res.challenge;
+          if (updated) {
             setChallenges((prev) =>
               prev.map((ch) =>
                 ch.id === id
                   ? {
                       ...ch,
-                      joined: typeof res.joined === 'boolean' ? res.joined : ch.joined,
-                      participants:
-                        typeof res.participants === 'number' ? res.participants : ch.participants,
+                      joined: updated.joined,
+                      participants: updated.participants,
                     }
                   : ch
               )
             );
           }
-          showToast(nextJoined ? `已参加「${target.title}」` : '已退出该挑战', 'success');
+          const joinedNow = updated ? updated.joined : nextJoined;
+          showToast(joinedNow ? `已参加「${target.title}」` : '已退出该挑战', 'success');
         })
         .catch((err) => {
           setChallenges(prevChallenges);
@@ -1317,6 +1365,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const unlockCreative = useCallback(
     (id: string) => {
       const prevCreatives = creatives;
+      const target = prevCreatives.find((item) => item.id === id);
+      if (!target) return;
+      if (!target.isPaid || target.unlocked) {
+        showToast('该配方已解锁，可直接学习', 'info');
+        return;
+      }
       setCreatives((prev) =>
         prev.map((item) =>
           item.id === id ? { ...item, unlocked: true, learners: item.learners + 1 } : item
@@ -1325,17 +1379,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void apiClient
         .unlockCreative(id)
         .then((res) => {
-          if (typeof res.unlocked === 'boolean' || typeof res.learners === 'number') {
+          if (res.creative) {
             setCreatives((prev) =>
-              prev.map((item) =>
-                item.id === id
-                  ? {
-                      ...item,
-                      unlocked: typeof res.unlocked === 'boolean' ? res.unlocked : item.unlocked,
-                      learners: typeof res.learners === 'number' ? res.learners : item.learners,
-                    }
-                  : item
-              )
+              prev.map((item) => (item.id === id ? res.creative! : item))
             );
           }
           showToast('已解锁该创意配方，立即开练！', 'success');
@@ -1349,10 +1395,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addCreative = useCallback(
-    (data: Omit<CreativeItem, 'id' | 'likes' | 'learners' | 'author' | 'authorAvatar'>) => {
+    (
+      data: Omit<
+        CreativeItem,
+        'id' | 'likes' | 'learners' | 'author' | 'authorAvatar' | 'ingredients' | 'steps'
+      > & {
+        ingredients: string[] | string;
+        steps: string[] | string;
+      }
+    ) => {
       const prevCreatives = creatives;
+      const parsedIngredients = parseNaturalList(data.ingredients, 'ingredients');
+      const parsedSteps = parseNaturalList(data.steps, 'steps');
       const created: CreativeItem = {
         ...data,
+        ingredients: parsedIngredients,
+        steps: parsedSteps,
+        videoUrl: data.videoUrl?.trim() || undefined,
         id: makeClientId('cr'),
         author: profile.nickname,
         authorAvatar: profile.avatarEmoji,
@@ -1492,7 +1551,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               return prev;
             });
           }
-          const serverLikes = res.likes ?? res.likesCount;
+          const serverLikes = res.likesCount;
           if (typeof serverLikes === 'number') {
             setSeasonalDishes((prev) =>
               prev.map((dish) => (dish.id === dishId ? { ...dish, likes: serverLikes } : dish))
@@ -1690,6 +1749,154 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [notifications, showToast]);
 
+  const unreadDmCount = useMemo(
+    () => dmThreads.reduce((sum, thread) => sum + thread.unreadCount, 0),
+    [dmThreads]
+  );
+
+  const refreshDirectMessages = useCallback(async () => {
+    if (!getAuthToken()) return;
+    try {
+      const res = await apiClient.getDirectMessages();
+      if (Array.isArray(res.threads)) {
+        setDmThreads(res.threads);
+      }
+    } catch {
+      // 离线或服务暂不可用时保留本地私信列表
+    }
+  }, []);
+
+  const markDmRead = useCallback((peerName: string) => {
+    const cleanPeer = peerName.trim();
+    if (!cleanPeer) return;
+    setDmThreads((prev) =>
+      prev.map((thread) =>
+        thread.peerName === cleanPeer
+          ? {
+              ...thread,
+              unreadCount: 0,
+              messages: thread.messages.map((m) => ({ ...m, read: true })),
+            }
+          : thread
+      )
+    );
+    if (getAuthToken()) {
+      void apiClient
+        .markDirectMessageRead(cleanPeer)
+        .then((res) => {
+          if (Array.isArray(res.threads)) {
+            setDmThreads(res.threads);
+          }
+        })
+        .catch(() => {
+          // 离线兜底保持本地已读状态
+        });
+    }
+  }, []);
+
+  const sendDirectMessage = useCallback(
+    async (peerName: string, content: string, peerAvatar?: string) => {
+      const cleanPeer = peerName.trim();
+      const cleanContent = content.trim();
+      if (!cleanPeer || !cleanContent) return;
+
+      const nowLabel = new Date().toLocaleTimeString('zh-CN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const existingThread = dmThreads.find((t) => t.peerName === cleanPeer);
+      const avatar = peerAvatar?.trim() || existingThread?.peerAvatar || '🧑‍🍳';
+      const color = existingThread?.peerColor || pickDmPeerColor(cleanPeer);
+
+      const optimisticMsg: DirectMessage = {
+        id: makeClientId('dm'),
+        peerName: cleanPeer,
+        peerAvatar: avatar,
+        sender: 'me',
+        content: cleanContent,
+        createdAt: nowLabel,
+        read: true,
+      };
+
+      setDmThreads((prev) => {
+        const hit = prev.find((t) => t.peerName === cleanPeer);
+        if (hit) {
+          const updated: DirectMessageThread = {
+            ...hit,
+            lastMessage: cleanContent,
+            lastTime: nowLabel,
+            unreadCount: 0,
+            messages: [...hit.messages.map((m) => ({ ...m, read: true })), optimisticMsg],
+          };
+          return [updated, ...prev.filter((t) => t.peerName !== cleanPeer)];
+        }
+        const created: DirectMessageThread = {
+          peerName: cleanPeer,
+          peerAvatar: avatar,
+          peerColor: color,
+          lastMessage: cleanContent,
+          lastTime: nowLabel,
+          unreadCount: 0,
+          messages: [optimisticMsg],
+        };
+        return [created, ...prev];
+      });
+
+      if (!getAuthToken()) return;
+
+      try {
+        const res = await apiClient.sendDirectMessage({
+          peerName: cleanPeer,
+          content: cleanContent,
+          peerAvatar: avatar,
+          peerColor: color,
+        });
+        if (Array.isArray(res.threads)) {
+          setDmThreads(res.threads);
+        }
+      } catch {
+        // 离线兜底：保留本地已发送消息，不打断用户演示
+        showToast('私信已在本地发出（离线模式）', 'info');
+      }
+    },
+    [dmThreads, showToast]
+  );
+
+  const openDmWith = useCallback(
+    (peerName: string, peerAvatar?: string) => {
+      const cleanPeer = peerName.trim();
+      if (!cleanPeer) return;
+      setDmThreads((prev) => {
+        const exists = prev.find((t) => t.peerName === cleanPeer);
+        if (exists) {
+          return prev.map((t) =>
+            t.peerName === cleanPeer
+              ? {
+                  ...t,
+                  unreadCount: 0,
+                  messages: t.messages.map((m) => ({ ...m, read: true })),
+                }
+              : t
+          );
+        }
+        const created: DirectMessageThread = {
+          peerName: cleanPeer,
+          peerAvatar: peerAvatar?.trim() || '🧑‍🍳',
+          peerColor: pickDmPeerColor(cleanPeer),
+          lastMessage: '打个招呼，交换拿手好菜吧～',
+          lastTime: '刚刚',
+          unreadCount: 0,
+          messages: [],
+        };
+        return [created, ...prev];
+      });
+      setActiveDmPeer(cleanPeer);
+      markDmRead(cleanPeer);
+      navigate({ name: 'messages', peerName: cleanPeer });
+    },
+    [markDmRead, navigate]
+  );
+
   const addToCart = useCallback(
     (item: MarketItem) => {
       const prevCart = cart;
@@ -1822,8 +2029,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         [category]: exists ? prev[category].filter((x) => x !== id) : [id, ...prev[category]],
       }));
-      if (!exists && category === 'mealPlans' && extraPlan) {
-        setSavedMealPlanRecords((prev) => ({ ...prev, [extraPlan.id]: extraPlan }));
+      if (category === 'mealPlans') {
+        if (!exists) {
+          if (extraPlan) {
+            setSavedMealPlanRecords((prev) => ({ ...prev, [id]: extraPlan }));
+          }
+        } else if (!likes.mealPlans.includes(id)) {
+          setSavedMealPlanRecords((prev) => {
+            if (!prev[id]) return prev;
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
+        }
       }
       void apiClient
         .toggleFavoriteOrLike({
@@ -1841,7 +2059,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '收藏状态同步失败，已恢复'), 'warning');
         });
     },
-    [favorites, savedMealPlanRecords, showToast]
+    [favorites, likes, savedMealPlanRecords, showToast]
   );
 
   const isLiked = useCallback(
@@ -1854,18 +2072,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const prevLikes = likes;
       const prevSavedPlans = savedMealPlanRecords;
       const prevPosts = posts;
+      const prevChallenges = challenges;
       const exists = prevLikes[category].includes(id);
       setLikes((prev) => ({
         ...prev,
         [category]: exists ? prev[category].filter((x) => x !== id) : [id, ...prev[category]],
       }));
-      if (!exists && category === 'mealPlans' && extraPlan) {
-        setSavedMealPlanRecords((prev) => ({ ...prev, [extraPlan.id]: extraPlan }));
+      if (category === 'mealPlans') {
+        if (!exists) {
+          if (extraPlan) {
+            setSavedMealPlanRecords((prev) => ({ ...prev, [id]: extraPlan }));
+          }
+        } else if (!favorites.mealPlans.includes(id)) {
+          setSavedMealPlanRecords((prev) => {
+            if (!prev[id]) return prev;
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
+        }
       }
       if (category === 'notes') {
         setPosts((prev) =>
           prev.map((p) =>
             p.id === id ? { ...p, likes: Math.max(0, p.likes + (exists ? -1 : 1)) } : p
+          )
+        );
+      }
+      if (category === 'challenges') {
+        setChallenges((prev) =>
+          prev.map((ch) =>
+            ch.id === id ? { ...ch, likes: Math.max(0, ch.likes + (exists ? -1 : 1)) } : ch
           )
         );
       }
@@ -1876,16 +2113,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           targetId: id,
           extraPlan,
         })
+        .then((res) => {
+          if (category === 'challenges' && typeof res.likesCount === 'number') {
+            setChallenges((prev) =>
+              prev.map((ch) => (ch.id === id ? { ...ch, likes: res.likesCount! } : ch))
+            );
+          }
+        })
         .catch((err) => {
           setLikes(prevLikes);
           setSavedMealPlanRecords(prevSavedPlans);
           if (category === 'notes') {
             setPosts(prevPosts);
           }
+          if (category === 'challenges') {
+            setChallenges(prevChallenges);
+          }
           showToast(getApiErrorMessage(err, '点赞同步失败，请稍后重试'), 'warning');
         });
     },
-    [likes, posts, savedMealPlanRecords, showToast]
+    [challenges, favorites, likes, posts, savedMealPlanRecords, showToast]
   );
 
   const addCheckIn = useCallback(
@@ -1896,8 +2143,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       imageUrl?: string;
       note: string;
       moodEmoji?: string;
+      moodId?: string;
+      moodLabel?: string;
     }) => {
       const prevCheckIns = checkIns;
+      const mood = resolveCheckInMood({
+        moodId: data.moodId,
+        moodLabel: data.moodLabel,
+        moodEmoji: data.moodEmoji,
+        fallbackMoodId: selectedMoodId,
+      });
       const rec: CheckInRecord = {
         id: makeClientId('chk'),
         recipeId: data.recipeId,
@@ -1905,7 +2160,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         art: data.art,
         imageUrl: data.imageUrl,
         note: data.note,
-        moodEmoji: data.moodEmoji ?? '🎉',
+        moodEmoji: mood.moodEmoji,
+        moodId: mood.moodId,
+        moodLabel: mood.moodLabel,
         createdAt: '刚刚',
       };
       setCheckIns((prev) => [rec, ...prev]);
@@ -1915,14 +2172,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (res.checkIn && res.checkIn.id !== rec.id) {
             setCheckIns((prev) => prev.map((c) => (c.id === rec.id ? res.checkIn! : c)));
           }
-          showToast('做饭打卡成功！勋章进度 +1', 'success');
+          showToast(`做饭打卡成功！已记录「${mood.moodLabel}」好心情`, 'success');
         })
         .catch((err) => {
           setCheckIns(prevCheckIns);
           showToast(getApiErrorMessage(err, '打卡保存失败，请稍后重试'), 'warning');
         });
     },
-    [checkIns, showToast]
+    [checkIns, selectedMoodId, showToast]
   );
 
   const badges = useMemo<BadgeItem[]>(() => {
@@ -2214,6 +2471,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleBasketItem,
     setBasketNames,
     clearBasket,
+    selectedMoodId,
+    setSelectedMoodId,
     moodTags,
     addMoodTag,
     removeMoodTag,
@@ -2251,6 +2510,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notifications,
     unreadNotificationCount,
     markAllNotificationsRead,
+    dmThreads,
+    unreadDmCount,
+    activeDmPeer,
+    setActiveDmPeer,
+    refreshDirectMessages,
+    sendDirectMessage,
+    markDmRead,
+    openDmWith,
     marketItems,
     cart,
     addToCart,

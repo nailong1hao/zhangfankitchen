@@ -9,6 +9,7 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  Sparkles,
   Star,
   Users,
   Utensils,
@@ -17,6 +18,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { SEASONING_PRESETS } from '../data/mockData';
 import { FoodArt } from '../components/FoodArt';
+import { SubPageHeader } from '../components/common/SubPageHeader';
 import { CookwareIllustration, type GameCookware } from '../components/kitchen/CookwareIllustration';
 import type { Recipe } from '../types';
 
@@ -30,13 +32,33 @@ const COOKWARES: Array<{ id: GameCookware; label: string; tip: string }> = [
   { id: '汤锅', label: '汤锅', tip: '慢炖暖汤 / 清蒸' },
 ];
 
+const MIN_SERVINGS = 1;
+const MAX_SERVINGS = 8;
+
+function clampServings(val: number): number {
+  if (!Number.isFinite(val)) return MIN_SERVINGS;
+  return Math.min(MAX_SERVINGS, Math.max(MIN_SERVINGS, Math.round(val)));
+}
+
 interface SelectedSeasoning {
   id: string;
   name: string;
   emoji: string;
   label: string;
   amount: string;
+  spoons: number;
+  spoonType: 'tsp' | 'tbsp';
+  gramHint: string;
 }
+
+const JAR_PALETTE: Record<string, { cap: string; body: string; ring: string }> = {
+  chili: { cap: '#DF9B63', body: '#F7E7D8', ring: '#C98249' },
+  salt: { cap: '#A9C283', body: '#EEF3E5', ring: '#88A362' },
+  soy: { cap: '#D4A876', body: '#F3E9DB', ring: '#B58958' },
+  oyster: { cap: '#9CB787', body: '#E8EFE2', ring: '#7D9968' },
+  sugar: { cap: '#ECCF77', body: '#FBF3D7', ring: '#D4B558' },
+  pepper: { cap: '#A9B0A4', body: '#EEF0EC', ring: '#8A9285' },
+};
 
 export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredientNames }) => {
   const {
@@ -90,22 +112,36 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
   }, [basketNames, fridgeItems, ingredients, initialIngredientNames]);
 
   const [inPotNames, setInPotNames] = useState<string[]>(() => {
-    const seed = initialIngredientNames && initialIngredientNames.length > 0 ? initialIngredientNames : basketNames;
+    const seed =
+      initialIngredientNames && initialIngredientNames.length > 0 ? initialIngredientNames : basketNames;
     return seed.slice(0, 4);
   });
 
   const [cookwareIndex, setCookwareIndex] = useState(1); // 默认 炒锅
   const currentCookware = COOKWARES[cookwareIndex].id;
 
-  const [servings, setServings] = useState<number>(() => Math.min(6, Math.max(1, profile.defaultServings || 2)));
+  const [servings, setServings] = useState<number>(() => clampServings(profile.defaultServings || 2));
+  const [servingsDraft, setServingsDraft] = useState<string>(() =>
+    String(clampServings(profile.defaultServings || 2))
+  );
 
-  // 调料已选状态
+  // 调料已选状态（默认含 1 小勺食盐）
   const [selectedSeasonings, setSelectedSeasonings] = useState<Record<string, SelectedSeasoning>>({
-    salt: { id: 'salt', name: '食盐', emoji: '🧂', label: '适中', amount: '1/2 盐勺' },
+    salt: {
+      id: 'salt',
+      name: '食盐',
+      emoji: '🧂',
+      label: '适中',
+      amount: '1小勺（约3g）',
+      spoons: 1,
+      spoonType: 'tsp',
+      gramHint: '约3g',
+    },
   });
 
-  // 2-5 调料用量提示弹窗
+  // 调料用量设定弹窗 + 自定义勺数数字输入
   const [activeSeasoningId, setActiveSeasoningId] = useState<string | null>(null);
+  const [customSpoonInput, setCustomSpoonInput] = useState('1');
   const activeSeasoning = useMemo(
     () => SEASONING_PRESETS.find((s) => s.id === activeSeasoningId) ?? null,
     [activeSeasoningId]
@@ -130,6 +166,31 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
     [availableIngredients, inPotNames]
   );
 
+  const updateServings = (nextVal: number) => {
+    const clamped = clampServings(nextVal);
+    setServings(clamped);
+    setServingsDraft(String(clamped));
+  };
+
+  const handleServingsInputChange = (raw: string) => {
+    const digitsOnly = raw.replace(/[^\d]/g, '').slice(0, 2);
+    setServingsDraft(digitsOnly);
+    if (!digitsOnly) return;
+    const parsed = Number(digitsOnly);
+    if (Number.isFinite(parsed) && parsed >= MIN_SERVINGS) {
+      const clamped = clampServings(parsed);
+      setServings(clamped);
+      if (parsed > MAX_SERVINGS) setServingsDraft(String(MAX_SERVINGS));
+    }
+  };
+
+  const handleServingsInputBlur = () => {
+    const parsed = Number(servingsDraft);
+    const clamped = Number.isFinite(parsed) && parsed >= MIN_SERVINGS ? clampServings(parsed) : servings;
+    setServings(clamped);
+    setServingsDraft(String(clamped));
+  };
+
   const togglePotIngredient = (name: string) => {
     setInPotNames((prev) =>
       prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]
@@ -140,9 +201,15 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
     setCookwareIndex((idx) => (idx + dir + COOKWARES.length) % COOKWARES.length);
   };
 
+  const openSeasoningModal = (presetId: string) => {
+    const existing = selectedSeasonings[presetId];
+    setCustomSpoonInput(existing ? String(existing.spoons) : '1');
+    setActiveSeasoningId(presetId);
+  };
+
   const handleSelectSeasoningOption = (
     preset: (typeof SEASONING_PRESETS)[number],
-    opt: { label: string; amount: string; desc: string }
+    opt: (typeof SEASONING_PRESETS)[number]['options'][number]
   ) => {
     setSelectedSeasonings((prev) => ({
       ...prev,
@@ -152,10 +219,42 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
         emoji: preset.emoji,
         label: opt.label,
         amount: opt.amount,
+        spoons: opt.spoons,
+        spoonType: opt.spoonType,
+        gramHint: opt.gramHint,
       },
     }));
     setActiveSeasoningId(null);
     showToast(`已选用 ${preset.name}（${opt.label} · ${opt.amount}）`, 'success');
+  };
+
+  const handleApplyCustomSpoon = (preset: (typeof SEASONING_PRESETS)[number]) => {
+    const parsed = Number(customSpoonInput);
+    const safeSpoons = Number.isFinite(parsed) ? Math.min(6, Math.max(0.5, Math.round(parsed * 2) / 2)) : 1;
+    const firstOpt = preset.options[0];
+    const spoonType = firstOpt?.spoonType ?? 'tsp';
+    const isLiquid = /ml/.test(firstOpt?.gramHint ?? '');
+    const perSpoonUnit = spoonType === 'tbsp' ? (isLiquid ? 10 : 12) : isLiquid ? 5 : 3;
+    const estWeight = Math.round(safeSpoons * perSpoonUnit * 10) / 10;
+    const unitLabel = spoonType === 'tbsp' ? '大勺' : '小勺';
+    const gramHint = `约${estWeight}${isLiquid ? 'ml' : 'g'}`;
+    const amount = `${safeSpoons}${unitLabel}（${gramHint}）`;
+
+    setSelectedSeasonings((prev) => ({
+      ...prev,
+      [preset.id]: {
+        id: preset.id,
+        name: preset.name,
+        emoji: preset.emoji,
+        label: `${safeSpoons}${unitLabel}`,
+        amount,
+        spoons: safeSpoons,
+        spoonType,
+        gramHint,
+      },
+    }));
+    setActiveSeasoningId(null);
+    showToast(`已设定 ${preset.name} · ${amount}`, 'success');
   };
 
   const handleRemoveSeasoning = (id: string) => {
@@ -213,7 +312,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
         matchedIngredients: top.matched,
         alternatives: scored.slice(1, 3).map((s) => s.recipe),
       });
-    }, 1100);
+    }, 950);
   };
 
   const selectedSeasoningList = Object.values(selectedSeasonings);
@@ -221,82 +320,64 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
   // 共享：锅具控制台面板
   const renderCookwareStage = (compact: boolean) => (
     <div
-      className={`zf-card ${compact ? 'p-2' : 'p-3'} flex flex-col justify-between relative overflow-hidden`}
-      style={{ backgroundColor: 'var(--bg-card)' }}
+      className={`bg-white rounded-[22px] border border-[#E8EFE3] shadow-[0_3px_14px_rgba(66,72,63,0.04)] ${
+        compact ? 'p-2.5' : 'p-3.5'
+      } flex flex-col justify-between relative overflow-hidden`}
     >
-      {/* 锅具名称与人数（严格防折行与裁切） */}
+      {/* 锅具名称与可编辑人数 (1–8人) */}
       <div className="flex items-center justify-between gap-1.5 min-w-0">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span
-            className="text-[10px] font-semibold px-2 py-0.5 shrink-0 whitespace-nowrap"
-            style={{
-              backgroundColor: 'var(--brand)',
-              color: 'var(--text-on-brand, #FFFFFF)',
-              borderRadius: 'var(--r-chip)',
-            }}
-          >
+          <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#91A982] text-white shrink-0 whitespace-nowrap">
             {currentCookware}
           </span>
-          <span
-            className={`${compact ? 'text-[10px]' : 'text-[11px]'} truncate`}
-            style={{ color: 'var(--text-secondary)' }}
-          >
+          <span className={`${compact ? 'text-[10px]' : 'text-[11px]'} text-[#687063] truncate`}>
             {COOKWARES[cookwareIndex].tip}
           </span>
         </div>
 
-        {/* 用餐人数调节器 */}
-        <div
-          className="flex items-center gap-1 px-1.5 py-0.5 shrink-0 whitespace-nowrap"
-          style={{
-            backgroundColor: 'var(--bg-page)',
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--r-chip)',
-          }}
-        >
-          <Users className="w-3 h-3 shrink-0" style={{ color: 'var(--brand)' }} />
+        {/* 用餐人数调节器（支持 -/+ 与直接数字输入 1–8 人） */}
+        <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] shrink-0 whitespace-nowrap">
+          <Users className="w-3 h-3 text-[#6E8760] shrink-0" />
           <button
             type="button"
             aria-label="减少人数"
-            onClick={() => setServings((s) => Math.max(1, s - 1))}
-            className="w-5 h-5 flex items-center justify-center cursor-pointer shrink-0"
-            style={{
-              backgroundColor: 'var(--bg-soft)',
-              color: 'var(--text-primary)',
-              borderRadius: 'var(--r-chip)',
-            }}
+            disabled={servings <= MIN_SERVINGS}
+            onClick={() => updateServings(servings - 1)}
+            className="w-5 h-5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] disabled:opacity-40 text-[#42483F] flex items-center justify-center cursor-pointer shrink-0"
           >
             <Minus className="w-3 h-3" />
           </button>
-          <span
-            className="zf-num text-[11px] font-bold min-w-[26px] text-center whitespace-nowrap"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            {servings}人
-          </span>
+          <input
+            type="number"
+            inputMode="numeric"
+            aria-label="用餐人数（1至8人）"
+            min={MIN_SERVINGS}
+            max={MAX_SERVINGS}
+            value={servingsDraft}
+            onChange={(e) => handleServingsInputChange(e.target.value)}
+            onBlur={handleServingsInputBlur}
+            className="zf-num w-6 text-center text-[11.5px] font-bold text-[#42483F] bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          />
+          <span className="text-[10.5px] text-[#687063] -ml-1">人</span>
           <button
             type="button"
             aria-label="增加人数"
-            onClick={() => setServings((s) => Math.min(6, s + 1))}
-            className="w-5 h-5 flex items-center justify-center cursor-pointer shrink-0"
-            style={{
-              backgroundColor: 'var(--bg-soft)',
-              color: 'var(--text-primary)',
-              borderRadius: 'var(--r-chip)',
-            }}
+            disabled={servings >= MAX_SERVINGS}
+            onClick={() => updateServings(servings + 1)}
+            className="w-5 h-5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] disabled:opacity-40 text-[#42483F] flex items-center justify-center cursor-pointer shrink-0"
           >
             <Plus className="w-3 h-3" />
           </button>
         </div>
       </div>
 
-      {/* 左右切换 + 极简器皿插画 */}
+      {/* 左右轮转 + 软萌黏土厨具插画 */}
       <div className="relative flex items-center justify-center">
         <button
           type="button"
           aria-label="上一个锅具"
           onClick={() => cycleCookware(-1)}
-          className="zf-btn-secondary w-7 h-7 flex items-center justify-center shrink-0 cursor-pointer z-10"
+          className="w-7 h-7 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] flex items-center justify-center shrink-0 cursor-pointer z-10 transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -315,14 +396,14 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
           type="button"
           aria-label="下一个锅具"
           onClick={() => cycleCookware(1)}
-          className="zf-btn-secondary w-7 h-7 flex items-center justify-center shrink-0 cursor-pointer z-10"
+          className="w-7 h-7 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] flex items-center justify-center shrink-0 cursor-pointer z-10 transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* 锅具三选一：烤箱 / 炒锅 / 汤锅 */}
-      <div className="grid grid-cols-3 gap-1.5 mt-1">
+      {/* 3 种常用锅具三选一：烤箱 / 炒锅 / 汤锅 */}
+      <div className="grid grid-cols-3 gap-1.5 mt-1 bg-[#E8EFE3]/70 p-1 rounded-full">
         {COOKWARES.map((cw, idx) => {
           const active = idx === cookwareIndex;
           return (
@@ -330,8 +411,10 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
               key={cw.id}
               type="button"
               onClick={() => setCookwareIndex(idx)}
-              className={`py-1.5 text-xs font-semibold justify-center cursor-pointer ${
-                active ? 'zf-chip-active' : 'zf-chip'
+              className={`py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                active
+                  ? 'bg-white text-[#42483F] shadow-xs'
+                  : 'text-[#687063] hover:text-[#42483F]'
               }`}
             >
               {cw.label}
@@ -340,28 +423,13 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
         })}
       </div>
 
-      {/* 烹饪中遮罩 */}
+      {/* 烹饪中柔和遮罩 */}
       {isCooking && (
-        <div
-          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 animate-zf-fade"
-          style={{
-            backgroundColor: 'var(--glass-bg-strong, var(--nav-bg))',
-            backdropFilter: 'blur(12px)',
-          }}
-        >
-          <div
-            className="w-10 h-10 flex items-center justify-center animate-pulse"
-            style={{
-              backgroundColor: 'var(--brand)',
-              color: 'var(--text-on-brand, #FFFFFF)',
-              borderRadius: 'var(--r-btn)',
-            }}
-          >
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-[#FAFAF6]/92 backdrop-blur-sm animate-zf-fade">
+          <div className="w-11 h-11 rounded-full bg-[#E99A68] text-white flex items-center justify-center animate-pulse shadow-md">
             <Flame className="w-5 h-5" />
           </div>
-          <p className="text-xs font-semibold px-4 text-center" style={{ color: 'var(--brand-strong)' }}>
-            {cookingHint}
-          </p>
+          <p className="text-xs font-bold text-[#42483F] px-4 text-center">{cookingHint}</p>
         </div>
       )}
     </div>
@@ -369,20 +437,15 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
 
   // 共享：食材投料区
   const renderIngredientTray = (compact: boolean) => (
-    <div className={`zf-card ${compact ? 'p-2.5' : 'p-3'} space-y-2`}>
+    <div
+      className={`bg-white rounded-[22px] border border-[#E8EFE3] shadow-[0_2px_10px_rgba(66,72,63,0.03)] ${
+        compact ? 'p-2.5' : 'p-3.5'
+      } space-y-2`}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-            食材投料台
-          </span>
-          <span
-            className="zf-num text-[10px] font-semibold px-1.5 py-0.5 shrink-0"
-            style={{
-              backgroundColor: 'var(--brand-soft)',
-              color: 'var(--brand-strong)',
-              borderRadius: 'var(--r-chip)',
-            }}
-          >
+          <span className="text-[13px] font-bold text-[#42483F] truncate">食材投料台</span>
+          <span className="zf-num text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] shrink-0">
             已选 {inPotNames.length}
           </span>
         </div>
@@ -390,15 +453,18 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
           <button
             type="button"
             onClick={() => setInPotNames([])}
-            className="inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer shrink-0"
-            style={{ color: 'var(--text-muted)' }}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8A9185] hover:text-[#C8643B] cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3 h-3" /> 清空
           </button>
         )}
       </div>
 
-      <div className={`flex flex-wrap gap-2 pt-1 ${compact ? 'max-h-[92px] overflow-y-auto no-scrollbar' : ''}`}>
+      <div
+        className={`flex flex-wrap gap-2 pt-0.5 ${
+          compact ? 'max-h-[92px] overflow-y-auto no-scrollbar' : ''
+        }`}
+      >
         {availableIngredients.map((item) => {
           const picked = inPotNames.includes(item.name);
           return (
@@ -412,12 +478,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                     e.stopPropagation();
                     togglePotIngredient(item.name);
                   }}
-                  className="absolute -top-1.5 -left-1.5 z-10 w-4 h-4 flex items-center justify-center cursor-pointer transition-transform active:scale-90"
-                  style={{
-                    backgroundColor: 'var(--danger)',
-                    color: 'var(--text-on-brand, #FFFFFF)',
-                    borderRadius: '9999px',
-                  }}
+                  className="absolute -top-1.5 -left-1.5 z-10 w-4 h-4 rounded-full bg-[#D96B52] text-white flex items-center justify-center cursor-pointer transition-transform active:scale-90 shadow-xs"
                 >
                   <X className="w-2.5 h-2.5" strokeWidth={2.8} />
                 </button>
@@ -425,21 +486,16 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
               <button
                 type="button"
                 onClick={() => togglePotIngredient(item.name)}
-                className={`px-2 py-1 text-xs font-medium cursor-pointer ${
-                  picked ? 'zf-chip-active pl-2.5' : 'zf-chip'
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer border transition-all ${
+                  picked
+                    ? 'bg-[#91A982] text-white border-[#91A982] pl-3 shadow-xs'
+                    : 'bg-[#FAFAF6] text-[#42483F] border-[#E8EFE3] hover:border-[#91A982]/60'
                 }`}
               >
                 <span>{item.emoji}</span>
                 <span className="whitespace-nowrap">{item.name}</span>
                 {item.source === 'fridge' && !picked && (
-                  <span
-                    className="text-[9px] px-1"
-                    style={{
-                      backgroundColor: 'var(--success-soft)',
-                      color: 'var(--success)',
-                      borderRadius: 'var(--r-chip)',
-                    }}
-                  >
+                  <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-[#E8EFE3] text-[#5B7350]">
                     库存
                   </span>
                 )}
@@ -452,134 +508,136 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
     </div>
   );
 
-  // 共享：调料架（2-5）
+  // 共享：奶油木搁板立体调料架
   const renderSeasoningRack = (compact: boolean) => (
-    <div className={`zf-card ${compact ? 'p-2.5' : 'p-3'} space-y-2`}>
+    <div
+      className={`bg-white rounded-[22px] border border-[#E8EFE3] shadow-[0_2px_10px_rgba(66,72,63,0.03)] ${
+        compact ? 'p-2.5' : 'p-3.5'
+      } space-y-2.5`}
+    >
       <div className="flex items-center justify-between">
-        <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-          调料架 · 单击设定精准用量
+        <span className="text-[13px] font-bold text-[#42483F]">
+          立体调料架 · 点击设定勺量与克数
         </span>
-        <span className="zf-num text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        <span className="zf-num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FDF1E8] text-[#A45D41]">
           已选 {selectedSeasoningList.length} 种
         </span>
       </div>
 
-      <div className={`grid ${compact ? 'grid-cols-3 sm:grid-cols-6 gap-1.5' : 'grid-cols-3 gap-2'}`}>
-        {SEASONING_PRESETS.map((preset) => {
-          const chosen = selectedSeasonings[preset.id];
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => setActiveSeasoningId(preset.id)}
-              className={`relative flex flex-col items-center justify-center transition-colors cursor-pointer min-w-0 ${
-                compact ? 'py-1.5 px-1 gap-0.5' : 'py-2.5 px-2 gap-1'
-              }`}
+      <div className="space-y-2">
+        {[SEASONING_PRESETS.slice(0, 3), SEASONING_PRESETS.slice(3, 6)].map((row, rowIdx) => (
+          <div key={rowIdx} className="relative pt-1">
+            <div className="grid grid-cols-3 gap-2 px-1 relative z-10 items-end">
+              {row.map((preset) => {
+                const chosen = selectedSeasonings[preset.id];
+                const style = JAR_PALETTE[preset.id] ?? JAR_PALETTE.salt;
+
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => openSeasoningModal(preset.id)}
+                    className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
+                  >
+                    {chosen && (
+                      <span className="absolute -top-1.5 right-1 z-20 px-1.5 h-4 rounded-full bg-[#E99A68] text-white text-[9px] font-bold flex items-center justify-center shadow-xs border border-white">
+                        <Check className="w-2.5 h-2.5 mr-0.5" strokeWidth={2.8} />
+                        {chosen.label}
+                      </span>
+                    )}
+
+                    {/* 3D 软萌罐盖 */}
+                    <div
+                      className={`${
+                        compact ? 'w-[56px] h-[9px]' : 'w-[64px] h-[10px]'
+                      } rounded-t-[8px] rounded-b-[3px] border-b shadow-[inset_0_2px_2px_rgba(255,255,255,0.45)]`}
+                      style={{
+                        backgroundColor: style.cap,
+                        borderColor: style.ring,
+                      }}
+                    />
+
+                    {/* 3D 圆柱罐身 */}
+                    <div
+                      className={`w-full max-w-[78px] ${
+                        compact ? 'py-1.5 px-1' : 'py-2 px-1.5'
+                      } rounded-b-[12px] border flex flex-col items-center justify-center transition-transform group-hover:scale-[1.03] shadow-[0_3px_6px_rgba(66,72,63,0.08)] ${
+                        chosen ? 'ring-2 ring-[#E99A68]/65' : ''
+                      }`}
+                      style={{
+                        backgroundColor: style.body,
+                        borderColor: chosen ? '#E99A68' : '#D5D0C4',
+                      }}
+                    >
+                      <div className="w-full rounded-[7px] bg-[#FAF8F2]/92 border border-[#DFD8CA]/80 py-1 px-1 flex flex-col items-center leading-tight">
+                        <div className="flex items-center gap-0.5">
+                          <span className="text-xs leading-none">{preset.emoji}</span>
+                          <span className="text-[11px] font-bold text-[#42483F] whitespace-nowrap">
+                            {preset.name}
+                          </span>
+                        </div>
+                        <span className="zf-num text-[9px] font-semibold text-[#A45D41] mt-0.5 truncate max-w-full">
+                          {chosen ? chosen.gramHint : '点此调量'}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 柔和木质搁板 */}
+            <div
+              className="mx-0.5 -mt-1 h-[9px] rounded-[5px] border-t border-white/50 border-b-2 shadow-[0_3px_6px_rgba(66,72,63,0.12)]"
               style={{
-                backgroundColor: chosen ? 'var(--brand-soft)' : 'var(--bg-page)',
-                border: `var(--border-w) solid ${chosen ? 'var(--brand)' : 'var(--border)'}`,
-                borderRadius: 'var(--r-btn)',
+                background: 'linear-gradient(180deg, #E3C9A5 0%, #CFAF84 100%)',
+                borderBottomColor: '#B89467',
               }}
-            >
-              {chosen && (
-                <span
-                  className="absolute top-1 right-1 w-3.5 h-3.5 flex items-center justify-center"
-                  style={{
-                    backgroundColor: 'var(--brand)',
-                    color: 'var(--text-on-brand, #FFFFFF)',
-                    borderRadius: 'var(--r-chip)',
-                  }}
-                >
-                  <Check className="w-2.5 h-2.5" strokeWidth={2.8} />
-                </span>
-              )}
-              <span className={compact ? 'text-base leading-none' : 'text-xl leading-none'}>{preset.emoji}</span>
-              <span className="text-[11px] font-semibold whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
-                {preset.name}
-              </span>
-              <span
-                className="text-[9px] truncate max-w-full px-1 whitespace-nowrap"
-                style={{
-                  color: chosen ? 'var(--brand-strong)' : 'var(--text-muted)',
-                  backgroundColor: chosen ? 'var(--bg-card)' : 'transparent',
-                  borderRadius: 'var(--r-chip)',
-                }}
-              >
-                {chosen ? chosen.label : '选择'}
-              </span>
-            </button>
-          );
-        })}
+            />
+          </div>
+        ))}
       </div>
     </div>
   );
 
   return (
-    <div className="relative flex flex-col h-full overflow-hidden" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* 顶栏 */}
-      <header
-        className={`shrink-0 pt-safe px-3.5 ${isLandscapeMode ? 'pb-2' : 'pb-2.5'} border-b flex items-center justify-between gap-2`}
-        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
+    <div className="relative flex flex-col h-full overflow-hidden bg-[#FAFAF6]">
+      {/* 统一二级页顶栏（单一标准 ChevronLeft 返回按钮） */}
+      <SubPageHeader
+        title="趣味烹饪搭配实验台"
+        subtitle={isLandscapeMode ? undefined : '选锅具 · 投食材 · 调克数 · 匹配专属食谱'}
+        onBack={goBack}
+        rightSlot={
           <button
             type="button"
-            onClick={goBack}
-            aria-label="返回"
-            className="zf-btn-secondary w-8 h-8 flex items-center justify-center shrink-0 cursor-pointer"
+            onClick={() => setIsLandscapeMode(!isLandscapeMode)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#5B7350] text-[11px] font-bold cursor-pointer transition-colors"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <RotateCw className="w-3.5 h-3.5" />
+            <span>{isLandscapeMode ? '竖屏' : '横屏'}</span>
           </button>
-          <div className="min-w-0">
-            {!isLandscapeMode && <div className="zf-eyebrow">KITCHEN LAB</div>}
-            <h1 className="zf-display text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-              趣味烹饪搭配实验台
-            </h1>
-          </div>
-        </div>
+        }
+      />
 
-        {/* 一键竖屏/横屏切换 */}
-        <button
-          type="button"
-          onClick={() => setIsLandscapeMode(!isLandscapeMode)}
-          className="zf-btn-secondary shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
-          style={{
-            backgroundColor: 'var(--brand-soft)',
-            borderColor: 'var(--brand)',
-            color: 'var(--brand-strong)',
-          }}
-        >
-          <RotateCw className="w-3.5 h-3.5" />
-          {isLandscapeMode ? '切换竖屏' : '切换横屏'}
-        </button>
-      </header>
-
-      {/* 主体：支持竖屏与横屏两套布局（390x844 与 844x390 均零挤压零裁切） */}
+      {/* 主体：支持竖屏与横屏两套布局 */}
       {isLandscapeMode ? (
         <div className="flex-1 min-h-0 flex flex-col sm:grid sm:grid-cols-12 gap-2.5 p-2.5 sm:p-3 overflow-y-auto sm:overflow-hidden no-scrollbar">
-          {/* 窄屏 <640px 横屏保护提示条 */}
-          <div
-            className="sm:hidden shrink-0 px-3 py-1.5 text-[11px] font-medium flex items-center justify-between gap-2"
-            style={{
-              backgroundColor: 'var(--bg-soft)',
-              border: '1px solid var(--border-strong)',
-              borderRadius: 'var(--r-btn)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <span>紧凑工作台已启用 · 横置手机或宽屏下自动展开双栏</span>
+          <div className="sm:hidden shrink-0 px-3 py-1.5 rounded-[14px] bg-[#E8EFE3] text-[#5B7350] text-[11px] font-medium">
+            紧凑工作台已启用 · 横置手机或宽屏下自动展开双栏
           </div>
 
           <div className="sm:col-span-5 flex flex-col justify-between gap-2 shrink-0 sm:min-h-0">
-            <div className="sm:flex-1 sm:min-h-0 flex flex-col justify-center">{renderCookwareStage(true)}</div>
+            <div className="sm:flex-1 sm:min-h-0 flex flex-col justify-center">
+              {renderCookwareStage(true)}
+            </div>
             <button
               type="button"
               disabled={isCooking}
               onClick={handleStartCooking}
-              className="zf-btn-primary w-full py-2 sm:py-2.5 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+              className="w-full py-2.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0 shadow-sm"
             >
               <Utensils className="w-3.5 h-3.5" />
-              {isCooking ? '正在生成搭配…' : `开始烹饪 (${inPotNames.length} 样食材)`}
+              <span>{isCooking ? '正在生成搭配…' : `开始烹饪 (${inPotNames.length} 样食材)`}</span>
             </button>
           </div>
           <div className="sm:col-span-7 flex flex-col gap-2 sm:overflow-y-auto no-scrollbar sm:pr-0.5">
@@ -595,53 +653,49 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
             {renderSeasoningRack(false)}
           </div>
 
-          <div
-            className="shrink-0 px-4 py-3 border-t pb-safe"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
-          >
+          <div className="shrink-0 px-4 py-3 pb-safe bg-[#FAFAF6]/95 backdrop-blur-md border-t border-[#E8EFE3]">
             <button
               type="button"
               disabled={isCooking}
               onClick={handleStartCooking}
-              className="zf-btn-primary w-full py-3 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[13.5px] font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-sm transition-colors"
             >
-              <Utensils className="w-4 h-4" />
-              {isCooking ? '美味配比计算中…' : `开始烹饪 · ${servings}人份 ${currentCookware}料理`}
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isCooking ? '美味配比计算中…' : `开始烹饪 · ${servings}人份 ${currentCookware}料理`}
+              </span>
             </button>
           </div>
         </>
       )}
 
-      {/* 2-5 调味料用量提示弹窗 */}
+      {/* 调味料精准用量弹窗（快捷挡位 + 勺数直接数字调整） */}
       {activeSeasoning && (
         <div
-          className="absolute inset-0 z-50 flex items-center justify-center p-4 animate-zf-fade"
-          style={{ backgroundColor: 'rgba(20, 18, 16, 0.5)' }}
+          className="absolute inset-0 z-50 flex items-center justify-center p-4 animate-zf-fade bg-[#42483F]/38 backdrop-blur-[2px]"
           onClick={() => setActiveSeasoningId(null)}
         >
           <div
-            className="zf-modal w-full max-w-[360px] p-4 space-y-3 animate-zf-pop"
+            className="w-full max-w-[360px] bg-[#FAFAF6] rounded-[24px] border border-[#E8EFE3] shadow-2xl p-4 space-y-3 animate-zf-pop"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#E8EFE3]">
               <div className="flex items-center gap-2.5">
-                <span className="text-xl">{activeSeasoning.emoji}</span>
+                <span className="text-2xl">{activeSeasoning.emoji}</span>
                 <div>
-                  <div className="zf-eyebrow">DOSAGE GUIDE</div>
-                  <h3 className="zf-display text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-                    {activeSeasoning.name} · 精准用量
+                  <div className="text-[10px] font-semibold tracking-wider text-[#8A9185]">
+                    精准双标注调味
+                  </div>
+                  <h3 className="text-[15.5px] font-bold text-[#42483F]">
+                    {activeSeasoning.name} · 勺量与克数
                   </h3>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveSeasoningId(null)}
-                className="w-8 h-8 flex items-center justify-center cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-soft)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                aria-label="关闭调味弹窗"
+                className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -655,50 +709,57 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                     key={opt.label}
                     type="button"
                     onClick={() => handleSelectSeasoningOption(activeSeasoning, opt)}
-                    className="w-full p-3 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                    style={{
-                      backgroundColor: isSelected ? 'var(--brand-soft)' : 'var(--bg-page)',
-                      border: `var(--border-w) solid ${isSelected ? 'var(--brand)' : 'var(--border)'}`,
-                      borderRadius: 'var(--r-btn)',
-                    }}
+                    className={`w-full p-3 rounded-[16px] text-left flex items-center justify-between gap-2 transition-colors cursor-pointer border ${
+                      isSelected
+                        ? 'bg-[#E8EFE3] border-[#91A982]'
+                        : 'bg-white border-[#E8EFE3] hover:border-[#91A982]/60'
+                    }`}
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                          {opt.label}
-                        </span>
-                        <span
-                          className="zf-num text-[11px] font-semibold px-2 py-0.5"
-                          style={{
-                            backgroundColor: 'var(--bg-card)',
-                            color: 'var(--brand-strong)',
-                            border: '1px solid var(--border)',
-                            borderRadius: 'var(--r-chip)',
-                          }}
-                        >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[13.5px] font-bold text-[#42483F]">{opt.label}</span>
+                        <span className="zf-num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-[#5B7350] border border-[#E8EFE3]">
                           {opt.amount}
                         </span>
                       </div>
-                      <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                        {opt.desc}
-                      </p>
+                      <p className="text-[11px] text-[#687063] mt-0.5">{opt.desc}</p>
                     </div>
-                    {isSelected && <Check className="w-4 h-4 shrink-0" style={{ color: 'var(--brand)' }} />}
+                    {isSelected && <Check className="w-4 h-4 shrink-0 text-[#5B7350]" />}
                   </button>
                 );
               })}
+            </div>
+
+            {/* 自定义勺数输入 */}
+            <div className="bg-white rounded-[16px] border border-[#E8EFE3] p-2.5 flex items-center justify-between gap-2">
+              <div className="text-[11.5px] font-semibold text-[#42483F]">
+                自定义勺数（{activeSeasoning.options[0]?.spoonType === 'tbsp' ? '大勺' : '小勺'}）
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="6"
+                  value={customSpoonInput}
+                  onChange={(e) => setCustomSpoonInput(e.target.value)}
+                  className="zf-num w-14 px-2 py-1 rounded-lg bg-[#FAFAF6] border border-[#E8EFE3] text-center text-xs font-bold text-[#42483F] focus:outline-none focus:border-[#91A982]"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleApplyCustomSpoon(activeSeasoning)}
+                  className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[11px] font-bold cursor-pointer"
+                >
+                  应用
+                </button>
+              </div>
             </div>
 
             {selectedSeasonings[activeSeasoning.id] && (
               <button
                 type="button"
                 onClick={() => handleRemoveSeasoning(activeSeasoning.id)}
-                className="w-full py-2 text-xs font-semibold cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--danger-soft)',
-                  color: 'var(--danger)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                className="w-full py-2 rounded-full bg-[#FCECE8] text-[#C8643B] text-xs font-bold cursor-pointer"
               >
                 本次不放{activeSeasoning.name}
               </button>
@@ -710,105 +771,88 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
       {/* 专属食谱搭配结果卡片弹窗 */}
       {resultData && (
         <div
-          className="absolute inset-0 z-50 flex items-center justify-center p-4 animate-zf-fade"
-          style={{ backgroundColor: 'rgba(20, 18, 16, 0.56)' }}
+          className="absolute inset-0 z-50 flex items-center justify-center p-4 animate-zf-fade bg-[#42483F]/42 backdrop-blur-[2px]"
           onClick={() => setResultData(null)}
         >
           <div
-            className="zf-modal w-full max-w-[380px] max-h-[90%] overflow-y-auto no-scrollbar p-4 space-y-3 animate-zf-pop"
+            className="w-full max-w-[380px] max-h-[90%] overflow-y-auto no-scrollbar bg-[#FAFAF6] rounded-[26px] border border-[#E8EFE3] shadow-2xl p-4 space-y-3 animate-zf-pop"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex items-center justify-between pb-2 border-b border-[#E8EFE3]">
               <div>
-                <div className="zf-eyebrow">MATCHED RECIPE</div>
-                <span className="zf-num text-xs font-bold" style={{ color: 'var(--brand-strong)' }}>
+                <div className="text-[10px] font-semibold tracking-wider text-[#8A9185]">
+                  MATCHED RECIPE
+                </div>
+                <span className="zf-num text-xs font-bold text-[#5B7350]">
                   风味契合度 {resultData.matchScore}%
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setResultData(null)}
-                className="w-7 h-7 flex items-center justify-center cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-soft)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                aria-label="关闭结果"
+                className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <FoodArt kind={resultData.recipe.art} className="w-full h-32" showSteam />
+            <FoodArt kind={resultData.recipe.art} className="w-full h-32 rounded-[16px]" showSteam />
 
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h3 className="zf-display text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-                  {resultData.recipe.name}
-                </h3>
-                <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                  {resultData.recipe.subtitle}
-                </p>
+                <h3 className="text-[16px] font-bold text-[#42483F]">{resultData.recipe.name}</h3>
+                <p className="text-xs text-[#687063] mt-0.5">{resultData.recipe.subtitle}</p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   aria-label="点赞"
                   onClick={() => toggleLike('recipes', resultData.recipe.id)}
-                  className="w-8 h-8 flex items-center justify-center cursor-pointer"
-                  style={{
-                    backgroundColor: isLiked('recipes', resultData.recipe.id) ? 'var(--danger-soft)' : 'var(--bg-soft)',
-                    color: isLiked('recipes', resultData.recipe.id) ? 'var(--danger)' : 'var(--text-muted)',
-                    borderRadius: 'var(--r-btn)',
-                  }}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
+                    isLiked('recipes', resultData.recipe.id)
+                      ? 'bg-[#FDF0EA] text-[#E99A68]'
+                      : 'bg-[#E8EFE3] text-[#5C6657]'
+                  }`}
                 >
-                  <Heart className="w-4 h-4" fill={isLiked('recipes', resultData.recipe.id) ? 'currentColor' : 'none'} />
+                  <Heart
+                    className="w-4 h-4"
+                    fill={isLiked('recipes', resultData.recipe.id) ? 'currentColor' : 'none'}
+                  />
                 </button>
                 <button
                   type="button"
                   aria-label="收藏"
                   onClick={() => toggleFavorite('recipes', resultData.recipe.id)}
-                  className="w-8 h-8 flex items-center justify-center cursor-pointer"
-                  style={{
-                    backgroundColor: isFavorited('recipes', resultData.recipe.id) ? 'var(--accent-soft)' : 'var(--bg-soft)',
-                    color: isFavorited('recipes', resultData.recipe.id) ? 'var(--accent)' : 'var(--text-muted)',
-                    borderRadius: 'var(--r-btn)',
-                  }}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
+                    isFavorited('recipes', resultData.recipe.id)
+                      ? 'bg-[#91A982] text-white'
+                      : 'bg-[#E8EFE3] text-[#5C6657]'
+                  }`}
                 >
-                  <Star className="w-4 h-4" fill={isFavorited('recipes', resultData.recipe.id) ? 'currentColor' : 'none'} />
+                  <Star
+                    className="w-4 h-4"
+                    fill={isFavorited('recipes', resultData.recipe.id) ? 'currentColor' : 'none'}
+                  />
                 </button>
               </div>
             </div>
 
             {/* 搭配明细表 */}
-            <div
-              className="p-3 space-y-2 text-xs"
-              style={{
-                backgroundColor: 'var(--bg-page)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--r-btn)',
-              }}
-            >
-              <div className="flex items-center justify-between pb-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>器皿与份量</span>
-                <span className="zf-num font-bold" style={{ color: 'var(--text-primary)' }}>
+            <div className="bg-white rounded-[18px] border border-[#E8EFE3] p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between pb-1.5 border-b border-[#E8EFE3]">
+                <span className="text-[#687063]">器皿与份量</span>
+                <span className="zf-num font-bold text-[#42483F]">
                   {currentCookware} · {servings} 人份 · {resultData.recipe.cookTime} 分钟
                 </span>
               </div>
               <div>
-                <span className="text-[11px] block mb-1" style={{ color: 'var(--text-muted)' }}>
-                  投入食材
-                </span>
+                <span className="text-[11px] text-[#8A9185] block mb-1">投入食材</span>
                 <div className="flex flex-wrap gap-1">
                   {inPotNames.map((n) => (
                     <span
                       key={n}
-                      className="px-2 py-0.5 text-[11px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--success-soft)',
-                        color: 'var(--success)',
-                        borderRadius: 'var(--r-chip)',
-                      }}
+                      className="px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[11px] font-semibold"
                     >
                       {n}
                     </span>
@@ -817,21 +861,14 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
               </div>
               {selectedSeasoningList.length > 0 && (
                 <div>
-                  <span className="text-[11px] block mb-1" style={{ color: 'var(--text-muted)' }}>
-                    定制调味
-                  </span>
+                  <span className="text-[11px] text-[#8A9185] block mb-1">定制调味</span>
                   <div className="flex flex-wrap gap-1">
                     {selectedSeasoningList.map((s) => (
                       <span
                         key={s.id}
-                        className="zf-num px-2 py-0.5 text-[11px] font-medium"
-                        style={{
-                          backgroundColor: 'var(--brand-soft)',
-                          color: 'var(--brand-strong)',
-                          borderRadius: 'var(--r-chip)',
-                        }}
+                        className="zf-num px-2 py-0.5 rounded-full bg-[#FDF1E8] text-[#A45D41] text-[11px] font-semibold"
                       >
-                        {s.name} · {s.label} ({s.amount})
+                        {s.name} · {s.amount}
                       </span>
                     ))}
                   </div>
@@ -843,7 +880,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
               <button
                 type="button"
                 onClick={() => setResultData(null)}
-                className="zf-btn-secondary px-4 py-2.5 text-xs font-semibold cursor-pointer"
+                className="px-4 py-2.5 rounded-full bg-[#E8EFE3] text-[#42483F] text-xs font-bold cursor-pointer"
               >
                 再搭一锅
               </button>
@@ -855,7 +892,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                   setIsLandscapeMode(false);
                   navigate({ name: 'recipe-learn', recipeId: targetId, servings });
                 }}
-                className="zf-btn-primary flex-1 py-2.5 text-xs font-semibold cursor-pointer"
+                className="flex-1 py-2.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer shadow-xs"
               >
                 马上学习这道菜 →
               </button>

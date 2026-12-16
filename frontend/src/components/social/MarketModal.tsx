@@ -5,12 +5,11 @@ import {
   Plus,
   ShoppingBag,
   ShoppingCart,
-  Store,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { FoodArt } from '../FoodArt';
+import { SubPageHeader } from '../common/SubPageHeader';
 import type { MarketItem } from '../../types';
 
 export interface MarketModalProps {
@@ -77,89 +76,56 @@ export const MarketModal: React.FC<MarketModalProps> = ({
     setView('cart');
   };
 
+  const handleBack = () => {
+    if (view === 'cart' && initialTab !== 'cart') {
+      setJustOrderedId(null);
+      setView('shop');
+      return;
+    }
+    onClose();
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-      style={{ backgroundColor: 'rgba(20, 18, 16, 0.48)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-[404px] h-[86vh] sm:h-[760px] max-h-[90vh] flex flex-col zf-modal overflow-hidden animate-zf-pop"
-        style={{ backgroundColor: 'var(--bg-page)' }}
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 顶栏 */}
-        <div
-          className="px-4 py-3.5 border-b flex items-center justify-between shrink-0"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            borderColor: 'var(--border)',
-            borderBottomWidth: 'var(--border-w)',
-          }}
-        >
-          <div className="flex items-center gap-2.5">
-            <div
-              className="w-8 h-8 flex items-center justify-center"
-              style={{
-                backgroundColor: 'var(--bg-soft)',
-                color: 'var(--brand)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--r-btn)',
-              }}
-            >
-              <Store className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="zf-eyebrow">CURATED MARKET</div>
-              <h3 className="text-[15px] font-bold leading-tight zf-display" style={{ color: 'var(--text-primary)' }}>
-                掌饭好物市集
-              </h3>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
+        <SubPageHeader
+          title={view === 'cart' ? '市集购物车' : '掌饭好物市集'}
+          subtitle={view === 'cart' ? '演示体验 · 无真实扣费' : '精选食材、手工酱料与厨友严选'}
+          onBack={handleBack}
+          rightSlot={
             <button
               type="button"
               onClick={() => {
                 setJustOrderedId(null);
                 setView(view === 'shop' ? 'cart' : 'shop');
               }}
-              className={`relative px-3 py-1.5 text-[12px] flex items-center gap-1.5 cursor-pointer ${
-                view === 'cart' ? 'zf-btn-primary' : 'zf-btn-secondary'
+              className={`relative px-3 py-1.5 rounded-full text-[11.5px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                view === 'cart'
+                  ? 'bg-[#91A982] text-white'
+                  : 'bg-[#E8EFE3] text-[#42483F] hover:bg-[#DCE7D5]'
               }`}
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               <span>{view === 'cart' ? '回市集' : '购物车'}</span>
               {cartCount > 0 && view === 'shop' && (
-                <span
-                  className="px-1.5 text-[10px] font-bold zf-num"
-                  style={{
-                    backgroundColor: 'var(--brand)',
-                    color: 'var(--text-on-brand, #FFFFFF)',
-                    borderRadius: 'var(--r-chip)',
-                  }}
-                >
+                <span className="px-1.5 py-0.2 rounded-full bg-[#E99A68] text-white text-[10px] font-bold zf-num">
                   {cartCount}
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭市集弹窗"
-              className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+          }
+        />
 
         {view === 'shop' ? (
           <>
             {/* 分类分段条 */}
-            <div
-              className="px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0 border-b"
-              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
-            >
+            <div className="px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0 bg-[#FAFAF6] border-b border-[#E8EFE3]">
               {CATEGORIES.map((cat) => {
                 const active = category === cat;
                 return (
@@ -167,8 +133,10 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                     key={cat}
                     type="button"
                     onClick={() => setCategory(cat)}
-                    className={`px-3 py-1 text-[12px] font-semibold shrink-0 cursor-pointer ${
-                      active ? 'zf-chip-active' : 'zf-chip'
+                    className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#91A982] text-white shadow-[0_3px_10px_rgba(145,169,130,0.25)]'
+                        : 'bg-white text-[#687063] border border-[#E8EFE3] hover:bg-[#E8EFE3]/60'
                     }`}
                   >
                     {cat}
@@ -180,37 +148,27 @@ export const MarketModal: React.FC<MarketModalProps> = ({
             {/* 商品列表 */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3 no-scrollbar">
               {filteredItems.map((item) => (
-                <div key={item.id} className="zf-card p-3 flex gap-3">
-                  <div className="relative w-24 h-24 shrink-0">
+                <div
+                  key={item.id}
+                  className="bg-white rounded-[20px] p-3 border border-[#E8EFE3] flex gap-3 shadow-[0_3px_12px_rgba(66,72,63,0.035)]"
+                >
+                  <div className="relative w-24 h-24 rounded-[16px] overflow-hidden shrink-0 bg-[#E8EFE3]">
                     <FoodArt kind={item.art} className="w-full h-full" />
                     {item.badge && (
-                      <span
-                        className="absolute top-1.5 left-1.5 px-1.5 py-0.5 text-[9px] font-bold"
-                        style={{
-                          backgroundColor: 'var(--brand)',
-                          color: 'var(--text-on-brand, #FFFFFF)',
-                          borderRadius: 'var(--r-chip)',
-                        }}
-                      >
+                      <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#E99A68] text-white text-[9.5px] font-bold">
                         {item.badge}
                       </span>
                     )}
                   </div>
                   <div className="flex-1 min-w-0 flex flex-col justify-between">
                     <div>
-                      <h4
-                        className="text-[13.5px] font-bold leading-snug line-clamp-2 zf-display"
-                        style={{ color: 'var(--text-primary)' }}
-                      >
+                      <h4 className="text-[13.5px] font-bold leading-snug line-clamp-2 text-[#42483F]">
                         {item.name}
                       </h4>
-                      <p
-                        className="text-[11px] mt-1 line-clamp-2 leading-relaxed"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
+                      <p className="text-[11px] mt-1 line-clamp-2 leading-relaxed text-[#8A9185]">
                         {item.description}
                       </p>
-                      <div className="flex items-center gap-1.5 mt-1 text-[10px] zf-num" style={{ color: 'var(--text-muted)' }}>
+                      <div className="flex items-center gap-1.5 mt-1 text-[10.5px] text-[#8A9185] zf-num">
                         <span>{item.seller}</span>
                         <span>·</span>
                         <span>已售 {item.sales}</span>
@@ -219,11 +177,11 @@ export const MarketModal: React.FC<MarketModalProps> = ({
 
                     <div className="flex items-center justify-between mt-2">
                       <div className="flex items-baseline gap-1.5 zf-num">
-                        <span className="text-[15px] font-bold" style={{ color: 'var(--brand)' }}>
+                        <span className="text-[15.5px] font-bold text-[#D88246]">
                           ¥{item.price.toFixed(1)}
                         </span>
                         {item.originalPrice && (
-                          <span className="text-[11px] line-through" style={{ color: 'var(--text-muted)' }}>
+                          <span className="text-[11px] line-through text-[#8A9185]">
                             ¥{item.originalPrice.toFixed(1)}
                           </span>
                         )}
@@ -232,14 +190,14 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                         <button
                           type="button"
                           onClick={() => addToCart(item)}
-                          className="px-2.5 py-1 text-[11px] font-semibold cursor-pointer zf-btn-secondary"
+                          className="px-2.5 py-1 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[11px] font-semibold cursor-pointer transition-colors"
                         >
                           加购
                         </button>
                         <button
                           type="button"
                           onClick={() => handleBuyNow(item)}
-                          className="px-2.5 py-1 text-[11px] zf-btn-primary cursor-pointer"
+                          className="px-2.5 py-1 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[11px] font-semibold cursor-pointer transition-colors"
                         >
                           下单
                         </button>
@@ -252,26 +210,19 @@ export const MarketModal: React.FC<MarketModalProps> = ({
 
             {/* 底部购物车条 */}
             {cartCount > 0 && (
-              <div
-                className="px-4 py-3 border-t flex items-center justify-between shrink-0 pb-safe"
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  borderColor: 'var(--border)',
-                  borderTopWidth: 'var(--border-w)',
-                }}
-              >
+              <div className="px-4 py-3 border-t border-[#E8EFE3] bg-white flex items-center justify-between shrink-0 pb-safe">
                 <div>
-                  <div className="text-[11px] zf-num" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[11px] text-[#8A9185] zf-num">
                     购物车共 {cartCount} 件
                   </div>
-                  <div className="text-[16px] font-bold zf-num" style={{ color: 'var(--brand)' }}>
+                  <div className="text-[16.5px] font-bold text-[#D88246] zf-num">
                     合计 ¥{cartTotal.toFixed(2)}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setView('cart')}
-                  className="px-5 py-2 text-[13px] zf-btn-primary cursor-pointer"
+                  className="px-5 py-2.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[13px] font-bold cursor-pointer shadow-[0_4px_14px_rgba(145,169,130,0.28)]"
                 >
                   去结算 ({cartCount})
                 </button>
@@ -282,22 +233,13 @@ export const MarketModal: React.FC<MarketModalProps> = ({
           <div className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 overflow-y-auto p-4 space-y-3 no-scrollbar">
               {justOrderedId ? (
-                <div className="zf-card p-6 text-center space-y-3 mt-6">
-                  <div
-                    className="w-12 h-12 mx-auto flex items-center justify-center"
-                    style={{
-                      backgroundColor: 'var(--success-soft)',
-                      color: 'var(--success)',
-                      borderRadius: 'var(--r-btn)',
-                    }}
-                  >
+                <div className="bg-white rounded-[24px] border border-[#E8EFE3] p-6 text-center space-y-3 mt-6 shadow-[0_4px_16px_rgba(66,72,63,0.04)]">
+                  <div className="w-13 h-13 rounded-full mx-auto bg-[#E8EFE3] text-[#6E8760] flex items-center justify-center">
                     <CheckCircle2 className="w-7 h-7" />
                   </div>
-                  <h4 className="text-[16px] font-bold zf-display" style={{ color: 'var(--text-primary)' }}>
-                    模拟下单成功
-                  </h4>
-                  <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                    订单号 <span className="font-mono font-bold zf-num">{justOrderedId}</span> 已同步至「我的 → 侧边栏 → 订单」。
+                  <h4 className="text-[16px] font-bold text-[#42483F]">模拟下单成功</h4>
+                  <p className="text-[12.5px] leading-relaxed text-[#687063]">
+                    演示订单号 <span className="font-mono font-bold text-[#42483F] zf-num">{justOrderedId}</span> 已同步至「我的 → 侧边栏 → 订单」。
                   </p>
                   <div className="flex gap-2 justify-center pt-2">
                     <button
@@ -306,63 +248,64 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                         setJustOrderedId(null);
                         setView('shop');
                       }}
-                      className="px-4 py-2 text-[12px] cursor-pointer zf-btn-secondary"
+                      className="px-4 py-2 rounded-full bg-[#E8EFE3] text-[#42483F] text-[12px] font-semibold cursor-pointer"
                     >
                       继续逛市集
                     </button>
                     <button
                       type="button"
                       onClick={onClose}
-                      className="px-4 py-2 text-[12px] zf-btn-primary cursor-pointer"
+                      className="px-4 py-2 rounded-full bg-[#91A982] text-white text-[12px] font-semibold cursor-pointer"
                     >
                       完成返回
                     </button>
                   </div>
                 </div>
               ) : cart.length === 0 ? (
-                <div className="zf-card p-10 text-center space-y-3">
-                  <ShoppingBag className="w-9 h-9 mx-auto opacity-35" style={{ color: 'var(--text-muted)' }} />
-                  <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                <div className="bg-white rounded-[24px] border border-[#E8EFE3] p-10 text-center space-y-3 mt-4">
+                  <ShoppingBag className="w-9 h-9 mx-auto text-[#8A9185] opacity-40" />
+                  <p className="text-[13px] text-[#8A9185]">
                     购物车空空如也，去市集挑选好食材吧。
                   </p>
                   <button
                     type="button"
                     onClick={() => setView('shop')}
-                    className="px-4 py-2 text-[12px] cursor-pointer zf-btn-secondary"
+                    className="px-4 py-2 rounded-full bg-[#E8EFE3] text-[#42483F] text-[12px] font-semibold cursor-pointer"
                   >
                     返回市集
                   </button>
                 </div>
               ) : (
                 cart.map(({ item, quantity }) => (
-                  <div key={item.id} className="zf-card p-3 flex items-center gap-3">
-                    <FoodArt kind={item.art} className="w-16 h-16 shrink-0" />
+                  <div
+                    key={item.id}
+                    className="bg-white rounded-[20px] p-3 border border-[#E8EFE3] flex items-center gap-3"
+                  >
+                    <FoodArt kind={item.art} className="w-16 h-16 rounded-[14px] shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <h4 className="text-[13px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                      <h4 className="text-[13px] font-bold truncate text-[#42483F]">
                         {item.name}
                       </h4>
-                      <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        {item.seller}
-                      </div>
+                      <div className="text-[11px] mt-0.5 text-[#8A9185]">{item.seller}</div>
                       <div className="flex items-center justify-between mt-2">
-                        <span className="text-[14px] font-bold zf-num" style={{ color: 'var(--brand)' }}>
+                        <span className="text-[14.5px] font-bold text-[#D88246] zf-num">
                           ¥{(item.price * quantity).toFixed(2)}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => updateCartQty(item.id, -1)}
-                            className="w-6 h-6 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                            className="w-6 h-6 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                           >
                             <Minus className="w-3 h-3" />
                           </button>
-                          <span className="text-[12.5px] font-bold w-5 text-center zf-num" style={{ color: 'var(--text-primary)' }}>
+                          <span className="text-[12.5px] font-bold w-5 text-center text-[#42483F] zf-num">
                             {quantity}
                           </span>
                           <button
                             type="button"
                             onClick={() => updateCartQty(item.id, 1)}
-                            className="w-6 h-6 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                            className="w-6 h-6 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
@@ -370,8 +313,7 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                             type="button"
                             onClick={() => removeFromCart(item.id)}
                             aria-label="移除商品"
-                            className="w-6 h-6 flex items-center justify-center cursor-pointer ml-1"
-                            style={{ color: 'var(--text-muted)' }}
+                            className="w-6 h-6 flex items-center justify-center cursor-pointer ml-1 text-[#8A9185] hover:text-[#D96B52]"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -384,26 +326,17 @@ export const MarketModal: React.FC<MarketModalProps> = ({
             </div>
 
             {cart.length > 0 && !justOrderedId && (
-              <div
-                className="px-4 py-3.5 border-t flex items-center justify-between shrink-0 pb-safe"
-                style={{
-                  backgroundColor: 'var(--bg-card)',
-                  borderColor: 'var(--border)',
-                  borderTopWidth: 'var(--border-w)',
-                }}
-              >
+              <div className="px-4 py-3.5 border-t border-[#E8EFE3] bg-white flex items-center justify-between shrink-0 pb-safe">
                 <div>
-                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    模拟支付（无真实扣费）
-                  </span>
-                  <div className="text-[17px] font-bold zf-num" style={{ color: 'var(--brand)' }}>
+                  <span className="text-[11px] text-[#8A9185]">演示结算（无真实扣费）</span>
+                  <div className="text-[17px] font-bold text-[#D88246] zf-num">
                     ¥{cartTotal.toFixed(2)}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={handleCheckout}
-                  className="px-5 py-2.5 text-[13px] zf-btn-primary cursor-pointer"
+                  className="px-5 py-2.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[13px] font-bold cursor-pointer shadow-[0_4px_14px_rgba(145,169,130,0.28)]"
                 >
                   立即模拟下单
                 </button>

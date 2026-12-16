@@ -2,32 +2,121 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Camera,
   ChefHat,
-  ChevronLeft,
+  Compass,
   Heart,
   ImagePlus,
+  LocateFixed,
   MapPin,
   MessageCircle,
   Navigation,
   Plus,
   Send,
+  Sparkles,
   Star,
   Store,
+  Sun,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { FoodArt } from '../components/FoodArt';
+import { SubPageHeader } from '../components/common/SubPageHeader';
 import { readAndCompressImage } from '../utils/imageUpload';
 import type { SeasonalDish, SeasonType } from '../types';
 
-const CITY_OPTIONS = ['北京', '上海', '杭州', '成都', '广州'];
-
-const SEASON_OPTIONS: Array<{ key: SeasonType; label: string; title: string; subtitle: string }> = [
-  { key: '春', label: '春季', title: '春日尝鲜', subtitle: '青蔬鲜嫩、春鱼肥美，清清爽爽一口春意' },
-  { key: '夏', label: '夏季', title: '夏日解暑', subtitle: '轻食果饮与免开火凉拌，酷暑也能清爽开胃' },
-  { key: '秋', label: '秋季', title: '秋日贴膘', subtitle: '板栗南瓜配桂花甜汤，温润滋补正当时' },
-  { key: '冬', label: '冬季', title: '冬日暖锅', subtitle: '热气腾腾的砂锅炖菜与暖心甜品，驱寒治愈' },
+const SEASON_OPTIONS: Array<{
+  key: SeasonType;
+  label: string;
+  title: string;
+  subtitle: string;
+  ingredients: Array<{ name: string; tip: string }>;
+}> = [
+  {
+    key: '春',
+    label: '春季',
+    title: '春日尝鲜',
+    subtitle: '青蔬鲜嫩、春鱼肥美，清清爽爽一口春意',
+    ingredients: [
+      { name: '春笋', tip: '鲜嫩脆爽，焯水去涩后配腊肉或清炒皆宜' },
+      { name: '西兰花', tip: '焯水滴两滴油更翠绿，高纤低脂好搭配' },
+      { name: '鲜鲈鱼', tip: '春水鱼肥肉质细嫩，清蒸 8 分钟鲜掉眉' },
+    ],
+  },
+  {
+    key: '夏',
+    label: '夏季',
+    title: '夏日解暑',
+    subtitle: '轻食果饮与免开火凉拌，酷暑也能清爽开胃',
+    ingredients: [
+      { name: '台农芒', tip: '果香浓甜，配厚椰乳与红柚粒清爽不腻' },
+      { name: '嫩番茄', tip: '酸甜多汁，快炒或做冷汤开胃解暑' },
+      { name: '鲜虾仁', tip: '高蛋白低负担，白灼拌温沙拉省火省时' },
+    ],
+  },
+  {
+    key: '秋',
+    label: '秋季',
+    title: '秋日贴膘',
+    subtitle: '板栗南瓜配桂花甜汤，温润滋补正当时',
+    ingredients: [
+      { name: '迁西板栗', tip: '粉糯清甜，炖鸡或糖炒都是秋日灵魂' },
+      { name: '贝贝南瓜', tip: '板栗般绵密口感，连皮蒸软打浓汤超治愈' },
+      { name: '金桂雪梨', tip: '润燥生津，配酒酿圆子或雪梨汤暖身又清甜' },
+    ],
+  },
+  {
+    key: '冬',
+    label: '冬季',
+    title: '冬日暖锅',
+    subtitle: '热气腾腾的砂锅炖菜与暖心甜品，驱寒治愈',
+    ingredients: [
+      { name: '牛腩肉', tip: '肥瘦相间，配番茄慢炖汤浓肉烂超暖胃' },
+      { name: '白萝卜', tip: '冬吃萝卜赛人参，清炖羊肉或排骨鲜甜解腻' },
+      { name: '甜酒酿', tip: '微甜暖身，搭配小圆子与桂花捧在手心暖呼呼' },
+    ],
+  },
 ];
+
+const CITY_SEASONAL_WEATHER: Record<
+  string,
+  { weather: string; temp: string; tag: string; intro: string }
+> = {
+  北京: {
+    weather: '晴',
+    temp: '18°C',
+    tag: '京城秋意 · 润燥贴膘',
+    intro: '昼夜温差渐大，胡同里飘着糖炒栗子与桂花香，最适合来一锅粉糯焖菜或热乎暖汤。',
+  },
+  上海: {
+    weather: '多云',
+    temp: '21°C',
+    tag: '沪上微凉 · 鲜润时味',
+    intro: '梧桐落叶伴着微凉秋风，清鲜小炒、糖桂花甜汤与时令河鲜正是一年好时候。',
+  },
+  杭州: {
+    weather: '秋爽',
+    temp: '20°C',
+    tag: '满城桂香 · 江南清鲜',
+    intro: '西湖畔桂香浮动，清蒸鲜鱼、桂花酒酿圆子与嫩笋时蔬温柔解乏。',
+  },
+  成都: {
+    weather: '微风',
+    temp: '19°C',
+    tag: '巴蜀温润 · 鲜香下饭',
+    intro: '微风细雨的盆地秋日，一碗酸甜鲜香的热汤或爽脆小炒最能唤起好胃口。',
+  },
+  广州: {
+    weather: '晴朗',
+    temp: '25°C',
+    tag: '岭南清润 · 煲汤润燥',
+    intro: '微暖晴朗的日子里，少油清蒸与清甜润肺糖水最契合岭南餐桌节奏。',
+  },
+  深圳: {
+    weather: '暖晴',
+    temp: '26°C',
+    tag: '滨海轻鲜 · 清爽轻食',
+    intro: '阳光充沛、海风轻拂，清爽海鲜沙拉、鲜果特调与快手家常菜最受欢迎。',
+  },
+};
 
 function getDefaultSeason(): SeasonType {
   const m = new Date().getMonth() + 1;
@@ -37,10 +126,33 @@ function getDefaultSeason(): SeasonType {
   return '冬';
 }
 
+function getSeasonalPhoto(dish: SeasonalDish): string | null {
+  if (dish.imageUrl) return dish.imageUrl;
+  if (dish.art === 'chestnut-chicken') return '/assets/chef/sugar_roasted_chestnuts_1796654605210.jpg';
+  if (dish.art === 'pumpkin-soup' || dish.art === 'tomato-beef-soup') {
+    return '/assets/chef/autumn_food_contest_banner_1796654603146.jpg';
+  }
+  if (dish.art === 'garlic-broccoli' || dish.art === 'steamed-fish') {
+    return '/assets/chef/creative_bokchoy_dish_1796654604837.jpg';
+  }
+  if (dish.art === 'fermented-rice-balls' || dish.art === 'osmanthus-latte') {
+    return '/assets/chef/creative_pear_drink_1796654603093.jpg';
+  }
+  if (dish.art === 'caramel-pudding') {
+    return '/assets/chef/creative_fig_tart_1796654603536.jpg';
+  }
+  return null;
+}
+
+type GeoStatus =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'coords'; lat: number; lng: number }
+  | { kind: 'error'; message: string };
+
 export const SeasonalEatPage: React.FC = () => {
   const {
     profile,
-    updateProfile,
     recipes,
     seasonalDishes,
     addSeasonalDish,
@@ -59,9 +171,10 @@ export const SeasonalEatPage: React.FC = () => {
   const [selectedDishForSpots, setSelectedDishForSpots] = useState<SeasonalDish | null>(null);
   const [openCommentDishIds, setOpenCommentDishIds] = useState<string[]>(['sd-1']);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [geoStatus, setGeoStatus] = useState<GeoStatus>({ kind: 'idle' });
 
-  // 推荐时令菜表单弹窗
-  const [showAddDishModal, setShowAddDishModal] = useState(false);
+  // 推荐时令菜全屏表单
+  const [showAddDishPage, setShowAddDishPage] = useState(false);
   const [dishName, setDishName] = useState('');
   const [dishSeason, setDishSeason] = useState<SeasonType>(getDefaultSeason);
   const [dishDesc, setDishDesc] = useState('');
@@ -71,8 +184,8 @@ export const SeasonalEatPage: React.FC = () => {
   const [dishUploading, setDishUploading] = useState(false);
   const dishFileRef = useRef<HTMLInputElement | null>(null);
 
-  // 推荐店铺表单弹窗
-  const [showAddSpotModal, setShowAddSpotModal] = useState(false);
+  // 推荐店铺全屏表单
+  const [showAddSpotPage, setShowAddSpotPage] = useState(false);
   const [spotName, setSpotName] = useState('');
   const [spotAddress, setSpotAddress] = useState('');
   const [spotDistance, setSpotDistance] = useState('800m');
@@ -82,6 +195,17 @@ export const SeasonalEatPage: React.FC = () => {
   const activeSeasonMeta = useMemo(
     () => SEASON_OPTIONS.find((s) => s.key === selectedSeason) ?? SEASON_OPTIONS[2],
     [selectedSeason]
+  );
+
+  const cityMeta = useMemo(
+    () =>
+      CITY_SEASONAL_WEATHER[profile.city] ?? {
+        weather: '晴',
+        temp: '20°C',
+        tag: `${profile.city} · ${activeSeasonMeta.title}`,
+        intro: `${profile.city}当前时令正好，挑选应季新鲜食材在家下厨，或去同城口碑好店尝鲜吧。`,
+      },
+    [activeSeasonMeta.title, profile.city]
   );
 
   const filteredDishes = useMemo(() => {
@@ -108,7 +232,7 @@ export const SeasonalEatPage: React.FC = () => {
   const handleSubmitDishComment = (dishId: string) => {
     const text = (commentInputs[dishId] ?? '').trim();
     if (!text) {
-      showToast('写一句对这道菜的评价吧', 'warning');
+      showToast('写一句对这道菜的真实评价吧', 'warning');
       return;
     }
     addSeasonalDishComment(dishId, text);
@@ -116,6 +240,33 @@ export const SeasonalEatPage: React.FC = () => {
     if (!openCommentDishIds.includes(dishId)) {
       setOpenCommentDishIds((prev) => [...prev, dishId]);
     }
+  };
+
+  const handleRequestGeolocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoStatus({
+        kind: 'error',
+        message: '当前浏览器不支持定位功能，请点击「切换城市」手动选择所在城市。',
+      });
+      return;
+    }
+    setGeoStatus({ kind: 'loading' });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGeoStatus({
+          kind: 'coords',
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        });
+      },
+      () => {
+        setGeoStatus({
+          kind: 'error',
+          message: '暂未获得定位权限，你可以直接点击「切换城市」从全国城市列表快速选择。',
+        });
+      },
+      { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 }
+    );
   };
 
   const handlePickDishPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -156,7 +307,7 @@ export const SeasonalEatPage: React.FC = () => {
       art: matchedRecipe?.art ?? 'chestnut-chicken',
       imageUrl: dishImageUrl || undefined,
       recipeId: matchedRecipe?.id,
-      tags: customTags.length > 0 ? ['用户力荐', ...customTags.slice(0, 2)] : ['用户力荐', seasonMeta.title],
+      tags: customTags.length > 0 ? ['厨友力荐', ...customTags.slice(0, 2)] : ['厨友力荐', seasonMeta.title],
     });
 
     setSelectedSeason(dishSeason);
@@ -166,11 +317,7 @@ export const SeasonalEatPage: React.FC = () => {
     setDishRecipeId('');
     setDishTagsInput('');
     setDishImageUrl('');
-    setShowAddDishModal(false);
-  };
-
-  const handleNavigateSpot = (name: string, distance: string) => {
-    showToast(`正在模拟地图导航前往「${name}」（距你 ${distance}）`, 'info');
+    setShowAddDishPage(false);
   };
 
   const handleAddSpotSubmit = (e: React.FormEvent) => {
@@ -195,174 +342,588 @@ export const SeasonalEatPage: React.FC = () => {
     setSpotDistance('800m');
     setSpotPrice('55');
     setSpotHighlight('');
-    setShowAddSpotModal(false);
+    setShowAddSpotPage(false);
   };
 
-  const handleBackPress = () => {
-    if (selectedDishForSpots) {
-      setSelectedDishForSpots(null);
+  const handleCookAtHome = (dish: SeasonalDish) => {
+    if (dish.recipeId) {
+      navigate({ name: 'recipe-learn', recipeId: dish.recipeId });
     } else {
-      goBack();
+      navigate({
+        name: 'assistant',
+        initialPrompt: `教我做「${dish.name}」的家庭简易做法`,
+      });
     }
   };
 
-  return (
-    <div
-      className="flex flex-col h-full w-full overflow-hidden"
-      style={{ backgroundColor: 'var(--bg-page)' }}
+  const citySwitchButton = (
+    <button
+      type="button"
+      onClick={() => navigate({ name: 'city-picker' })}
+      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#5B7350] text-[11.5px] font-semibold cursor-pointer transition-colors"
+      aria-label="切换城市"
     >
-      {/* 顶栏 */}
-      <header
-        className="pt-safe px-4 pb-3 shrink-0 border-b flex items-center justify-between gap-2"
-        style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={handleBackPress}
-            className="zf-btn-secondary w-9 h-9 flex items-center justify-center shrink-0 cursor-pointer"
-            aria-label="返回"
-          >
-            <ChevronLeft size={18} />
-          </button>
-          <div className="min-w-0">
-            <h1 className="zf-display text-[17px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-              {selectedDishForSpots
-                ? `去哪吃 · ${selectedDishForSpots.name}`
-                : `${profile.city}${activeSeasonMeta.label}吃点啥`}
-            </h1>
-            <p className="text-[11px] truncate zf-num" style={{ color: 'var(--text-muted)' }}>
-              {selectedDishForSpots
-                ? `共收录 ${dishRestaurants.length} 家同城口碑好店`
-                : '自主切换四季风味 · 看风评、荐好菜、找好店'}
-            </p>
-          </div>
-        </div>
+      <MapPin className="w-3.5 h-3.5 text-[#E99A68]" />
+      <span>{profile.city}</span>
+    </button>
+  );
 
-        {selectedDishForSpots ? (
-          <button
-            type="button"
-            onClick={() => setShowAddSpotModal(true)}
-            className="zf-btn-primary px-3 py-1.5 text-[11.5px] flex items-center gap-1 shrink-0 cursor-pointer"
-          >
-            <Plus size={13} strokeWidth={2.5} />
-            推荐店铺
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="zf-chip px-2 py-1">
-              <MapPin size={12} style={{ color: 'var(--brand)' }} />
+  // 全屏子视图 1：推荐时令美食
+  if (showAddDishPage) {
+    return (
+      <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
+        <SubPageHeader
+          title={`推荐${profile.city}好菜`}
+          subtitle="分享你吃到的应季本地美味"
+          onBack={() => setShowAddDishPage(false)}
+        />
+        <form
+          onSubmit={handleAddDishSubmit}
+          className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-4 pb-24 space-y-4"
+        >
+          <div className="bg-white rounded-[22px] p-4 border border-[#E8EFE3] space-y-3.5">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[12.5px] font-bold text-[#42483F] inline-flex items-center gap-1">
+                  <Camera className="w-3.5 h-3.5 text-[#91A982]" />
+                  <span>美食实拍图（可选）</span>
+                </label>
+                {dishImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setDishImageUrl('')}
+                    className="text-[11px] text-[#C8643B] inline-flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" /> 移除
+                  </button>
+                )}
+              </div>
+              <input
+                ref={dishFileRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePickDishPhoto}
+                className="hidden"
+              />
+              {dishImageUrl ? (
+                <img
+                  src={dishImageUrl}
+                  alt="推荐菜品预览"
+                  onClick={() => dishFileRef.current?.click()}
+                  className="w-full h-40 object-cover rounded-[16px] border border-[#E8EFE3] cursor-pointer"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => dishFileRef.current?.click()}
+                  disabled={dishUploading}
+                  className="w-full py-6 rounded-[16px] border border-dashed border-[#C7D4BF] bg-[#FAFAF6] hover:bg-[#E8EFE3]/40 flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ImagePlus className="w-5 h-5 text-[#91A982]" />
+                  <span className="text-[12px] font-semibold text-[#5B7350]">
+                    {dishUploading ? '正在读取照片…' : '从相册上传这道菜的照片'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                推荐菜品名称 *
+              </label>
+              <input
+                type="text"
+                value={dishName}
+                onChange={(e) => setDishName(e.target.value)}
+                placeholder="例如：老北京铜锅涮羊肉 / 杭州片儿川"
+                className="zf-input w-full px-3.5 py-2.5 text-[13px]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1.5">
+                所属时令季节
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {SEASON_OPTIONS.map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => setDishSeason(s.key)}
+                    className={`py-1.5 rounded-xl text-[12px] font-bold cursor-pointer transition-colors ${
+                      dishSeason === s.key
+                        ? 'bg-[#91A982] text-white'
+                        : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063]'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                推荐理由 / 风味描述
+              </label>
+              <textarea
+                value={dishDesc}
+                onChange={(e) => setDishDesc(e.target.value)}
+                rows={2}
+                placeholder="说说这道菜为什么适合这个季节吃..."
+                className="zf-input w-full px-3.5 py-2.5 text-[13px] resize-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                关联站内食谱（可选，便于「自己做」）
+              </label>
               <select
-                value={profile.city}
-                onChange={(e) => {
-                  updateProfile({ city: e.target.value });
-                  showToast(`已切换时令城市为「${e.target.value}」`, 'success');
-                }}
-                className="text-[11.5px] font-bold bg-transparent outline-none cursor-pointer"
-                style={{ color: 'var(--brand-strong)' }}
-                aria-label="选择城市"
+                value={dishRecipeId}
+                onChange={(e) => setDishRecipeId(e.target.value)}
+                className="zf-input w-full px-3.5 py-2.5 text-[13px]"
               >
-                {CITY_OPTIONS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                <option value="">不关联（由小厨助手智能生成家庭做法）</option>
+                {recipes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}（{r.cookTime} 分钟）
                   </option>
                 ))}
               </select>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setDishSeason(selectedSeason);
-                setShowAddDishModal(true);
-              }}
-              className="zf-btn-primary px-2.5 py-1.5 text-[11.5px] flex items-center gap-1 cursor-pointer"
-            >
-              <Plus size={13} strokeWidth={2.5} />
-              推荐美食
-            </button>
-          </div>
-        )}
-      </header>
 
-      {/* 子视图 A：时令菜品列表 */}
-      {!selectedDishForSpots ? (
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-4 pb-20 space-y-4">
-          {/* 四季自主选择导语头卡 */}
-          <section className="zf-card p-4 space-y-3">
             <div>
-              <div className="zf-eyebrow" style={{ color: 'var(--brand-strong)' }}>
-                SEASONAL ARCHIVE · {profile.city} · {activeSeasonMeta.label}
-              </div>
-              <h2 className="zf-display text-[18px] font-bold mt-1" style={{ color: 'var(--text-primary)' }}>
-                {activeSeasonMeta.title}，把当季风味搬上餐桌
-              </h2>
-              <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                {activeSeasonMeta.subtitle}
-              </p>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                风味标签（空格或逗号分隔）
+              </label>
+              <input
+                type="text"
+                value={dishTagsInput}
+                onChange={(e) => setDishTagsInput(e.target.value)}
+                placeholder="例如：暖胃 鲜甜 老字号"
+                className="zf-input w-full px-3.5 py-2.5 text-[13px]"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[14px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] cursor-pointer transition-colors"
+          >
+            提交时令推荐
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  // 全屏子视图 2：推荐宝藏好店
+  if (showAddSpotPage && selectedDishForSpots) {
+    return (
+      <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
+        <SubPageHeader
+          title="补充宝藏好店"
+          subtitle={`为「${selectedDishForSpots.name}」推荐 ${profile.city} 门店`}
+          onBack={() => setShowAddSpotPage(false)}
+        />
+        <form
+          onSubmit={handleAddSpotSubmit}
+          className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-4 pb-24 space-y-4"
+        >
+          <div className="bg-white rounded-[22px] p-4 border border-[#E8EFE3] space-y-3.5">
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                店铺名称 *
+              </label>
+              <input
+                type="text"
+                value={spotName}
+                onChange={(e) => setSpotName(e.target.value)}
+                placeholder="例如：胡同老味道栗子烧鸡馆"
+                className="zf-input w-full px-3.5 py-2.5 text-[13px]"
+              />
             </div>
 
-            {/* 自主选择四季时令 */}
-            <div className="pt-2.5 border-t space-y-2" style={{ borderColor: 'var(--border)' }}>
-              <div className="grid grid-cols-4 gap-1.5">
-                {SEASON_OPTIONS.map((s) => {
-                  const active = selectedSeason === s.key;
-                  return (
-                    <button
-                      key={s.key}
-                      type="button"
-                      onClick={() => setSelectedSeason(s.key)}
-                      className={`py-1.5 text-[12px] font-bold cursor-pointer ${
-                        active ? 'zf-chip-active' : 'zf-chip'
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                详细地址 / 商圈
+              </label>
+              <input
+                type="text"
+                value={spotAddress}
+                onChange={(e) => setSpotAddress(e.target.value)}
+                placeholder={`例如：${profile.city}鼓楼大街 66 号`}
+                className="zf-input w-full px-3.5 py-2.5 text-[13px]"
+              />
+            </div>
 
-              {/* 来源细分（官方 vs 用户） */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  {[
-                    { id: 'all' as const, label: '综合' },
-                    { id: 'official' as const, label: '官方推荐' },
-                    { id: 'user' as const, label: '用户力荐' },
-                  ].map((tab) => {
-                    const active = sourceFilter === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setSourceFilter(tab.id)}
-                        className="px-2.5 py-0.5 text-[10.5px] font-semibold border cursor-pointer"
-                        style={{
-                          backgroundColor: active ? 'var(--brand-soft)' : 'transparent',
-                          borderColor: active ? 'var(--brand)' : 'var(--border)',
-                          color: active ? 'var(--brand-strong)' : 'var(--text-muted)',
-                          borderRadius: 'var(--r-chip)',
-                        }}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <span className="text-[10.5px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                  共 {filteredDishes.length} 道
-                </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                  大致距离
+                </label>
+                <input
+                  type="text"
+                  value={spotDistance}
+                  onChange={(e) => setSpotDistance(e.target.value)}
+                  placeholder="如 800m"
+                  className="zf-input w-full px-3 py-2 text-[13px]"
+                />
               </div>
+              <div>
+                <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                  人均消费（元）
+                </label>
+                <input
+                  type="number"
+                  min={10}
+                  max={999}
+                  value={spotPrice}
+                  onChange={(e) => setSpotPrice(e.target.value)}
+                  className="zf-input w-full px-3 py-2 text-[13px] zf-num"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1">
+                必点亮点 / 口碑推荐语
+              </label>
+              <textarea
+                value={spotHighlight}
+                onChange={(e) => setSpotHighlight(e.target.value)}
+                rows={2}
+                placeholder="例如：现炒板栗软糯香甜，汤汁拌米饭一绝！"
+                className="zf-input w-full px-3.5 py-2.5 text-[13px] resize-none"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[14px] font-bold shadow-[0_6px_18px_rgba(145,169,130,0.3)] cursor-pointer transition-colors"
+          >
+            提交店铺推荐
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  // 全屏子视图 3：去哪吃（同城口碑好店）
+  if (selectedDishForSpots) {
+    const spotDishPhoto = getSeasonalPhoto(selectedDishForSpots);
+    return (
+      <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
+        <SubPageHeader
+          title="去哪吃"
+          subtitle={`${profile.city} · ${selectedDishForSpots.name}`}
+          onBack={() => setSelectedDishForSpots(null)}
+          rightSlot={citySwitchButton}
+        />
+
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pt-3 pb-28 space-y-4">
+          {/* 当前菜品概览卡 */}
+          <section className="bg-[#E8EFE3]/75 rounded-[20px] p-3.5 border border-[#91A982]/20 flex items-center gap-3">
+            {spotDishPhoto ? (
+              <img
+                src={spotDishPhoto}
+                alt={selectedDishForSpots.name}
+                className="w-20 h-20 rounded-[14px] object-cover shrink-0 border border-white"
+              />
+            ) : (
+              <FoodArt
+                kind={selectedDishForSpots.art}
+                className="w-20 h-20 shrink-0"
+                rounded="rounded-[14px]"
+              />
+            )}
+            <div className="flex-1 min-w-0">
+              <h2 className="text-[16.5px] font-bold text-[#42483F] truncate">
+                {selectedDishForSpots.name}
+              </h2>
+              <p className="text-[12px] text-[#687063] mt-0.5 line-clamp-2">
+                {selectedDishForSpots.description}
+              </p>
+              <button
+                type="button"
+                onClick={() => handleCookAtHome(selectedDishForSpots)}
+                className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-[#5B7350] text-[11px] font-semibold cursor-pointer shadow-2xs"
+              >
+                <ChefHat className="w-3 h-3" />
+                <span>想自己下厨？查看做法</span>
+              </button>
             </div>
           </section>
 
-          {/* 时令菜品画报卡 */}
+          {/* 附近好店列表 */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between px-0.5">
+              <h3 className="text-[14.5px] font-bold text-[#42483F]">
+                {profile.city} 同城口碑好店
+              </h3>
+              <span className="text-[11.5px] text-[#8A9185] zf-num">
+                共 {dishRestaurants.length} 家
+              </span>
+            </div>
+
+            {dishRestaurants.length === 0 ? (
+              <div className="bg-white rounded-[20px] p-6 border border-[#E8EFE3] text-center space-y-2">
+                <Store className="w-6 h-6 mx-auto text-[#91A982]" />
+                <div className="text-[14px] font-bold text-[#42483F]">
+                  这道菜附近暂未收录门店
+                </div>
+                <p className="text-[12px] text-[#8A9185]">
+                  点击下方按钮，分享你在「{profile.city}」吃过的宝藏好店吧！
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {dishRestaurants.map((spot) => (
+                  <article
+                    key={spot.id}
+                    className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] shadow-[0_2px_10px_rgba(66,72,63,0.04)] space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="text-[15px] font-bold text-[#42483F] leading-snug">
+                          {spot.name}
+                        </h4>
+                        <div className="flex items-center gap-2 mt-1 text-[11.5px] zf-num flex-wrap">
+                          <span className="inline-flex items-center gap-0.5 font-bold text-[#D88246]">
+                            <Star className="w-3 h-3 fill-current" />
+                            {spot.rating.toFixed(1)}
+                          </span>
+                          <span className="text-[#687063]">人均 ¥{spot.pricePerPerson}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10.5px] font-semibold">
+                            距你 {spot.distance}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          showToast(`正在模拟地图导航前往「${spot.name}」（距你 ${spot.distance}）`, 'info')
+                        }
+                        className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                      >
+                        <Navigation className="w-3 h-3" />
+                        <span>导航</span>
+                      </button>
+                    </div>
+
+                    <div className="px-3 py-2 rounded-xl bg-[#FAFAF6] border-l-2 border-[#91A982] text-[12px] text-[#42483F] leading-relaxed">
+                      {spot.highlight}
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-[#8A9185] pt-1 border-t border-[#F2F5EE]">
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{spot.address}</span>
+                      </span>
+                      {spot.recommendedBy && (
+                        <span className="shrink-0 ml-2 font-medium text-[#5B7350]">
+                          by {spot.recommendedBy}
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* 底部推荐店铺按钮 */}
+        <div className="shrink-0 p-3.5 bg-[#FAFAF6]/95 border-t border-[#E8EFE3]">
+          <button
+            type="button"
+            onClick={() => setShowAddSpotPage(true)}
+            className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[13.5px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <span>我还知道这些店里也能吃到</span>
+            <Plus className="w-4 h-4" strokeWidth={2.5} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
+      <SubPageHeader
+        title={`${profile.city}吃点啥`}
+        subtitle={`${activeSeasonMeta.label}时令风味 · 自己做 / 去哪吃`}
+        onBack={goBack}
+        rightSlot={citySwitchButton}
+      />
+
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pt-3 pb-24 space-y-4">
+        {/* 1. 城市时令与天气概览卡 */}
+        <section className="bg-white rounded-[22px] p-4 border border-[#E8EFE3] shadow-[0_3px_14px_rgba(66,72,63,0.05)] space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-[19px] font-bold text-[#42483F]">{profile.city}</h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[11px] font-semibold">
+                  {cityMeta.tag}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 mt-1.5 text-[12px] text-[#687063]">
+                <span className="inline-flex items-center gap-1 font-medium text-[#5B7350]">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {activeSeasonMeta.title}
+                </span>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1 zf-num">
+                  <Sun className="w-3.5 h-3.5 text-[#D88246]" />
+                  {cityMeta.weather} {cityMeta.temp}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[12px] text-[#687063] leading-relaxed">{cityMeta.intro}</p>
+
+          {/* 切换城市 + 定位 */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate({ name: 'city-picker' })}
+              className="flex-1 py-2 px-3 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#5B7350]" />
+              <span>切换城市</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRequestGeolocation}
+              disabled={geoStatus.kind === 'loading'}
+              className="flex-1 py-2 px-3 rounded-full bg-[#FAFAF6] hover:bg-[#E8EFE3]/55 border border-[#D8E1D2] text-[#42483F] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+            >
+              <LocateFixed className="w-3.5 h-3.5 text-[#A45D41]" />
+              <span>{geoStatus.kind === 'loading' ? '定位中…' : '获取当前位置'}</span>
+            </button>
+          </div>
+
+          {geoStatus.kind === 'coords' && (
+            <div className="bg-[#F7EFE8]/90 border border-[#E99A68]/35 rounded-[14px] p-3 text-[12px] text-[#6E513B] space-y-2">
+              <p className="leading-relaxed">
+                已获取位置坐标（{geoStatus.lat.toFixed(3)}, {geoStatus.lng.toFixed(3)}）。点击下方确认或切换所在城市：
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate({ name: 'city-picker' })}
+                  className="px-3 py-1 rounded-full bg-[#E99A68] text-[#42483F] text-[11.5px] font-semibold cursor-pointer"
+                >
+                  去选择城市
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGeoStatus({ kind: 'idle' })}
+                  className="px-2.5 py-1 rounded-full bg-white text-[#7A8375] text-[11.5px] cursor-pointer"
+                >
+                  保留「{profile.city}」
+                </button>
+              </div>
+            </div>
+          )}
+
+          {geoStatus.kind === 'error' && (
+            <div className="bg-[#FDF0EA] border border-[#E99A68]/40 rounded-[14px] p-3 text-[12px] text-[#9E492D] flex items-center justify-between gap-2">
+              <span className="leading-relaxed">{geoStatus.message}</span>
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'city-picker' })}
+                className="px-2.5 py-1 rounded-full bg-white text-[#9E492D] text-[11px] font-semibold shrink-0 cursor-pointer"
+              >
+                选城市
+              </button>
+            </div>
+          )}
+
+          {/* 当季时令好食材 */}
+          <div className="pt-2 border-t border-[#E8EFE3] space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-bold text-[#42483F] inline-flex items-center gap-1">
+                <Compass className="w-3.5 h-3.5 text-[#5B7350]" />
+                <span>{activeSeasonMeta.label}好食材</span>
+              </span>
+              <span className="text-[11px] text-[#8A9185]">切换四季看时令</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {SEASON_OPTIONS.map((s) => {
+                const active = selectedSeason === s.key;
+                return (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => setSelectedSeason(s.key)}
+                    className={`py-1.5 rounded-xl text-[12px] font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#91A982] text-white shadow-2xs'
+                        : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063]'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {activeSeasonMeta.ingredients.map((ing) => (
+                <div
+                  key={ing.name}
+                  className="bg-[#FAFAF6] rounded-[14px] p-2 border border-[#E8EFE3]"
+                >
+                  <div className="text-[12px] font-bold text-[#42483F] truncate">{ing.name}</div>
+                  <p className="text-[10.5px] text-[#7A8375] mt-0.5 line-clamp-2 leading-snug">
+                    {ing.tip}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 2. 筛选条 + 菜品画报卡 */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {[
+                { id: 'all' as const, label: '全部风味' },
+                { id: 'official' as const, label: '官方精选' },
+                { id: 'user' as const, label: '厨友力荐' },
+              ].map((tab) => {
+                const active = sourceFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSourceFilter(tab.id)}
+                    className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#42483F] text-white'
+                        : 'bg-white border border-[#E8EFE3] text-[#687063]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-[#8A9185] zf-num">共 {filteredDishes.length} 道</span>
+          </div>
+
           {filteredDishes.length === 0 ? (
-            <div className="zf-card p-7 text-center space-y-2.5">
-              <div className="text-[14px] font-bold" style={{ color: 'var(--text-primary)' }}>
+            <div className="bg-white rounded-[22px] p-7 border border-[#E8EFE3] text-center space-y-2">
+              <div className="text-[14px] font-bold text-[#42483F]">
                 {activeSeasonMeta.label}暂无符合筛选的菜品
               </div>
-              <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                点击右上角「推荐美食」，分享你在这个季节最爱吃的一道菜吧！
+              <p className="text-[12px] text-[#8A9185]">
+                点击下方「推荐本地好菜」，分享你在这个季节最爱吃的一道美味吧！
               </p>
             </div>
           ) : (
@@ -372,132 +933,122 @@ export const SeasonalEatPage: React.FC = () => {
                 const liked = isSeasonalDishLiked(dish.id);
                 const comments = dish.comments ?? [];
                 const commentsOpen = openCommentDishIds.includes(dish.id);
+                const photo = getSeasonalPhoto(dish);
 
                 return (
-                  <article key={dish.id} className="zf-card overflow-hidden animate-zf-pop">
-                    <div className="relative border-b" style={{ borderColor: 'var(--border)' }}>
-                      {dish.imageUrl ? (
+                  <article
+                    key={dish.id}
+                    className="bg-white rounded-[22px] overflow-hidden border border-[#E8EFE3] shadow-[0_3px_14px_rgba(66,72,63,0.05)]"
+                  >
+                    <div className="relative h-40 bg-[#E8EFE3]">
+                      {photo ? (
                         <img
-                          src={dish.imageUrl}
+                          src={photo}
                           alt={dish.name}
-                          className="w-full h-40 object-cover block"
+                          className="w-full h-full object-cover block"
                         />
                       ) : (
-                        <FoodArt kind={dish.art} className="w-full h-36" rounded="rounded-none" showSteam />
+                        <FoodArt
+                          kind={dish.art}
+                          className="w-full h-full"
+                          rounded="rounded-none"
+                          showSteam
+                        />
                       )}
-                      <div className="absolute top-2.5 left-3 flex items-center gap-1.5">
+                      <div className="absolute top-2.5 left-3">
                         <span
-                          className="px-2 py-0.5 text-[10px] font-bold"
-                          style={{
-                            backgroundColor: dish.isOfficial ? 'var(--brand)' : 'var(--surface-contrast)',
-                            color: dish.isOfficial ? 'var(--text-on-brand, #FFFFFF)' : 'var(--surface-contrast-text)',
-                            borderRadius: 'var(--r-chip)',
-                          }}
+                          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
+                            dish.isOfficial
+                              ? 'bg-[#91A982] text-white'
+                              : 'bg-white/95 text-[#5B7350]'
+                          }`}
                         >
-                          {dish.isOfficial ? '官方推荐' : `用户力荐 · ${dish.author}`}
+                          {dish.isOfficial ? '官方精选' : `厨友力荐 · ${dish.author}`}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => toggleSeasonalDishLike(dish.id)}
-                        className="absolute top-2.5 right-3 px-2 py-1 text-[11px] font-bold flex items-center gap-1 border zf-num cursor-pointer"
-                        style={{
-                          backgroundColor: 'var(--bg-card)',
-                          borderColor: liked ? 'var(--danger)' : 'var(--border)',
-                          color: liked ? 'var(--danger)' : 'var(--text-secondary)',
-                          borderRadius: 'var(--r-btn)',
-                        }}
+                        className={`absolute top-2.5 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1 zf-num cursor-pointer shadow-2xs transition-colors ${
+                          liked
+                            ? 'bg-[#FDF0EA] text-[#E99A68]'
+                            : 'bg-white/95 text-[#687063]'
+                        }`}
                       >
-                        <Heart size={11} fill={liked ? 'currentColor' : 'none'} />
-                        {dish.likes}
+                        <Heart className="w-3 h-3" fill={liked ? 'currentColor' : 'none'} />
+                        <span>{dish.likes}</span>
                       </button>
                     </div>
 
                     <div className="p-4 space-y-3">
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="zf-display text-[17px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                            {dish.name}
-                          </h3>
-                          <span className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                          <h3 className="text-[16.5px] font-bold text-[#42483F]">{dish.name}</h3>
+                          <span className="text-[11px] text-[#8A9185]">
                             {profile.city} · {dish.season}
                           </span>
                         </div>
-                        <p className="text-[12px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                        <p className="text-[12px] text-[#687063] mt-1 leading-relaxed">
                           {dish.description}
                         </p>
                         <div className="flex flex-wrap gap-1.5 mt-2">
                           {dish.tags.map((tag) => (
-                            <span key={tag} className="zf-chip px-2 py-0.5 text-[10px]">
+                            <span
+                              key={tag}
+                              className="px-2 py-0.5 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063] text-[10.5px]"
+                            >
                               {tag}
                             </span>
                           ))}
                         </div>
                       </div>
 
-                      {/* 双入口按钮 + 风评展开入口 */}
-                      <div className="grid grid-cols-3 gap-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                      {/* 自己做 / 去哪吃 / 风评 */}
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#F0F4EC]">
                         <button
                           type="button"
-                          onClick={() => {
-                            if (dish.recipeId) {
-                              navigate({ name: 'recipe-learn', recipeId: dish.recipeId });
-                            } else {
-                              navigate({ name: 'assistant', initialPrompt: `教我做「${dish.name}」的家庭简易做法` });
-                            }
-                          }}
-                          className="zf-btn-primary h-9 text-[12px] flex items-center justify-center gap-1 cursor-pointer"
+                          onClick={() => handleCookAtHome(dish)}
+                          className="h-9 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                         >
-                          <ChefHat size={13} />
-                          自己做
+                          <ChefHat className="w-3.5 h-3.5" />
+                          <span>自己做</span>
                         </button>
-
                         <button
                           type="button"
                           onClick={() => setSelectedDishForSpots(dish)}
-                          className="zf-btn-secondary h-9 text-[12px] font-bold flex items-center justify-center gap-1 zf-num cursor-pointer"
-                          style={{ borderColor: 'var(--brand)', color: 'var(--brand-strong)' }}
+                          className="h-9 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[12px] font-bold inline-flex items-center justify-center gap-1 zf-num cursor-pointer transition-colors"
                         >
-                          <Store size={13} />
-                          去哪吃({spotCount})
+                          <Store className="w-3.5 h-3.5" />
+                          <span>去哪吃({spotCount})</span>
                         </button>
-
                         <button
                           type="button"
                           onClick={() => toggleCommentPanel(dish.id)}
-                          className="zf-btn-secondary h-9 text-[12px] font-semibold flex items-center justify-center gap-1 zf-num cursor-pointer"
-                          style={
+                          className={`h-9 rounded-full text-[12px] font-semibold inline-flex items-center justify-center gap-1 zf-num cursor-pointer transition-colors ${
                             commentsOpen
-                              ? { borderColor: 'var(--brand)', backgroundColor: 'var(--brand-soft)', color: 'var(--brand-strong)' }
-                              : undefined
-                          }
+                              ? 'bg-[#E8EFE3] text-[#42483F]'
+                              : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063]'
+                          }`}
                         >
-                          <MessageCircle size={13} />
-                          风评({comments.length})
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>风评({comments.length})</span>
                         </button>
                       </div>
 
-                      {/* 菜品评论区（查看大家风评 + 发表评论） */}
+                      {/* 展开的食客风评区 */}
                       {commentsOpen && (
-                        <div
-                          className="p-3 border space-y-2.5 animate-zf-fade"
-                          style={{
-                            backgroundColor: 'var(--bg-soft)',
-                            borderColor: 'var(--border)',
-                            borderRadius: 'var(--r-btn)',
-                          }}
-                        >
+                        <div className="bg-[#FAFAF6] rounded-[16px] p-3 border border-[#E8EFE3] space-y-2.5 animate-zf-fade">
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                              食客风评区
+                            <span className="text-[11.5px] font-bold text-[#42483F]">
+                              食客真实风评
                             </span>
-                            <span className="text-[10px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                              {comments.length} 条真实评价
+                            <span className="text-[10.5px] text-[#8A9185] zf-num">
+                              {comments.length} 条评价
                             </span>
                           </div>
 
                           {comments.length === 0 ? (
-                            <p className="text-[11.5px] py-1" style={{ color: 'var(--text-muted)' }}>
+                            <p className="text-[11.5px] text-[#8A9185] py-1">
                               还没有评价，吃过这道菜的话来说说真实口感吧～
                             </p>
                           ) : (
@@ -505,35 +1056,31 @@ export const SeasonalEatPage: React.FC = () => {
                               {comments.map((c) => (
                                 <div
                                   key={c.id}
-                                  className="px-2.5 py-2 border text-[11.5px]"
-                                  style={{
-                                    backgroundColor: 'var(--bg-card)',
-                                    borderColor: 'var(--border)',
-                                    borderRadius: 'var(--r-chip)',
-                                  }}
+                                  className="bg-white rounded-xl px-3 py-2 border border-[#E8EFE3] text-[11.5px]"
                                 >
                                   <div className="flex items-center justify-between gap-2 mb-0.5">
-                                    <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                                    <span className="font-semibold text-[#42483F]">
                                       {c.avatar} {c.author}
                                     </span>
-                                    <span className="text-[10px] zf-num" style={{ color: 'var(--text-muted)' }}>
+                                    <span className="text-[10px] text-[#8A9185] zf-num">
                                       {c.createdAt}
                                     </span>
                                   </div>
-                                  <p className="leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                                    {c.content}
-                                  </p>
+                                  <p className="text-[#687063] leading-relaxed">{c.content}</p>
                                 </div>
                               ))}
                             </div>
                           )}
 
-                          <div className="flex items-center gap-1.5 pt-1">
+                          <div className="flex items-center gap-1.5 pt-0.5">
                             <input
                               type="text"
                               value={commentInputs[dish.id] ?? ''}
                               onChange={(e) =>
-                                setCommentInputs((prev) => ({ ...prev, [dish.id]: e.target.value }))
+                                setCommentInputs((prev) => ({
+                                  ...prev,
+                                  [dish.id]: e.target.value,
+                                }))
                               }
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') {
@@ -542,15 +1089,15 @@ export const SeasonalEatPage: React.FC = () => {
                                 }
                               }}
                               placeholder="写下你的真实口味评价…"
-                              className="zf-input flex-1 px-2.5 py-1.5 text-[12px]"
+                              className="zf-input flex-1 px-3 py-1.5 text-[12px]"
                             />
                             <button
                               type="button"
                               onClick={() => handleSubmitDishComment(dish.id)}
-                              className="zf-btn-primary px-2.5 py-1.5 text-[11.5px] flex items-center gap-1 shrink-0 cursor-pointer"
+                              className="px-3 py-1.5 rounded-full bg-[#91A982] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                             >
-                              <Send size={11} />
-                              发送
+                              <Send className="w-3 h-3" />
+                              <span>发送</span>
                             </button>
                           </div>
                         </div>
@@ -561,413 +1108,23 @@ export const SeasonalEatPage: React.FC = () => {
               })}
             </div>
           )}
-        </div>
-      ) : (
-        /* 子视图 B：附近餐厅列表 · 去哪吃 */
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-4 pb-20 space-y-3.5 animate-zf-pop">
-          {/* 当前菜品横卡 */}
-          <div className="zf-card p-3 flex items-center gap-3">
-            {selectedDishForSpots.imageUrl ? (
-              <img
-                src={selectedDishForSpots.imageUrl}
-                alt={selectedDishForSpots.name}
-                className="w-16 h-16 shrink-0 object-cover border"
-                style={{ borderColor: 'var(--border)', borderRadius: 'var(--r-media)' }}
-              />
-            ) : (
-              <FoodArt
-                kind={selectedDishForSpots.art}
-                className="w-16 h-16 shrink-0"
-                rounded="rounded-[var(--r-media)]"
-              />
-            )}
-            <div className="flex-1 min-w-0">
-              <div className="zf-display text-[16px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                {selectedDishForSpots.name}
-              </div>
-              <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--text-secondary)' }}>
-                {selectedDishForSpots.description}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedDishForSpots.recipeId) {
-                    navigate({ name: 'recipe-learn', recipeId: selectedDishForSpots.recipeId });
-                  } else {
-                    navigate({
-                      name: 'assistant',
-                      initialPrompt: `教我做「${selectedDishForSpots.name}」的家庭简易做法`,
-                    });
-                  }
-                }}
-                className="text-[11px] font-semibold mt-1 inline-flex items-center gap-1 cursor-pointer"
-                style={{ color: 'var(--brand-strong)' }}
-              >
-                <ChefHat size={12} /> 想自己下厨？查看对应食谱 →
-              </button>
-            </div>
-          </div>
+        </section>
+      </div>
 
-          {/* 附近推荐餐厅列表 */}
-          <div className="space-y-3">
-            {dishRestaurants.length === 0 ? (
-              <div className="zf-card p-6 text-center space-y-2">
-                <Store size={24} strokeWidth={1.5} className="mx-auto" style={{ color: 'var(--text-muted)' }} />
-                <div className="text-[14px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                  这道菜附近暂无收录店铺
-                </div>
-                <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                  点击右上角「推荐店铺」上传你的私藏好馆子。
-                </p>
-              </div>
-            ) : (
-              dishRestaurants.map((spot) => (
-                <article key={spot.id} className="zf-card p-4 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-[15px] font-bold leading-snug" style={{ color: 'var(--text-primary)' }}>
-                        {spot.name}
-                      </h3>
-                      <div className="flex items-center gap-2 mt-1 text-[11px] zf-num">
-                        <span
-                          className="inline-flex items-center gap-0.5 font-bold"
-                          style={{ color: 'var(--accent)' }}
-                        >
-                          <Star size={11} fill="currentColor" /> {spot.rating.toFixed(1)}
-                        </span>
-                        <span style={{ color: 'var(--text-secondary)' }}>
-                          人均 ¥{spot.pricePerPerson}
-                        </span>
-                        <span className="zf-chip px-1.5 py-0.5 text-[10px] font-semibold">
-                          距你 {spot.distance}
-                        </span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleNavigateSpot(spot.name, spot.distance)}
-                      className="zf-btn-primary px-3 py-1.5 text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
-                    >
-                      <Navigation size={11} />
-                      导航
-                    </button>
-                  </div>
-
-                  <div
-                    className="px-3 py-2 text-[12px] leading-relaxed border-l-2"
-                    style={{
-                      backgroundColor: 'var(--bg-soft)',
-                      borderColor: 'var(--brand)',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    {spot.highlight}
-                  </div>
-
-                  <div
-                    className="flex items-center justify-between text-[11px] pt-1 border-t"
-                    style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
-                  >
-                    <span className="flex items-center gap-1 truncate">
-                      <MapPin size={11} className="shrink-0" />
-                      <span className="truncate">{spot.address}</span>
-                    </span>
-                    {spot.recommendedBy && (
-                      <span className="shrink-0 ml-2 font-medium" style={{ color: 'var(--brand-strong)' }}>
-                        by {spot.recommendedBy}
-                      </span>
-                    )}
-                  </div>
-                </article>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* 用户推荐时令美食表单弹窗 */}
-      {showAddDishModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 animate-zf-fade"
-          onClick={() => setShowAddDishModal(false)}
+      {/* 底部推荐美食按钮 */}
+      <div className="shrink-0 p-3.5 bg-[#FAFAF6]/95 border-t border-[#E8EFE3]">
+        <button
+          type="button"
+          onClick={() => {
+            setDishSeason(selectedSeason);
+            setShowAddDishPage(true);
+          }}
+          className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[14px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
         >
-          <div
-            className="zf-modal w-full max-w-[396px] max-h-[88vh] flex flex-col overflow-hidden animate-zf-pop"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              className="px-5 py-3.5 border-b flex items-center justify-between shrink-0"
-              style={{ borderColor: 'var(--border)' }}
-            >
-              <div>
-                <div className="zf-eyebrow">RECOMMEND DISH</div>
-                <h3 className="zf-display text-[17px] font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                  推荐我吃到的好菜
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddDishModal(false)}
-                className="zf-btn-secondary w-8 h-8 flex items-center justify-center cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleAddDishSubmit}
-              className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-5 space-y-3"
-            >
-              {/* 可选上传实拍图 */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[12px] font-bold flex items-center gap-1" style={{ color: 'var(--text-primary)' }}>
-                    <Camera size={13} style={{ color: 'var(--brand)' }} />
-                    美食实拍图（可选）
-                  </label>
-                  {dishImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setDishImageUrl('')}
-                      className="text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                      style={{ color: 'var(--danger)' }}
-                    >
-                      <Trash2 size={11} /> 移除
-                    </button>
-                  )}
-                </div>
-                <input
-                  ref={dishFileRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePickDishPhoto}
-                  className="hidden"
-                />
-                {dishImageUrl ? (
-                  <img
-                    src={dishImageUrl}
-                    alt="推荐菜品预览"
-                    onClick={() => dishFileRef.current?.click()}
-                    className="w-full h-36 object-cover border cursor-pointer"
-                    style={{ borderColor: 'var(--border-strong)', borderRadius: 'var(--r-media)' }}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => dishFileRef.current?.click()}
-                    disabled={dishUploading}
-                    className="w-full py-5 border border-dashed flex flex-col items-center justify-center gap-1 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--bg-soft)',
-                      borderColor: 'var(--border-strong)',
-                      borderRadius: 'var(--r-media)',
-                    }}
-                  >
-                    <ImagePlus size={20} style={{ color: 'var(--brand)' }} />
-                    <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      {dishUploading ? '正在处理图片…' : '从相册上传这道菜的照片'}
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  推荐菜品名称 *
-                </label>
-                <input
-                  type="text"
-                  value={dishName}
-                  onChange={(e) => setDishName(e.target.value)}
-                  placeholder="例如：老北京铜锅涮羊肉 / 腌笃鲜"
-                  className="zf-input w-full px-3 py-2 text-[13px]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  所属时令季节
-                </label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {SEASON_OPTIONS.map((s) => (
-                    <button
-                      key={s.key}
-                      type="button"
-                      onClick={() => setDishSeason(s.key)}
-                      className={`py-1.5 text-[12px] font-bold cursor-pointer ${
-                        dishSeason === s.key ? 'zf-chip-active' : 'zf-chip'
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  推荐理由 / 风味描述
-                </label>
-                <textarea
-                  value={dishDesc}
-                  onChange={(e) => setDishDesc(e.target.value)}
-                  rows={2}
-                  placeholder="说说这道菜为什么在这个季节最值得吃…"
-                  className="zf-input w-full px-3 py-2 text-[13px] resize-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  关联做法食谱（可选）
-                </label>
-                <select
-                  value={dishRecipeId}
-                  onChange={(e) => setDishRecipeId(e.target.value)}
-                  className="zf-input w-full px-3 py-2 text-[12.5px]"
-                >
-                  <option value="">暂不关联（点击自己做将问小厨）</option>
-                  {recipes.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  风味标签（空格或逗号分隔）
-                </label>
-                <input
-                  type="text"
-                  value={dishTagsInput}
-                  onChange={(e) => setDishTagsInput(e.target.value)}
-                  placeholder="例如：鲜香下饭 聚餐必点"
-                  className="zf-input w-full px-3 py-2 text-[12.5px]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={dishUploading}
-                className="zf-btn-primary w-full h-11 text-[14px] mt-1 cursor-pointer"
-              >
-                发布我的时令推荐
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 上传推荐店铺表单弹窗 */}
-      {showAddSpotModal && selectedDishForSpots && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 animate-zf-fade"
-          onClick={() => setShowAddSpotModal(false)}
-        >
-          <div
-            className="zf-modal w-full max-w-[390px] p-5 animate-zf-pop"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 mb-3.5 border-b" style={{ borderColor: 'var(--border)' }}>
-              <div>
-                <div className="zf-eyebrow">RECOMMEND SPOT</div>
-                <h3 className="zf-display text-[17px] font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                  上传我的推荐店铺
-                </h3>
-                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  品尝「{selectedDishForSpots.name}」的口碑好馆子
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddSpotModal(false)}
-                className="zf-btn-secondary w-8 h-8 flex items-center justify-center cursor-pointer"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddSpotSubmit} className="space-y-3">
-              <div>
-                <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  店铺名称 *
-                </label>
-                <input
-                  type="text"
-                  value={spotName}
-                  onChange={(e) => setSpotName(e.target.value)}
-                  placeholder="例如：胡同口老灶家常菜"
-                  className="zf-input w-full px-3 py-2 text-[13px]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  详细地址
-                </label>
-                <input
-                  type="text"
-                  value={spotAddress}
-                  onChange={(e) => setSpotAddress(e.target.value)}
-                  placeholder={`例如：${profile.city}朝阳区工体北路 66 号`}
-                  className="zf-input w-full px-3 py-2 text-[13px]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                    预估距离
-                  </label>
-                  <input
-                    type="text"
-                    value={spotDistance}
-                    onChange={(e) => setSpotDistance(e.target.value)}
-                    placeholder="如 800m / 1.2km"
-                    className="zf-input w-full px-3 py-2 text-[13px] zf-num"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                    人均消费（元）
-                  </label>
-                  <input
-                    type="number"
-                    min={10}
-                    max={999}
-                    value={spotPrice}
-                    onChange={(e) => setSpotPrice(e.target.value)}
-                    className="zf-input w-full px-3 py-2 text-[13px] zf-num"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  招牌亮点 / 推荐理由
-                </label>
-                <textarea
-                  value={spotHighlight}
-                  onChange={(e) => setSpotHighlight(e.target.value)}
-                  rows={2}
-                  placeholder="说说这家店最值得推荐的风味亮点..."
-                  className="zf-input w-full px-3 py-2 text-[13px] resize-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="zf-btn-primary w-full h-11 text-[14px] mt-1 cursor-pointer"
-              >
-                提交推荐店铺
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+          <Plus className="w-4 h-4" strokeWidth={2.5} />
+          <span>推荐「{profile.city}」时令好菜</span>
+        </button>
+      </div>
     </div>
   );
 };

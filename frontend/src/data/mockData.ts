@@ -3,6 +3,7 @@ import type {
   CheckInRecord,
   CommunityPost,
   CreativeItem,
+  DirectMessageThread,
   DraftItem,
   FitnessGoalType,
   FoodArtKind,
@@ -11,6 +12,7 @@ import type {
   HomeFilterTag,
   InferredIngredientMeta,
   Ingredient,
+  IngredientCategory,
   MarketItem,
   MealOption,
   MealSlot,
@@ -34,6 +36,13 @@ import type {
 export type { MeasureVisualType };
 
 export const UI_STYLES: UiStyleMeta[] = [
+  {
+    id: 'chef',
+    name: '掌饭柔暖风',
+    enName: 'Chef Sage',
+    desc: '奶油白底与柔和鼠尾草绿大圆角卡片，温暖治愈的日常厨房美学',
+    radiusPreview: 'rounded-3xl',
+  },
   {
     id: 'modern',
     name: '现代柔光',
@@ -65,6 +74,25 @@ export const UI_STYLES: UiStyleMeta[] = [
 ];
 
 export const THEMES: ThemeConfig[] = [
+  {
+    id: 'chef-sage',
+    tone: 'warm',
+    toneLabel: '奶油鼠尾草',
+    isDark: false,
+    name: '掌饭奶油绿',
+    subtitle: '温润奶油白与柔和鼠尾草绿',
+    description: '高质感奶油纸底配低饱和鼠尾草绿与暖杏橙点缀，温柔耐看充满烟火气',
+    themeColor: '#FAFAF6',
+    preview: {
+      bg: '#FAFAF6',
+      card: '#FFFFFF',
+      soft: '#E8EFE3',
+      brand: '#91A982',
+      strong: '#6E8760',
+      accent: '#E99A68',
+      border: '#E8ECE4',
+    },
+  },
   {
     id: 'modern-glass-light',
     tone: 'modern',
@@ -344,16 +372,16 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '番茄', baseAmount: 300, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 2 },
       { name: '鸡蛋', baseAmount: 3, unit: '个', friendlyUnit: '个', friendlyPerBase: 3 },
       { name: '小葱', baseAmount: 10, unit: 'g', friendlyUnit: '根', friendlyPerBase: 1 },
-      { name: '食用油', baseAmount: 20, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 2, isSeasoning: true },
-      { name: '食盐', baseAmount: 3, unit: 'g', friendlyUnit: '平盐勺', friendlyPerBase: 0.75, isSeasoning: true, note: '约大半小勺，别手抖' },
-      { name: '白砂糖', baseAmount: 5, unit: 'g', friendlyUnit: '平瓷勺', friendlyPerBase: 0.5, isSeasoning: true, note: '中和酸味提鲜' },
+      { name: '食用油', baseAmount: 20, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约20ml）' },
+      { name: '食盐', baseAmount: 3, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约3g）', note: '1平小勺约3g，咸淡刚好不手抖' },
+      { name: '白砂糖', baseAmount: 5, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约5g）', note: '中和酸味提鲜' },
     ],
     steps: [
       {
         stepNumber: 1,
         title: '番茄切滚刀块，鸡蛋加清水打散',
-        detail: '番茄洗净去蒂切成麻将大小的块；鸡蛋敲进碗里，加入 1 瓷勺清水和 1/4 盐勺盐，顺时针搅打 20 秒到表面起细小泡泡。',
-        brief: '番茄切块，鸡蛋加少许清水打散备用。',
+        detail: '番茄洗净去蒂切成麻将大小的块；鸡蛋敲进碗里，加入 1 大勺清水（约 15ml）和 1/4 小勺盐（约 1g），顺时针搅打 20 秒到表面起细小泡泡。',
+        brief: '番茄切块，鸡蛋加 1 大勺清水（约 15ml）打散备用。',
         durationSec: 120,
         tip: '如果不喜欢番茄皮，可在顶部划十字用开水烫 30 秒轻松撕掉。',
       },
@@ -407,9 +435,9 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '番茄', baseAmount: 320, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 2 },
       { name: '鸡蛋', baseAmount: 3, unit: '个', friendlyUnit: '个', friendlyPerBase: 3 },
       { name: '蒜末', baseAmount: 10, unit: 'g', friendlyUnit: '瓣', friendlyPerBase: 2 },
-      { name: '食用油', baseAmount: 45, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 4, isSeasoning: true },
-      { name: '生抽', baseAmount: 10, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1, isSeasoning: true },
-      { name: '番茄酱', baseAmount: 15, unit: 'g', friendlyUnit: '瓷勺', friendlyPerBase: 1, isSeasoning: true },
+      { name: '食用油', baseAmount: 45, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 3, isSeasoning: true, spoonCount: 3, spoonType: 'tbsp', gramHint: '3大勺（约45ml）' },
+      { name: '生抽', baseAmount: 10, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10ml）' },
+      { name: '番茄酱', baseAmount: 15, unit: 'g', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15g）' },
     ],
     steps: [
       {
@@ -468,9 +496,9 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '鲈鱼', baseAmount: 500, unit: 'g', friendlyUnit: '条', friendlyPerBase: 1, note: '请摊主刮鳞去内脏' },
       { name: '生姜', baseAmount: 15, unit: 'g', friendlyUnit: '片', friendlyPerBase: 5 },
       { name: '大葱丝', baseAmount: 20, unit: 'g', friendlyUnit: '小把', friendlyPerBase: 1 },
-      { name: '蒸鱼豉油', baseAmount: 25, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 2.5, isSeasoning: true },
-      { name: '料酒', baseAmount: 15, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1.5, isSeasoning: true },
-      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1.5, isSeasoning: true },
+      { name: '蒸鱼豉油', baseAmount: 25, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2.5, isSeasoning: true, spoonCount: 2.5, spoonType: 'tbsp', gramHint: '2.5大勺（约25ml）' },
+      { name: '料酒', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
+      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
     ],
     steps: [
       {
@@ -530,30 +558,30 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '鸡胸肉', baseAmount: 160, unit: 'g', friendlyUnit: '块', friendlyPerBase: 1 },
       { name: '糙米杂粮饭', baseAmount: 150, unit: 'g', friendlyUnit: '小碗', friendlyPerBase: 1 },
       { name: '西兰花', baseAmount: 100, unit: 'g', friendlyUnit: '小把', friendlyPerBase: 1 },
-      { name: '生抽', baseAmount: 10, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1, isSeasoning: true },
-      { name: '黑胡椒碎', baseAmount: 2, unit: 'g', friendlyUnit: '小半勺', friendlyPerBase: 0.5, isSeasoning: true },
-      { name: '橄榄油', baseAmount: 8, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 0.8, isSeasoning: true },
+      { name: '生抽', baseAmount: 10, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10ml）' },
+      { name: '黑胡椒碎', baseAmount: 2, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约2g）' },
+      { name: '橄榄油', baseAmount: 8, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 0.8, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '约1大勺（8ml）' },
     ],
     steps: [
       {
         stepNumber: 1,
         title: '横片鸡胸抓腌 10 分钟',
-        detail: '把厚鸡胸横向片成 1.5 厘米均匀薄片，用刀背轻轻敲松；加入 1 瓷勺生抽、半小勺黑胡椒和 1 瓷勺清水抓揉至水分吸收。',
+        detail: '把厚鸡胸横向片成 1.5 厘米均匀薄片，用刀背轻轻敲松；加入 1 大勺生抽（约 10ml）、半小勺黑胡椒（约 2g）和 1 大勺清水（约 15ml）抓揉至水分吸收。',
         brief: '鸡胸片薄加生抽、黑胡椒与清水抓腌。',
         durationSec: 180,
       },
       {
         stepNumber: 2,
         title: '焯烫翠绿西兰花',
-        detail: '小锅烧开水滴两滴油，放入西兰花小朵煮 90 秒捞出沥干，保持翠绿爽脆。',
+        detail: '小锅烧开水加半小勺食用油（约 3ml），放入西兰花小朵煮 90 秒捞出沥干，保持翠绿爽脆。',
         brief: '西兰花沸水焯 90 秒捞出。',
         durationSec: 90,
       },
       {
         stepNumber: 3,
         title: '中小火煎焖锁汁',
-        detail: '平底锅刷不到 1 瓷勺橄榄油，中小火放鸡胸肉单面煎 2 分钟至微焦，翻面加 2 瓷勺温水立即盖锅盖小火焖 2 分钟，开盖收干即可。',
-        brief: '单面煎 2 分钟，翻面加少许水盖盖焖 2 分钟。',
+        detail: '平底锅刷不到 1 大勺橄榄油（约 8ml），中小火放鸡胸肉单面煎 2 分钟至微焦，翻面加 2 大勺温水（约 30ml）立即盖锅盖小火焖 2 分钟，开盖收干即可。',
+        brief: '单面煎 2 分钟，翻面加 2 大勺温水（约 30ml）盖盖焖 2 分钟。',
         durationSec: 240,
         warning: '翻面加温水时先调最小火，避免水珠遇热油噼啪溅出。',
       },
@@ -646,9 +674,9 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '鸡腿肉', baseAmount: 400, unit: 'g', friendlyUnit: '只大鸡腿', friendlyPerBase: 2 },
       { name: '板栗仁', baseAmount: 180, unit: 'g', friendlyUnit: '小碗', friendlyPerBase: 1 },
       { name: '生姜', baseAmount: 15, unit: 'g', friendlyUnit: '片', friendlyPerBase: 4 },
-      { name: '生抽', baseAmount: 20, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 2, isSeasoning: true },
-      { name: '老抽', baseAmount: 5, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 0.5, isSeasoning: true },
-      { name: '冰糖', baseAmount: 10, unit: 'g', friendlyUnit: '颗', friendlyPerBase: 5, isSeasoning: true },
+      { name: '生抽', baseAmount: 20, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约20ml）' },
+      { name: '老抽', baseAmount: 5, unit: 'ml', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约5ml）' },
+      { name: '冰糖', baseAmount: 10, unit: 'g', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10g，约5颗）' },
     ],
     steps: [
       {
@@ -709,9 +737,9 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '糯米小圆子', baseAmount: 150, unit: 'g', friendlyUnit: '小碗', friendlyPerBase: 1 },
       { name: '甜酒酿', baseAmount: 120, unit: 'g', friendlyUnit: '瓷勺', friendlyPerBase: 4 },
       { name: '鸡蛋', baseAmount: 1, unit: '个', friendlyUnit: '个', friendlyPerBase: 1 },
-      { name: '枸杞', baseAmount: 8, unit: 'g', friendlyUnit: '小撮', friendlyPerBase: 1 },
-      { name: '干桂花', baseAmount: 2, unit: 'g', friendlyUnit: '捏', friendlyPerBase: 1, isSeasoning: true },
-      { name: '红糖或冰糖', baseAmount: 12, unit: 'g', friendlyUnit: '瓷勺', friendlyPerBase: 1, isSeasoning: true },
+      { name: '枸杞', baseAmount: 8, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 2, spoonCount: 2, spoonType: 'tsp', gramHint: '2小勺（约8g）' },
+      { name: '干桂花', baseAmount: 2, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约2g）' },
+      { name: '红糖或冰糖', baseAmount: 12, unit: 'g', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约12g）' },
     ],
     steps: [
       {
@@ -765,8 +793,8 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '番茄', baseAmount: 350, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 2 },
       { name: '土豆', baseAmount: 180, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 1 },
       { name: '生姜', baseAmount: 12, unit: 'g', friendlyUnit: '片', friendlyPerBase: 4 },
-      { name: '生抽', baseAmount: 15, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1.5, isSeasoning: true },
-      { name: '食盐', baseAmount: 4, unit: 'g', friendlyUnit: '平盐勺', friendlyPerBase: 1, isSeasoning: true },
+      { name: '生抽', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
+      { name: '食盐', baseAmount: 4, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约4g）' },
     ],
     steps: [
       {
@@ -824,8 +852,8 @@ export const INITIAL_RECIPES: Recipe[] = [
     ingredients: [
       { name: '鸡蛋', baseAmount: 2, unit: '个', friendlyUnit: '个', friendlyPerBase: 2 },
       { name: '40℃温开水', baseAmount: 150, unit: 'ml', friendlyUnit: '个半蛋壳量×2', friendlyPerBase: 3 },
-      { name: '核桃油或香油', baseAmount: 3, unit: 'ml', friendlyUnit: '滴', friendlyPerBase: 4, isSeasoning: true },
-      { name: '减盐宝宝酱油', baseAmount: 4, unit: 'ml', friendlyUnit: '小半勺', friendlyPerBase: 0.5, isSeasoning: true, note: '1岁以下宝宝可不加' },
+      { name: '核桃油或香油', baseAmount: 3, unit: 'ml', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约3ml）' },
+      { name: '减盐宝宝酱油', baseAmount: 4, unit: 'ml', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约4ml）', note: '1岁以下宝宝可不加' },
     ],
     steps: [
       {
@@ -846,8 +874,8 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 3,
         title: '划格滴油香喷喷开吃',
-        detail: '用小勺轻划井字格，滴几滴核桃油和半小勺宝宝酱油即可晃悠悠开吃。',
-        brief: '淋香油与少许酱油即可。',
+        detail: '用小勺轻划井字格，淋入半小勺核桃油（约 3ml）和 1 小勺宝宝酱油（约 4ml）即可晃悠悠开吃。',
+        brief: '淋半小勺香油（约 3ml）与 1 小勺酱油（约 4ml）即可。',
         durationSec: 30,
       },
     ],
@@ -876,9 +904,9 @@ export const INITIAL_RECIPES: Recipe[] = [
     ingredients: [
       { name: '西兰花', baseAmount: 300, unit: 'g', friendlyUnit: '朵', friendlyPerBase: 1 },
       { name: '大蒜', baseAmount: 15, unit: 'g', friendlyUnit: '瓣', friendlyPerBase: 4 },
-      { name: '蚝油', baseAmount: 10, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1, isSeasoning: true },
-      { name: '食盐', baseAmount: 2, unit: 'g', friendlyUnit: '平盐勺', friendlyPerBase: 0.5, isSeasoning: true },
-      { name: '食用油', baseAmount: 10, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1, isSeasoning: true },
+      { name: '蚝油', baseAmount: 10, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10ml）' },
+      { name: '食盐', baseAmount: 2, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约2g）' },
+      { name: '食用油', baseAmount: 10, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10ml）' },
     ],
     steps: [
       {
@@ -923,9 +951,9 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '土豆', baseAmount: 320, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 2 },
       { name: '干辣椒', baseAmount: 5, unit: 'g', friendlyUnit: '根', friendlyPerBase: 3 },
       { name: '大蒜', baseAmount: 10, unit: 'g', friendlyUnit: '瓣', friendlyPerBase: 2 },
-      { name: '白醋或香醋', baseAmount: 20, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 2, isSeasoning: true },
-      { name: '食盐', baseAmount: 3, unit: 'g', friendlyUnit: '平盐勺', friendlyPerBase: 0.75, isSeasoning: true },
-      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1.5, isSeasoning: true },
+      { name: '白醋或香醋', baseAmount: 20, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约20ml）' },
+      { name: '食盐', baseAmount: 3, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约3g）' },
+      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
     ],
     steps: [
       {
@@ -1021,22 +1049,22 @@ export const INITIAL_RECIPES: Recipe[] = [
     ingredients: [
       { name: '浓缩咖啡液', baseAmount: 30, unit: 'ml', friendlyUnit: '颗', friendlyPerBase: 1 },
       { name: '燕麦奶', baseAmount: 200, unit: 'ml', friendlyUnit: '杯', friendlyPerBase: 1 },
-      { name: '糖桂花酱', baseAmount: 15, unit: 'g', friendlyUnit: '瓷勺', friendlyPerBase: 1, isSeasoning: true },
+      { name: '糖桂花酱', baseAmount: 15, unit: 'g', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15g）' },
       { name: '冰块', baseAmount: 80, unit: 'g', friendlyUnit: '颗', friendlyPerBase: 5 },
     ],
     steps: [
       {
         stepNumber: 1,
         title: '桂花酱挂杯加冰',
-        detail: '在透明杯内壁抹一圈糖桂花酱，放入冰块至七分满。',
-        brief: '杯壁抹桂花酱加满冰块。',
+        detail: '在透明杯内壁抹 1 大勺糖桂花酱（约 15g），放入冰块至七分满。',
+        brief: '杯壁抹 1 大勺桂花酱加满冰块。',
         durationSec: 60,
       },
       {
         stepNumber: 2,
         title: '倒燕麦奶与浓缩分层',
-        detail: '倒入冰镇燕麦奶至八分满，将浓缩咖啡液沿着冰块慢慢淋在表面，撒少许干桂花拍照开喝！',
-        brief: '倒燕麦奶后缓淋浓缩液，撒干桂花。',
+        detail: '倒入冰镇燕麦奶至八分满，将浓缩咖啡液沿着冰块慢慢淋在表面，撒半小勺干桂花（约 1g）拍照开喝！',
+        brief: '倒燕麦奶后缓淋浓缩液，撒半小勺干桂花。',
         durationSec: 60,
       },
     ],
@@ -1065,7 +1093,7 @@ export const INITIAL_RECIPES: Recipe[] = [
     ingredients: [
       { name: '纯牛奶', baseAmount: 220, unit: 'ml', friendlyUnit: '杯', friendlyPerBase: 1 },
       { name: '鸡蛋', baseAmount: 2, unit: '个', friendlyUnit: '个', friendlyPerBase: 2 },
-      { name: '白砂糖', baseAmount: 35, unit: 'g', friendlyUnit: '瓷勺', friendlyPerBase: 3, isSeasoning: true, note: '2勺熬焦糖，1勺入蛋奶' },
+      { name: '白砂糖', baseAmount: 35, unit: 'g', friendlyUnit: '大勺', friendlyPerBase: 3, isSeasoning: true, spoonCount: 3, spoonType: 'tbsp', gramHint: '3大勺（约35g）', note: '2大勺（约24g）熬焦糖，1大勺（约11g）入蛋奶' },
     ],
     steps: [
       {
@@ -1119,7 +1147,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '贝贝南瓜', baseAmount: 320, unit: 'g', friendlyUnit: '个', friendlyPerBase: 1 },
       { name: '纯牛奶', baseAmount: 220, unit: 'ml', friendlyUnit: '杯', friendlyPerBase: 1 },
       { name: '洋葱', baseAmount: 40, unit: 'g', friendlyUnit: '小块', friendlyPerBase: 0.25 },
-      { name: '食盐', baseAmount: 1.5, unit: 'g', friendlyUnit: '小撮', friendlyPerBase: 1, isSeasoning: true },
+      { name: '食盐', baseAmount: 1.5, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约1.5g）' },
     ],
     steps: [
       {
@@ -1132,8 +1160,8 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 2,
         title: '压泥加牛奶煮滑',
-        detail: '熟南瓜用勺压成细腻泥（有料理机直接和牛奶打匀），倒入小锅与纯牛奶小火煮微沸，加一小撮盐提甜即成。',
-        brief: '压泥混合牛奶小火煮沸，微盐提味。',
+        detail: '熟南瓜用勺压成细腻泥（有料理机直接和牛奶打匀），倒入小锅与纯牛奶小火煮微沸，加半小勺盐（约 1.5g）提甜即成。',
+        brief: '压泥混合牛奶小火煮沸，加半小勺盐（约 1.5g）提味。',
         durationSec: 180,
       },
     ],
@@ -1164,8 +1192,8 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '牛油果', baseAmount: 90, unit: 'g', friendlyUnit: '半个', friendlyPerBase: 0.5 },
       { name: '混合沙拉菜', baseAmount: 100, unit: 'g', friendlyUnit: '大把', friendlyPerBase: 1 },
       { name: '圣女果', baseAmount: 80, unit: 'g', friendlyUnit: '颗', friendlyPerBase: 6 },
-      { name: '油醋汁', baseAmount: 15, unit: 'ml', friendlyUnit: '瓷勺', friendlyPerBase: 1.5, isSeasoning: true },
-      { name: '黑胡椒碎', baseAmount: 2, unit: 'g', friendlyUnit: '小半勺', friendlyPerBase: 0.5, isSeasoning: true },
+      { name: '油醋汁', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
+      { name: '黑胡椒碎', baseAmount: 2, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约2g）' },
     ],
     steps: [
       {
@@ -1186,18 +1214,25 @@ export const INITIAL_RECIPES: Recipe[] = [
   },
 ];
 
+export const INGREDIENT_CATEGORIES: IngredientCategory[] = [
+  '鲜蔬',
+  '水果',
+  '肉蛋',
+  '水产',
+  '主食',
+  '调料',
+];
+
 export const INITIAL_INGREDIENTS: Ingredient[] = [
-  // ==================== 鲜蔬（80种） ====================
+  // ==================== 鲜蔬（71种） ====================
   { id: 'ing-tomato', name: '番茄', category: '鲜蔬', emoji: '🍅', defaultShelfDays: 3, unit: '个', nutritionHint: '富含番茄红素与维C', relatedRecipeIds: ['r-tomato-egg', 'r-fried-tomato-egg', 'r-tomato-beef-soup'] },
   { id: 'ing-broccoli', name: '西兰花', category: '鲜蔬', emoji: '🥦', defaultShelfDays: 4, unit: '朵', nutritionHint: '高纤维高维C减脂好搭档', relatedRecipeIds: ['r-garlic-broccoli', 'r-chicken-grain-bowl'] },
   { id: 'ing-potato', name: '土豆', category: '鲜蔬', emoji: '🥔', defaultShelfDays: 10, unit: '个', nutritionHint: '优质饱腹淀粉来源', relatedRecipeIds: ['r-hot-sour-potato', 'r-tomato-beef-soup'] },
   { id: 'ing-pumpkin', name: '贝贝南瓜', category: '鲜蔬', emoji: '🎃', defaultShelfDays: 12, unit: '个', nutritionHint: '低卡香甜富含胡萝卜素', relatedRecipeIds: ['r-pumpkin-soup'] },
   { id: 'ing-lettuce', name: '生菜', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 3, unit: '把', nutritionHint: '清爽解腻低热量', relatedRecipeIds: ['r-oat-egg-plate', 'r-shrimp-salad'] },
-  { id: 'ing-avocado', name: '牛油果', category: '鲜蔬', emoji: '🥑', defaultShelfDays: 3, unit: '个', nutritionHint: '优质单不饱和脂肪酸', relatedRecipeIds: ['r-shrimp-salad'] },
   { id: 'ing-cherry-tomato', name: '圣女果', category: '鲜蔬', emoji: '🍒', defaultShelfDays: 4, unit: '盒', nutritionHint: '清甜多汁维C丰富', relatedRecipeIds: ['r-oat-egg-plate', 'r-shrimp-salad'] },
   { id: 'ing-scallion', name: '小葱', category: '鲜蔬', emoji: '🧅', defaultShelfDays: 4, unit: '把', nutritionHint: '提香点睛家常必备', relatedRecipeIds: ['r-tomato-egg', 'r-steamed-fish'] },
   { id: 'ing-chestnut', name: '板栗仁', category: '鲜蔬', emoji: '🌰', defaultShelfDays: 7, unit: '袋', nutritionHint: '秋日粉糯健脾养胃', relatedRecipeIds: ['r-chestnut-chicken'] },
-  { id: 'ing-mango', name: '芒果', category: '鲜蔬', emoji: '🥭', defaultShelfDays: 4, unit: '个', nutritionHint: '热带果香维A充足', relatedRecipeIds: ['r-mango-pomelo-sago'] },
   { id: 'ing-cucumber', name: '黄瓜', category: '鲜蔬', emoji: '🥒', defaultShelfDays: 4, unit: '根', nutritionHint: '补水脆爽超低卡', relatedRecipeIds: ['r-shrimp-salad'] },
   { id: 'ing-carrot', name: '胡萝卜', category: '鲜蔬', emoji: '🥕', defaultShelfDays: 10, unit: '根', nutritionHint: '富含β-胡萝卜素护眼', relatedRecipeIds: ['r-tomato-beef-soup'] },
   { id: 'ing-white-radish', name: '白萝卜', category: '鲜蔬', emoji: '🥕', defaultShelfDays: 10, unit: '根', nutritionHint: '清甜润燥炖汤解腻', relatedRecipeIds: ['r-tomato-beef-soup'] },
@@ -1260,14 +1295,30 @@ export const INITIAL_INGREDIENTS: Ingredient[] = [
   { id: 'ing-mint', name: '薄荷叶', category: '鲜蔬', emoji: '🌿', defaultShelfDays: 3, unit: '盒', nutritionHint: '清凉解暑创意饮品灵魂', relatedRecipeIds: ['r-mango-pomelo-sago'] },
   { id: 'ing-cauliflower', name: '白花菜', category: '鲜蔬', emoji: '🥦', defaultShelfDays: 5, unit: '朵', nutritionHint: '绵软入味番茄炒花菜经典', relatedRecipeIds: ['r-garlic-broccoli'] },
   { id: 'ing-organic-cauliflower', name: '有机花菜', category: '鲜蔬', emoji: '🥦', defaultShelfDays: 5, unit: '朵', nutritionHint: '花梗脆嫩干锅煸炒一绝', relatedRecipeIds: ['r-garlic-broccoli'] },
-  { id: 'ing-lemon', name: '柠檬', category: '鲜蔬', emoji: '🍋', defaultShelfDays: 14, unit: '个', nutritionHint: '海鲜去腥果茶提香神器', relatedRecipeIds: ['r-steamed-fish', 'r-shrimp-salad'] },
-  { id: 'ing-apple', name: '苹果', category: '鲜蔬', emoji: '🍎', defaultShelfDays: 14, unit: '个', nutritionHint: '富含果胶煮汤甜点皆宜', relatedRecipeIds: [] },
-  { id: 'ing-banana', name: '香蕉', category: '鲜蔬', emoji: '🍌', defaultShelfDays: 4, unit: '根', nutritionHint: '补钾快碳健身练前加餐', relatedRecipeIds: ['r-oat-egg-plate'] },
-  { id: 'ing-blueberry', name: '蓝莓', category: '鲜蔬', emoji: '🫐', defaultShelfDays: 5, unit: '盒', nutritionHint: '富含花青素酸奶燕麦绝配', relatedRecipeIds: ['r-oat-egg-plate'] },
-  { id: 'ing-strawberry', name: '草莓', category: '鲜蔬', emoji: '🍓', defaultShelfDays: 3, unit: '盒', nutritionHint: '维C满满甜品饮品颜值担当', relatedRecipeIds: ['r-mango-pomelo-sago'] },
-  { id: 'ing-grapefruit', name: '红柚', category: '鲜蔬', emoji: '🍊', defaultShelfDays: 10, unit: '个', nutritionHint: '酸甜微苦杨枝甘露必备', relatedRecipeIds: ['r-mango-pomelo-sago'] },
-  { id: 'ing-pear', name: '雪梨', category: '鲜蔬', emoji: '🍐', defaultShelfDays: 10, unit: '个', nutritionHint: '秋冬润肺冰糖炖梨好物', relatedRecipeIds: ['r-fermented-rice-balls'] },
   { id: 'ing-kale', name: '羽衣甘蓝', category: '鲜蔬', emoji: '🥬', defaultShelfDays: 4, unit: '袋', nutritionHint: '超级食物轻食沙拉优选', relatedRecipeIds: ['r-shrimp-salad'] },
+
+  // ==================== 水果（21种） ====================
+  { id: 'ing-apple', name: '苹果', category: '水果', emoji: '🍎', defaultShelfDays: 14, unit: '个', nutritionHint: '富含果胶煮汤甜点皆宜', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-pear', name: '雪梨', category: '水果', emoji: '🍐', defaultShelfDays: 10, unit: '个', nutritionHint: '秋冬润肺冰糖炖梨与秋梨茶好物', relatedRecipeIds: ['r-fermented-rice-balls'] },
+  { id: 'ing-fig', name: '无花果', category: '水果', emoji: '🫐', defaultShelfDays: 3, unit: '盒', nutritionHint: '清甜软糯富含膳食纤维，乳酪挞与沙拉绝配', relatedRecipeIds: ['r-oat-egg-plate', 'r-shrimp-salad'] },
+  { id: 'ing-mango', name: '芒果', category: '水果', emoji: '🥭', defaultShelfDays: 4, unit: '个', nutritionHint: '热带果香维A充足，杨枝甘露必备', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-banana', name: '香蕉', category: '水果', emoji: '🍌', defaultShelfDays: 4, unit: '根', nutritionHint: '补钾快碳健身练前加餐', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-strawberry', name: '草莓', category: '水果', emoji: '🍓', defaultShelfDays: 3, unit: '盒', nutritionHint: '维C满满甜品饮品颜值担当', relatedRecipeIds: ['r-mango-pomelo-sago', 'r-oat-egg-plate'] },
+  { id: 'ing-blueberry', name: '蓝莓', category: '水果', emoji: '🫐', defaultShelfDays: 5, unit: '盒', nutritionHint: '富含花青素酸奶燕麦绝配', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-lemon', name: '柠檬', category: '水果', emoji: '🍋', defaultShelfDays: 14, unit: '个', nutritionHint: '海鲜去腥果茶提香神器', relatedRecipeIds: ['r-steamed-fish', 'r-shrimp-salad'] },
+  { id: 'ing-avocado', name: '牛油果', category: '水果', emoji: '🥑', defaultShelfDays: 3, unit: '个', nutritionHint: '优质单不饱和脂肪酸轻食沙拉好搭档', relatedRecipeIds: ['r-shrimp-salad'] },
+  { id: 'ing-grapefruit', name: '红柚', category: '水果', emoji: '🍊', defaultShelfDays: 10, unit: '个', nutritionHint: '酸甜微苦杨枝甘露必备', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-orange', name: '脐橙', category: '水果', emoji: '🍊', defaultShelfDays: 10, unit: '个', nutritionHint: '维C满满酸甜多汁鲜榨果茶解腻', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-green-grape', name: '晴王青提', category: '水果', emoji: '🍇', defaultShelfDays: 5, unit: '串', nutritionHint: '清脆带玫瑰香气，冷泡气泡饮佳选', relatedRecipeIds: ['r-mango-pomelo-sago', 'r-shrimp-salad'] },
+  { id: 'ing-kiwi', name: '猕猴桃', category: '水果', emoji: '🥝', defaultShelfDays: 6, unit: '个', nutritionHint: '高维C与奇异果酶清爽助消化', relatedRecipeIds: ['r-oat-egg-plate', 'r-shrimp-salad'] },
+  { id: 'ing-peach', name: '水蜜桃', category: '水果', emoji: '🍑', defaultShelfDays: 4, unit: '个', nutritionHint: '果香馥郁汁水充盈配乌龙茶绝配', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-passionfruit', name: '百香果', category: '水果', emoji: '🍋', defaultShelfDays: 7, unit: '个', nutritionHint: '天然果香炸弹，一勺点亮柠檬茶与油醋汁', relatedRecipeIds: ['r-mango-pomelo-sago', 'r-shrimp-salad'] },
+  { id: 'ing-watermelon', name: '西瓜', category: '水果', emoji: '🍉', defaultShelfDays: 4, unit: '个', nutritionHint: '清凉补水，冷藏切块或做西瓜气泡饮', relatedRecipeIds: ['r-mango-pomelo-sago'] },
+  { id: 'ing-cherry', name: '车厘子', category: '水果', emoji: '🍒', defaultShelfDays: 4, unit: '盒', nutritionHint: '富含花青素与铁，颜值担当的轻食水果', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-pineapple', name: '凤梨', category: '水果', emoji: '🍍', defaultShelfDays: 5, unit: '个', nutritionHint: '酸甜开胃，炒饭沙拉与热带果茶皆宜', relatedRecipeIds: ['r-shrimp-salad', 'r-mango-pomelo-sago'] },
+  { id: 'ing-dragonfruit', name: '红心火龙果', category: '水果', emoji: '🍓', defaultShelfDays: 5, unit: '个', nutritionHint: '低卡高花青素，拌燕麦酸奶色彩亮眼', relatedRecipeIds: ['r-oat-egg-plate'] },
+  { id: 'ing-pomelo', name: '蜜柚', category: '水果', emoji: '🍊', defaultShelfDays: 14, unit: '个', nutritionHint: '清润低糖多汁，沙拉与甜品百搭', relatedRecipeIds: ['r-mango-pomelo-sago', 'r-shrimp-salad'] },
+  { id: 'ing-hawthorn', name: '山楂', category: '水果', emoji: '🍎', defaultShelfDays: 7, unit: '袋', nutritionHint: '酸甜消食，煮秋梨茶或炖肉提香解腻', relatedRecipeIds: ['r-fermented-rice-balls'] },
 
   // ==================== 肉蛋（50种） ====================
   { id: 'ing-egg', name: '鸡蛋', category: '肉蛋', emoji: '🥚', defaultShelfDays: 14, unit: '个', nutritionHint: '全价优质蛋白百搭王', relatedRecipeIds: ['r-tomato-egg', 'r-fried-tomato-egg', 'r-oat-egg-plate', 'r-baby-steamed-egg', 'r-caramel-pudding'] },
@@ -1524,6 +1575,34 @@ export function inferIngredientCategory(name: string): InferredIngredientMeta {
     return { category: '主食', emoji: '🍚', defaultShelfDays: 90 };
   }
 
+  if (/(西瓜|哈密瓜|甜瓜|无花果|牛油果|苹果|雪梨|梨|香蕉|草莓|蓝莓|树莓|桑葚|柠檬|芒果|红柚|蜜柚|柚|脐橙|橙|橘|桔|柑|青提|葡萄|猕猴桃|水蜜桃|桃|百香果|樱桃|车厘子|凤梨|菠萝|火龙果|山楂|荔枝|龙眼|榴莲|石榴|杏|李)/.test(clean)) {
+    const emoji = /梨/.test(clean)
+      ? '🍐'
+      : /蕉/.test(clean)
+        ? '🍌'
+        : /草莓/.test(clean)
+          ? '🍓'
+          : /蓝莓|无花果/.test(clean)
+            ? '🫐'
+            : /柠/.test(clean)
+              ? '🍋'
+              : /芒/.test(clean)
+                ? '🥭'
+                : /桃/.test(clean)
+                  ? '🍑'
+                  : /提|葡萄/.test(clean)
+                    ? '🍇'
+                    : /西瓜/.test(clean)
+                      ? '🍉'
+                      : /橙|柚|橘|桔|柑/.test(clean)
+                        ? '🍊'
+                        : /牛油果/.test(clean)
+                          ? '🥑'
+                          : /樱桃|车厘子/.test(clean)
+                            ? '🍒'
+                            : '🍎';
+    return { category: '水果', emoji, defaultShelfDays: 5 };
+  }
   if (/(菇|菌|耳)/.test(clean)) return { category: '鲜蔬', emoji: '🍄', defaultShelfDays: 5 };
   if (/(番茄|西红柿|圣女果)/.test(clean)) return { category: '鲜蔬', emoji: '🍅', defaultShelfDays: 4 };
   if (/(西兰花|花菜)/.test(clean)) return { category: '鲜蔬', emoji: '🥦', defaultShelfDays: 4 };
@@ -1534,9 +1613,6 @@ export function inferIngredientCategory(name: string): InferredIngredientMeta {
   if (/(南瓜)/.test(clean)) return { category: '鲜蔬', emoji: '🎃', defaultShelfDays: 12 };
   if (/(茄)/.test(clean)) return { category: '鲜蔬', emoji: '🍆', defaultShelfDays: 5 };
   if (/(玉米)/.test(clean)) return { category: '鲜蔬', emoji: '🌽', defaultShelfDays: 5 };
-  if (/(果|梨|蕉|莓|桃|橙|柚|柠|葡|提|枣|栗|杏|李|芒|榴莲|西瓜|哈密瓜|猕猴桃|樱桃|车厘子)/.test(clean)) {
-    return { category: '鲜蔬', emoji: '🍎', defaultShelfDays: 5 };
-  }
 
   return { category: '鲜蔬', emoji: '🥬', defaultShelfDays: 4 };
 }
@@ -1676,13 +1752,14 @@ export function getMeasureVisualInfo(
     : Number(safeAmount.toFixed(1)).toString();
   const approxStandard = `约 ${formattedAmt}${stdUnit}`;
 
-  // 1. 勺类：瓷勺 / 汤匙 / 盐勺 / 滴
-  if (/(盐勺|小半勺)/.test(unitText)) {
+  // 1. 勺类：小勺 / 盐勺 / 大勺 / 瓷勺 / 汤匙 / 滴
+  if (/(盐勺|小半勺|小勺)/.test(unitText)) {
+    const isLiquid = /ml|毫升/i.test(stdUnit);
     return {
       type: 'spoon',
-      referenceText: '1 平盐勺 ≈ 3–4g',
-      shortLabel: '盐勺参照',
-      unitExplain: '家用小调料勺刮平即可，不怕手抖放咸',
+      referenceText: isLiquid ? '1 小勺 ≈ 5ml' : '1 平小勺 ≈ 3–5g',
+      shortLabel: '小勺参照',
+      unitExplain: '家用小调料勺刮平即可，搭配克数双标注不怕手抖',
       approxStandard,
     };
   }
@@ -1695,15 +1772,15 @@ export function getMeasureVisualInfo(
       approxStandard,
     };
   }
-  if (/(瓷勺|汤匙|勺)/.test(unitText)) {
+  if (/(大勺|瓷勺|汤匙|勺)/.test(unitText)) {
     const isLiquid = /ml|毫升/i.test(stdUnit);
     return {
       type: 'spoon',
-      referenceText: isLiquid ? '1 瓷勺 ≈ 10ml' : '1 平瓷勺 ≈ 10g',
-      shortLabel: '瓷勺参照',
+      referenceText: isLiquid ? '1 大勺 ≈ 10–15ml' : '1 平大勺 ≈ 10–15g',
+      shortLabel: '大勺参照',
       unitExplain: isLiquid
-        ? '普通中式喝汤白瓷勺，装满八九分即为 1 瓷勺'
-        : '中式白瓷勺舀平一勺，告别模糊的“少许/适量”',
+        ? '普通中式喝汤白瓷勺，装满八九分即为 1 大勺（约 10–15ml）'
+        : '中式白瓷勺舀平一勺（约 10–15g），告别模糊的“少许/适量”',
       approxStandard,
     };
   }
@@ -2473,8 +2550,13 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '拿铁研究员小满',
     authorAvatar: '☕',
     summary: '秋日自制挂壁特调，5 分钟拥有咖啡馆同款香气与细腻奶泡',
-    ingredients: ['浓缩咖啡液 1 颗', '燕麦奶 200ml', '糖桂花酱 1 瓷勺', '冰块 5 颗'],
-    steps: ['糖桂花酱沿透明杯壁轻抹一圈', '加入冰块与冰镇燕麦奶至八分满', '沿冰块缓淋浓缩液，撒干桂花即可'],
+    ingredients: ['浓缩咖啡液 1 颗（约30ml）', '燕麦奶 200ml', '糖桂花酱 1大勺（约15g）', '冰块 5 颗（约80g）', '干桂花 半小勺（约1g）'],
+    steps: [
+      '准备一只透明玻璃杯，用小勺取 1大勺糖桂花酱（约15g）沿杯壁中上段轻抹出挂壁纹路',
+      '杯中放入 5 颗冰块（约80g）至七分满，再缓缓倒入 200ml 冰镇燕麦奶至八分满',
+      '将浓缩咖啡液沿着冰块表面慢慢淋下，形成清晰的咖啡与燕麦奶分层',
+      '最后在顶层撒上半小勺干桂花（约1g），拍照后搅拌均匀即可饮用',
+    ],
     art: 'osmanthus-latte',
     isPaid: false,
     likes: 1240,
@@ -2490,8 +2572,21 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '水果魔法师糖糖',
     authorAvatar: '🥭',
     summary: '用厚椰乳替代高脂淡奶油，果香浓郁喝完一整杯也不腻',
-    ingredients: ['成熟芒果 2 个', '红柚粒 2 瓣', '厚椰乳 1 盒', '晶球 3 勺'],
-    steps: ['一半芒果压泥贴杯壁，一半切小方丁', '放入晶球和冰块，注入冰厚椰乳', '顶层铺满芒果丁与红柚果粒'],
+    ingredients: [
+      '成熟台农芒或大青芒 2 个（果肉约260g）',
+      '红心西柚 2 瓣（剥粒约80g）',
+      '冰镇厚椰乳 1 盒（200ml）',
+      '即食寒天晶球 3大勺（约60g）',
+      '炼乳或蜂蜜 1小勺（约5g）',
+      '冰块 6 颗（约80g）',
+    ],
+    steps: [
+      '选熟透按压微软的芒果去皮切肉：一半切成 1cm 见方的小丁留作顶层点缀，另一半放入杯底',
+      '用捣冰棒或勺背将杯底芒果肉压成细腻果泥，加入 1小勺蜂蜜（约5g）拌匀，并沿杯壁涂抹出自然挂壁效果',
+      '依次铺入 3大勺寒天晶球（约60g）和 6 颗冰块（约80g），支撑起分层结构避免果肉下沉',
+      '贴着冰块缓缓注入 200ml 冰镇厚椰乳至八分满，让浓郁椰香与金黄芒果汁形成柔和渐变',
+      '顶层堆满新鲜芒果丁和提前撕去白膜的红柚果粒，冷藏 5 分钟风味更佳，喝前轻搅即可享受爆汁果茶',
+    ],
     art: 'mango-pomelo-sago',
     isPaid: true,
     price: 2.9,
@@ -2509,8 +2604,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '茶饮实验家阿茗',
     authorAvatar: '🧋',
     summary: '小奶锅轻炒锡兰红茶与焦糖，茶香浓郁低负担',
-    ingredients: ['锡兰红茶 6g', '冰糖 1 瓷勺', '纯牛奶 250ml', '淡奶 30ml'],
-    steps: ['红茶与冰糖干炒出焦糖香', '倒入热水焖泡 2 分钟再冲入牛奶', '滤出茶渣加冰块或热饮皆宜'],
+    ingredients: ['锡兰红茶 2小勺（约6g）', '黄冰糖 1大勺（约12g）', '纯牛奶 250ml', '淡奶 2大勺（约30ml）'],
+    steps: [
+      '小奶锅擦干水分，倒入 2小勺锡兰红茶（约6g）与 1大勺冰糖（约12g），最小火翻炒 1 分钟至冰糖融化冒焦糖香',
+      '立刻倒入 50ml 热水焖泡 2 分钟释放茶香，再冲入 250ml 纯牛奶小火煮至锅边微微冒泡',
+      '关火倒入 2大勺淡奶（约30ml）提滑增香，用细滤网过滤掉茶叶渣即可热饮或加冰享用',
+    ],
     art: 'osmanthus-latte',
     isPaid: false,
     likes: 760,
@@ -2525,8 +2624,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '夏日气泡室',
     authorAvatar: '🫧',
     summary: '清爽解腻的 3 分钟高颜值气泡果饮，餐后一口透心凉',
-    ingredients: ['晴王青提 8 颗', '无糖气泡水 200ml', '冷泡茉莉茶 80ml', '薄荷叶 2 片'],
-    steps: ['青提去皮捣出汁铺杯底', '加满冰块注入冷泡茉莉茶', '缓缓倒入气泡水点缀薄荷叶'],
+    ingredients: ['晴王青提 8 颗（约90g）', '无糖气泡水 200ml', '冷泡茉莉绿茶 80ml', '薄荷叶 2 片', '蜂蜜 1小勺（约5g）'],
+    steps: [
+      '晴王青提洗净去皮，取 6 颗放入杯底加 1小勺蜂蜜（约5g）捣出清爽果汁，剩余 2 颗切片贴杯壁',
+      '加满冰块至七分满，缓缓注入提前冷泡好的 80ml 茉莉绿茶',
+      '沿着杯壁慢慢补入 200ml 无糖气泡水保留绵密气泡，轻拍 2 片薄荷叶放在顶层点缀即可',
+    ],
     art: 'mango-pomelo-sago',
     isPaid: false,
     likes: 615,
@@ -2541,8 +2644,20 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '居家小酒馆K',
     authorAvatar: '🍸',
     summary: '低度微醺居家晚安特调，清甜梅子香配细腻气泡',
-    ingredients: ['青梅酒 45ml', '苏打水 150ml', '糖桂花半勺', '冰块 6 颗'],
-    steps: ['杯中加冰并顺杯壁转半圈糖桂花', '倒入冰镇青梅酒轻搅融合', '补满苏打水放一颗话梅点缀'],
+    ingredients: [
+      '冰镇青梅酒 3大勺（约45ml）',
+      '无糖冰苏打水 150ml',
+      '糖桂花酱 半大勺（约8g）',
+      '青柠或黄柠檬 2 片（约15g）',
+      '话梅 1 颗 + 冰块 6 颗（约80g）',
+    ],
+    steps: [
+      '提前将高脚杯或玻璃杯放入冰箱冷藏 10 分钟，保持低温锁住气泡感',
+      '取出冰杯，取半大勺糖桂花酱（约8g）沿杯壁内侧轻转半圈挂壁，杯底放入 1 颗话梅增加咸甜回甘',
+      '装入 6 颗冰块（约80g）并将 2 片鲜柠檬片夹在冰块与杯壁之间，轻压释放柑橘精油香气',
+      '沿着冰块缓缓倒入 3大勺冰镇青梅酒（约45ml），用吧勺轻搅 3 圈让桂花蜜与梅酒初步融合',
+      '沿杯壁慢注 150ml 冰苏打水至九分满，轻轻提拉搅拌 1 次即可开喝，酒精度低微醺不醉人',
+    ],
     art: 'osmanthus-latte',
     isPaid: true,
     price: 3.5,
@@ -2559,8 +2674,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '甜品治愈屋柚子',
     authorAvatar: '🍮',
     summary: '一口奶锅就能复刻日式喫茶店焦糖布丁，微苦焦糖配嫩滑奶冻',
-    ingredients: ['纯牛奶 220ml', '鸡蛋 2 个', '白砂糖 3 瓷勺'],
-    steps: ['2 勺糖小火熬琥珀焦糖倒杯底', '温牛奶融糖混入蛋液过筛两遍', '水浴小火蒸 15 分钟冷藏倒扣'],
+    ingredients: ['纯牛奶 220ml', '鸡蛋 2 个', '白砂糖 3大勺（约35g）'],
+    steps: [
+      '2大勺白砂糖（约24g）加 1大勺冷水小火熬至琥珀色，关火加 1大勺热水摇匀倒入布丁杯底',
+      '纯牛奶加 1大勺白砂糖（约11g）温热融化，放温后混入打散的鸡蛋液过筛两遍',
+      '布丁液缓倒入杯中盖锡纸，水浴小火蒸 15 分钟后冷藏 1 小时倒扣即成',
+    ],
     art: 'caramel-pudding',
     isPaid: false,
     likes: 1520,
@@ -2576,8 +2695,21 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '老北京胡同甜水',
     authorAvatar: '🍡',
     summary: '升级版拉丝奶盖酒酿圆子，冬天捧在手里暖呼呼',
-    ingredients: ['糯米小圆子 150g', '甜酒酿 4 瓷勺', '鸡蛋 1 个', '干桂花 1 捏'],
-    steps: ['沸水煮圆子至全部浮起', '转小火放酒酿与枸杞微沸 40 秒', '画圈淋入丝绒蛋花撒干桂花'],
+    ingredients: [
+      '糯米小圆子 150g（约1小碗）',
+      '甜酒酿 4大勺（约120g）',
+      '新鲜鸡蛋 1 个',
+      '玉米淀粉 1大勺（约10g）+ 清水 3大勺（约30ml）',
+      '黄冰糖 1大勺（约12g）',
+      '干桂花 半小勺（约1.5g）+ 枸杞 2小勺（约8g）',
+    ],
+    steps: [
+      '汤锅加入 500ml 清水大火烧开，倒入 150g 糯米小圆子，用勺背贴锅底轻推 2 圈防止粘连',
+      '中火煮约 2 分钟至圆子鼓胀浮起，点入半小碗凉水再次煮沸，让糯米芯彻底软糯透心',
+      '调至最小火，加入 1大勺黄冰糖（约12g）、4大勺甜酒酿（约120g）与 2小勺泡软的枸杞，微沸 40 秒避免酒酿久煮发酸',
+      '将 1大勺玉米淀粉（约10g）与 3大勺清水调匀，边顺时针搅拌边缓缓淋入锅中勾出透亮薄芡',
+      '保持汤面微沸，把打散的蛋液绕细圈淋入，静置 8 秒再轻推成丝绒蛋花，关火装盅撒半小勺干桂花（约1.5g）即可趁热享用',
+    ],
     art: 'fermented-rice-balls',
     isPaid: true,
     price: 3.9,
@@ -2595,8 +2727,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '烘焙新手小鹿',
     authorAvatar: '🍰',
     summary: '搅一搅就能进炸锅，零打发失败率的绵密芝士流心',
-    ingredients: ['奶油奶酪 200g', '淡奶油 100ml', '鸡蛋 2 个', '细砂糖 35g'],
-    steps: ['奶油奶酪软化搅滑，依次拌入糖与蛋液', '倒入淡奶油和少许玉米淀粉拌匀', '200℃ 烘烤 18 分钟冷藏一夜'],
+    ingredients: ['奶油奶酪 200g', '淡奶油 100ml', '鸡蛋 2 个', '细砂糖 3大勺（约35g）', '玉米淀粉 1小勺（约5g）'],
+    steps: [
+      '奶油奶酪室温软化后按压搅滑，依次拌入 3大勺细砂糖（约35g）与 2 个打散的鸡蛋',
+      '倒入 100ml 淡奶油和 1小勺过筛玉米淀粉（约5g），沿同一方向搅拌至顺滑无颗粒',
+      '倒入铺好烘焙纸的 4 寸模具，空气炸锅 200℃ 烘烤 18 分钟，放凉冷藏一夜切块即得流心质感',
+    ],
     art: 'caramel-pudding',
     isPaid: false,
     likes: 1120,
@@ -2611,8 +2747,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '懒人点心铺',
     authorAvatar: '🥐',
     summary: '不用揉面起酥！冷冻手抓饼秒变外酥里糯的肉桂苹果派',
-    ingredients: ['手抓饼 2 张', '苹果 1 个', '黄油 10g', '肉桂粉少许'],
-    steps: ['苹果切丁用黄油炒软加少许淀粉收汁', '手抓饼包入苹果馅用叉子压边', '表面刷蛋液 185℃ 烤 15 分钟'],
+    ingredients: ['原味手抓饼 2 张', '红富士苹果 1 个（约180g）', '无盐黄油 1大勺（约10g）', '白砂糖 1小勺（约5g）', '肉桂粉 半小勺（约1.5g）', '玉米淀粉 1小勺（约5g）'],
+    steps: [
+      '苹果去皮切小丁，小锅融化 1大勺黄油（约10g），下苹果丁加 1小勺白砂糖（约5g）与半小勺肉桂粉（约1.5g）炒软',
+      '淋入 1小勺玉米淀粉（约5g）加 2大勺清水调匀的水淀粉，翻炒 30 秒至馅料浓稠放凉',
+      '手抓饼稍解冻包入苹果馅对折，用叉子沿边缘压紧防漏馅，表面划三道口并刷一层蛋液，185℃ 烤 15 分钟至金黄酥脆',
+    ],
     art: 'avocado-toast',
     isPaid: false,
     likes: 940,
@@ -2627,8 +2767,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '饼干星人桃桃',
     authorAvatar: '🍪',
     summary: '一口酥掉渣的午茶小点，酸甜果干中和黄油香毫不腻口',
-    ingredients: ['无盐黄油 80g', '低筋面粉 120g', '蔓越莓干 35g', '海盐 1g'],
-    steps: ['黄油软化拌糖粉与海盐，筛入面粉揉团', '拌入蔓越莓干整形成长方体冷冻定型', '切片 170℃ 烘烤 15 分钟至边缘微金'],
+    ingredients: ['无盐黄油 80g', '低筋面粉 120g', '蔓越莓干 35g', '糖粉 3大勺（约35g）', '海盐 1/3小勺（约1g）'],
+    steps: [
+      '黄油室温软化后拌入 3大勺糖粉（约35g）与 1/3小勺海盐（约1g），筛入 120g 低筋面粉切拌成团',
+      '加入切碎的 35g 蔓越莓干揉匀，整形成长方体包保鲜膜冷冻 40 分钟定型',
+      '取出切成 6mm 厚片摆入烤盘，170℃ 烘烤 15 分钟至边缘微金黄放凉更酥脆',
+    ],
     art: 'oat-egg-plate',
     isPaid: false,
     likes: 690,
@@ -2643,8 +2787,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '深夜小厨阿哲',
     authorAvatar: '🍳',
     summary: '把普通番茄炒蛋升级为吸汁蜂窝炸蛋，米饭杀手 12 分钟搞定',
-    ingredients: ['番茄 2 个', '鸡蛋 3 个', '蒜末 2 瓣', '番茄酱 1 瓷勺'],
-    steps: ['热油浇入蛋液炸出金黄蜂窝边', '留底油炒化番茄丁加番茄酱煮浓汁', '炸蛋撕块回锅吸饱酸甜红汤'],
+    ingredients: ['番茄 2 个（约320g）', '鸡蛋 3 个', '蒜末 2 瓣（约10g）', '番茄酱 1大勺（约15g）', '生抽 1大勺（约10ml）'],
+    steps: [
+      '锅倒 3大勺食用油（约45ml）烧热，高处细流浇入蛋液炸出金黄酥脆蜂窝边捞出控油',
+      '留底油小火爆香蒜末 10 秒，倒入番茄丁与 1大勺番茄酱（约15g）、1大勺生抽（约10ml）和半碗热水煮浓汁',
+      '将炸蛋撕成大块回锅中火咕嘟 40 秒吸饱酸甜红汤，连汤带蛋浇在热米饭上即可',
+    ],
     art: 'fried-tomato-egg',
     isPaid: false,
     likes: 2130,
@@ -2660,8 +2808,22 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '健身厨子小陈',
     authorAvatar: '🥗',
     summary: '独家清水锁汁腌制法，让鸡胸肉像鸡腿一样多汁弹嫩',
-    ingredients: ['鸡胸肉 160g', '糙米杂粮饭 1 碗', '西兰花 1 小把', '黑胡椒碎'],
-    steps: ['鸡胸片薄加生抽清水按摩锁水', '单面中小火煎 2 分钟翻面加水盖焖', '静置切片配翠绿西兰花'],
+    ingredients: [
+      '鸡胸肉 160g（约1块）',
+      '糙米杂粮饭 1 小碗（约150g）',
+      '西兰花 1 小把（约100g）',
+      '生抽 1大勺（约10ml）+ 蚝油 半大勺（约5ml）',
+      '现磨黑胡椒碎 1小勺（约3g）+ 蒜粉 半小勺（约1.5g）',
+      '清水 2大勺（约20ml，锁汁关键）',
+      '特级初榨橄榄油 1大勺（约8ml）',
+    ],
+    steps: [
+      '将整块鸡胸肉横向平片成 1.5cm 厚的均匀大片，用刀背交叉轻剁 20 下打断肌纤维，保证受热均匀不柴硬',
+      '放入碗中加入 1大勺生抽（约10ml）、半大勺蚝油（约5ml）、1小勺现磨黑胡椒（约3g）、半小勺蒜粉（约1.5g）以及 2大勺清水（约20ml），顺时针抓揉 1 分钟直到水分完全被肉吸收，静置腌制 10 分钟',
+      '烧一锅沸水加半小勺盐（约1.5g），放入西兰花小朵焯烫 90 秒捞出沥干，保持翠绿爽脆',
+      '平底锅刷 1大勺橄榄油（约8ml）中小火预热，放入腌好的鸡胸肉单面煎 2 分钟至表面金黄焦香；翻面后沿锅边淋入 2大勺温水（约25ml）立刻盖上锅盖，转小火焖煎 2 分钟锁住肉汁',
+      '关火不开盖静置醒肉 1 分钟，取出斜刀切厚片保留切面汁水，搭配热腾腾的糙米杂粮饭与西兰花摆盘，淋上锅底黑椒原汁即可开动',
+    ],
     art: 'chicken-grain-bowl',
     isPaid: true,
     price: 4.9,
@@ -2679,8 +2841,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '砂锅爱好者老梁',
     authorAvatar: '🍲',
     summary: '鸡皮煎出脆香再与粉糯板栗同焖，一锅端上桌仪式感拉满',
-    ingredients: ['鸡腿肉 400g', '熟板栗仁 150g', '生抽 2 瓷勺', '冰糖 6 颗'],
-    steps: ['鸡腿带皮煎出油脂炒糖色', '加板栗与葱姜料汁中小火焖 18 分钟', '大火收浓亮汁撒葱花出锅'],
+    ingredients: ['鸡腿肉 400g', '熟板栗仁 150g', '生抽 2大勺（约20ml）', '老抽 1小勺（约5ml）', '黄冰糖 1大勺（约10g）'],
+    steps: [
+      '鸡腿肉带皮朝下入锅中小火煸出鸡油至表皮金黄，放入 1大勺冰糖（约10g）炒出琥珀糖色',
+      '加入 2大勺生抽（约20ml）、1小勺老抽（约5ml）、葱姜与熟板栗仁，加热水没过食材中小火焖 18 分钟',
+      '开盖转大火收浓亮汁 2 分钟，撒上葱花直接端锅上桌',
+    ],
     art: 'chestnut-chicken',
     isPaid: false,
     likes: 1380,
@@ -2696,8 +2862,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '海风厨房阿汐',
     authorAvatar: '🦐',
     summary: '鲜虾裹满蒜香黄油与清爽柠檬皮屑，10 分钟做出西餐厅风味',
-    ingredients: ['鲜虾仁 200g', '黄油 15g', '蒜末 4 瓣', '黄柠檬半个'],
-    steps: ['虾仁吸干水分加黑胡椒盐腌 5 分钟', '黄油融化小火爆香蒜末倒入虾仁翻炒', '变色后挤柠檬汁撒欧芹碎'],
+    ingredients: ['鲜虾仁 200g', '无盐黄油 1.5大勺（约15g）', '蒜末 4 瓣（约15g）', '黄柠檬 半个', '黑胡椒盐 半小勺（约2g）'],
+    steps: [
+      '虾仁开背吸干水分，加入半小勺黑胡椒盐（约2g）抓匀腌制 5 分钟',
+      '平底锅小火融化 1.5大勺黄油（约15g），爆香蒜末 15 秒后倒入虾仁中火翻炒',
+      '虾仁卷曲变红后挤入半个黄柠檬汁，撒半小勺欧芹碎（约1g）即可装盘',
+    ],
     art: 'shrimp-salad',
     isPaid: false,
     likes: 1090,
@@ -2713,8 +2883,12 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '轻食小厨林林',
     authorAvatar: '🥦',
     summary: '边角微焦香气翻倍的开胃小菜，刷一层蒜蓉橄榄油香到停不下',
-    ingredients: ['西兰花 1 颗', '蒜末 3 瓣', '橄榄油 1 瓷勺', '帕玛森芝士粉'],
-    steps: ['西兰花掰小朵沥干拌匀蒜蓉橄榄油', '平铺烤盘 190℃ 烤 12 分钟', '出炉撒黑胡椒与少许芝士粉'],
+    ingredients: ['西兰花 1 颗（约300g）', '蒜末 3 瓣（约12g）', '橄榄油 1大勺（约10ml）', '帕玛森芝士粉 1大勺（约10g）', '食盐 半小勺（约1.5g）'],
+    steps: [
+      '西兰花掰成一口小朵彻底沥干水分，拌匀 1大勺橄榄油（约10ml）、蒜末与半小勺食盐（约1.5g）',
+      '平铺在垫了油纸的烤盘中不要重叠，190℃ 烘烤 12 分钟至花蕾边缘微焦酥脆',
+      '出炉立刻趁热撒上半小勺现磨黑胡椒（约1.5g）与 1大勺帕玛森芝士粉（约10g）即可开吃',
+    ],
     art: 'garlic-broccoli',
     isPaid: false,
     likes: 720,
@@ -3200,8 +3374,10 @@ export const INITIAL_CHECKINS: CheckInRecord[] = [
     recipeId: 'r-tomato-egg',
     recipeName: '国民暖心番茄炒蛋',
     art: 'tomato-egg',
-    note: '按照半瓷勺糖的比例，酸甜刚刚好，汤汁都拌米饭吃光啦！',
+    note: '按照 1 小勺白糖（约 5g）的比例，酸甜刚刚好，汤汁都拌米饭吃光啦！',
     moodEmoji: '😄',
+    moodId: 'happy',
+    moodLabel: '开心',
     createdAt: '昨天 19:20',
   },
   {
@@ -3211,9 +3387,139 @@ export const INITIAL_CHECKINS: CheckInRecord[] = [
     art: 'oat-egg-plate',
     note: '早上 8 分钟搞定，一上午精神满满～',
     moodEmoji: '😌',
+    moodId: 'calm',
+    moodLabel: '平静',
     createdAt: '3 天前 08:15',
   },
 ];
+
+export const INITIAL_DM_THREADS: DirectMessageThread[] = [
+  {
+    peerName: '厨房新手阿糯',
+    peerAvatar: '🐣',
+    peerColor: '#FDF1E8',
+    lastMessage: '你放白糖是 1 小勺（约 5g）吗？我昨天试了真的巨下饭！',
+    lastTime: '15分钟前',
+    unreadCount: 1,
+    messages: [
+      {
+        id: 'dm-seed-1',
+        peerName: '厨房新手阿糯',
+        peerAvatar: '🐣',
+        sender: 'peer',
+        content: '嗨！看你也在做番茄炒蛋～你放白糖是 1 小勺（约 5g）吗？我昨天试了真的巨下饭！',
+        createdAt: '15分钟前',
+        read: false,
+      },
+    ],
+  },
+  {
+    peerName: '橘子汽水',
+    peerAvatar: '🍊',
+    peerColor: '#FDEFD9',
+    lastMessage: '对对！下次打算再试试秋梨桂花茶，做好拍给你看～',
+    lastTime: '42分钟前',
+    unreadCount: 1,
+    messages: [
+      {
+        id: 'dm-seed-2',
+        peerName: '橘子汽水',
+        peerAvatar: '🍊',
+        sender: 'peer',
+        content: '昨晚试了你收藏的贝贝南瓜烤板栗，出炉满屋子香甜味！',
+        createdAt: '1小时前',
+        read: true,
+      },
+      {
+        id: 'dm-seed-3',
+        peerName: '橘子汽水',
+        peerAvatar: '🍊',
+        sender: 'me',
+        content: '哈哈太棒了，边角烤到微焦最好吃～',
+        createdAt: '48分钟前',
+        read: true,
+      },
+      {
+        id: 'dm-seed-4',
+        peerName: '橘子汽水',
+        peerAvatar: '🍊',
+        sender: 'peer',
+        content: '对对！下次打算再试试秋梨桂花茶，做好拍给你看～',
+        createdAt: '42分钟前',
+        read: false,
+      },
+    ],
+  },
+  {
+    peerName: '苏苏烘焙',
+    peerAvatar: '🍰',
+    peerColor: '#E8EFE3',
+    lastMessage: '最近在研究无花果开心果乳酪挞，有空一起打卡呀！',
+    lastTime: '昨天',
+    unreadCount: 0,
+    messages: [
+      {
+        id: 'dm-seed-5',
+        peerName: '苏苏烘焙',
+        peerAvatar: '🍰',
+        sender: 'peer',
+        content: '欢迎交流低糖甜品配方呀～最近在研究无花果开心果乳酪挞，有空一起打卡呀！',
+        createdAt: '昨天',
+        read: true,
+      },
+    ],
+  },
+];
+
+export function parseNaturalList(
+  input: string[] | string | undefined | null,
+  mode: 'ingredients' | 'steps' = 'ingredients'
+): string[] {
+  if (Array.isArray(input)) {
+    return input.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof input !== 'string') return [];
+  const raw = input.trim();
+  if (!raw) return [];
+
+  if (mode === 'steps') {
+    const byLineOrSemi = raw
+      .split(/[\r\n;；]+/)
+      .map((s) => s.replace(/^\s*(?:第[一二三四五六七八九十\d]+步[：:、.\s]*|\d+[.、)）]\s*)/, '').trim())
+      .filter(Boolean);
+    if (byLineOrSemi.length > 1) return byLineOrSemi;
+    const byNumbered = raw
+      .split(/\s*(?=\d+[.、)）])/)
+      .map((s) => s.replace(/^\s*\d+[.、)）]\s*/, '').trim())
+      .filter(Boolean);
+    return byNumbered.length > 0 ? byNumbered : [raw];
+  }
+
+  if (/[\r\n,，、;；]/.test(raw)) {
+    return raw
+      .split(/[\r\n,，、;；]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  if (tokens.length <= 1) return tokens;
+
+  const isQuantityOrUnitToken = (tok: string) =>
+    /^[\d./半一二三四五六七八九十两]+(?:[gG克mlML毫升个颗瓣根把块盒袋瓶勺小勺大勺瓷勺片张杯碗只条朵串]+)?$/.test(
+      tok
+    ) || /^(?:个|颗|瓣|根|把|块|盒|袋|瓶|勺|小勺|大勺|瓷勺|片|张|杯|碗|只|条|朵|串|g|ml|克|毫升)$/i.test(tok);
+
+  const merged: string[] = [];
+  for (const tok of tokens) {
+    if (merged.length > 0 && isQuantityOrUnitToken(tok)) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]} ${tok}`;
+    } else {
+      merged.push(tok);
+    }
+  }
+  return merged;
+}
 
 export const INITIAL_SHOWCASE: ShowcaseItem[] = [
   {
@@ -3251,7 +3557,14 @@ export const SEASONING_PRESETS: Array<{
   name: string;
   emoji: string;
   color: string;
-  options: Array<{ label: string; amount: string; desc: string }>;
+  options: Array<{
+    label: string;
+    amount: string;
+    spoons: number;
+    spoonType: 'tsp' | 'tbsp';
+    gramHint: string;
+    desc: string;
+  }>;
 }> = [
   {
     id: 'chili',
@@ -3259,10 +3572,10 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🌶️',
     color: '#EF4444',
     options: [
-      { label: '微辣', amount: '1/4 瓷勺', desc: '微微提香，不太能吃辣也友好' },
-      { label: '中辣', amount: '1/2 瓷勺', desc: '家常过瘾，香辣开胃' },
-      { label: '特辣', amount: '1 瓷勺', desc: '酣畅淋漓，重口解馋' },
-      { label: '爆辣', amount: '1.5 瓷勺', desc: '川渝风味警告，配冰饮食用' },
+      { label: '微辣', amount: '半小勺（约2g）', spoons: 1, spoonType: 'tsp', gramHint: '约2g', desc: '微微提香，不太能吃辣也友好' },
+      { label: '中辣', amount: '1小勺（约4g）', spoons: 2, spoonType: 'tsp', gramHint: '约4g', desc: '家常过瘾，香辣开胃' },
+      { label: '特辣', amount: '1大勺（约8g）', spoons: 3, spoonType: 'tbsp', gramHint: '约8g', desc: '酣畅淋漓，重口解馋' },
+      { label: '爆辣', amount: '1.5大勺（约12g）', spoons: 4, spoonType: 'tbsp', gramHint: '约12g', desc: '川渝风味警告，配冰饮食用' },
     ],
   },
   {
@@ -3271,9 +3584,9 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🧂',
     color: '#94A3B8',
     options: [
-      { label: '清淡', amount: '1/3 盐勺', desc: '突出食材原味，适合减脂或宝宝' },
-      { label: '适中', amount: '1/2 盐勺', desc: '经典家常咸鲜，最稳妥不踩雷' },
-      { label: '浓郁', amount: '1 盐勺', desc: '下饭重口，配白米饭超香' },
+      { label: '清淡', amount: '半小勺（约1.5g）', spoons: 1, spoonType: 'tsp', gramHint: '约1.5g', desc: '突出食材原味，适合减脂或宝宝' },
+      { label: '适中', amount: '1小勺（约3g）', spoons: 2, spoonType: 'tsp', gramHint: '约3g', desc: '经典家常咸鲜，最稳妥不踩雷' },
+      { label: '浓郁', amount: '1.5小勺（约4.5g）', spoons: 3, spoonType: 'tsp', gramHint: '约4.5g', desc: '下饭重口，配白米饭超香' },
     ],
   },
   {
@@ -3282,9 +3595,9 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🫙',
     color: '#92400E',
     options: [
-      { label: '提鲜', amount: '1/2 瓷勺', desc: '轻度增鲜不抢色' },
-      { label: '家常', amount: '1 瓷勺', desc: '标准炒菜鲜味，咸香平衡' },
-      { label: '酱香', amount: '2 瓷勺', desc: '适合焖炖肉菜，浓郁挂汁' },
+      { label: '提鲜', amount: '半大勺（约5ml）', spoons: 1, spoonType: 'tbsp', gramHint: '约5ml', desc: '轻度增鲜不抢色' },
+      { label: '家常', amount: '1大勺（约10ml）', spoons: 2, spoonType: 'tbsp', gramHint: '约10ml', desc: '标准炒菜鲜味，咸香平衡' },
+      { label: '酱香', amount: '2大勺（约20ml）', spoons: 3, spoonType: 'tbsp', gramHint: '约20ml', desc: '适合焖炖肉菜，浓郁挂汁' },
     ],
   },
   {
@@ -3293,8 +3606,8 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🧴',
     color: '#78350F',
     options: [
-      { label: '轻鲜', amount: '1/2 瓷勺', desc: '清炒绿叶菜一勺提鲜' },
-      { label: '浓鲜', amount: '1 瓷勺', desc: '西兰花/菌菇最佳拍档' },
+      { label: '轻鲜', amount: '半大勺（约6g）', spoons: 1, spoonType: 'tbsp', gramHint: '约6g', desc: '清炒绿叶菜半勺提鲜' },
+      { label: '浓鲜', amount: '1大勺（约12g）', spoons: 2, spoonType: 'tbsp', gramHint: '约12g', desc: '西兰花/菌菇最佳拍档' },
     ],
   },
   {
@@ -3303,9 +3616,9 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🍬',
     color: '#F59E0B',
     options: [
-      { label: '和味', amount: '1/3 瓷勺', desc: '中和番茄酸味，吃不出甜但更鲜' },
-      { label: '微甜', amount: '1/2 瓷勺', desc: '温柔酸甜口感' },
-      { label: '糖醋', amount: '1.5 瓷勺', desc: '糖醋/甜口菜肴专用' },
+      { label: '和味', amount: '半小勺（约2g）', spoons: 1, spoonType: 'tsp', gramHint: '约2g', desc: '中和番茄酸味，吃不出甜但更鲜' },
+      { label: '微甜', amount: '1小勺（约5g）', spoons: 2, spoonType: 'tsp', gramHint: '约5g', desc: '温柔酸甜口感' },
+      { label: '糖醋', amount: '1.5大勺（约15g）', spoons: 3, spoonType: 'tbsp', gramHint: '约15g', desc: '糖醋/甜口菜肴专用' },
     ],
   },
   {
@@ -3314,8 +3627,8 @@ export const SEASONING_PRESETS: Array<{
     emoji: '⚫',
     color: '#475569',
     options: [
-      { label: '轻香', amount: '拧 3 圈', desc: '去腥点缀，清新微辛' },
-      { label: '浓郁', amount: '半小勺', desc: '煎鸡胸/牛排经典风味' },
+      { label: '轻香', amount: '半小勺（约1.5g）', spoons: 1, spoonType: 'tsp', gramHint: '约1.5g', desc: '去腥点缀，清新微辛' },
+      { label: '浓郁', amount: '1小勺（约3g）', spoons: 2, spoonType: 'tsp', gramHint: '约3g', desc: '煎鸡胸/牛排经典风味' },
     ],
   },
 ];

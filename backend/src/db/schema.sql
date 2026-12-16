@@ -76,6 +76,9 @@ CREATE TABLE IF NOT EXISTS recipe_ingredients (
   friendly_per_base REAL NOT NULL,
   is_seasoning INTEGER NOT NULL DEFAULT 0,
   note TEXT,
+  spoon_count REAL,
+  spoon_type TEXT,
+  gram_hint TEXT,
   FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_recipe_ingredients_recipe ON recipe_ingredients(recipe_id, sort_order);
@@ -146,6 +149,7 @@ CREATE TABLE IF NOT EXISTS creatives (
   learners INTEGER NOT NULL DEFAULT 0,
   tags_json TEXT NOT NULL,
   recipe_id TEXT,
+  video_url TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_creatives_category ON creatives(category, sort_order);
@@ -348,6 +352,8 @@ CREATE TABLE IF NOT EXISTS check_ins (
   image_url TEXT,
   note TEXT NOT NULL,
   mood_emoji TEXT NOT NULL,
+  mood_id TEXT,
+  mood_label TEXT,
   created_at TEXT NOT NULL,
   sort_order INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, id),
@@ -434,3 +440,19 @@ CREATE TABLE IF NOT EXISTS notifications (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS direct_messages (
+  id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  peer_name TEXT NOT NULL,
+  peer_avatar TEXT NOT NULL DEFAULT '🧑‍🍳',
+  peer_color TEXT NOT NULL DEFAULT '#E8EFE3',
+  sender TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  read INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_user_peer ON direct_messages(user_id, peer_name, sort_order);

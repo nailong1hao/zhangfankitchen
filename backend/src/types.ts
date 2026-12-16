@@ -1,4 +1,5 @@
 export type ThemeId =
+  | 'chef-sage'
   | 'modern-glass-light'
   | 'modern-glass-dark'
   | 'warm-caramel'
@@ -6,7 +7,7 @@ export type ThemeId =
   | 'warm-butter'
   | 'cool-seasalt';
 
-export type UiStyleId = 'modern' | 'editorial' | 'architectural' | 'swiss';
+export type UiStyleId = 'chef' | 'modern' | 'editorial' | 'architectural' | 'swiss';
 
 export type CookingPersona =
   | 'novice'
@@ -91,6 +92,9 @@ export interface RecipeIngredient {
   friendlyPerBase: number;
   isSeasoning?: boolean;
   note?: string;
+  spoonCount?: number;
+  spoonType?: 'tsp' | 'tbsp';
+  gramHint?: string;
 }
 
 export interface RecipeStep {
@@ -130,7 +134,7 @@ export interface Recipe {
   chefTip: string;
 }
 
-export type IngredientCategory = '鲜蔬' | '肉蛋' | '水产' | '主食' | '调料';
+export type IngredientCategory = '鲜蔬' | '水果' | '肉蛋' | '水产' | '主食' | '调料';
 
 export interface Ingredient {
   id: string;
@@ -242,6 +246,7 @@ export interface CreativeItem {
   learners: number;
   tags: string[];
   recipeId?: string;
+  videoUrl?: string;
 }
 
 export type SeasonType = '春' | '夏' | '秋' | '冬';
@@ -368,6 +373,26 @@ export interface FavoriteBucket {
   mealPlans: string[];
 }
 
+export interface DirectMessage {
+  id: string;
+  peerName: string;
+  peerAvatar?: string;
+  sender: 'me' | 'peer';
+  content: string;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface DirectMessageThread {
+  peerName: string;
+  peerAvatar: string;
+  peerColor: string;
+  lastMessage: string;
+  lastTime: string;
+  unreadCount: number;
+  messages: DirectMessage[];
+}
+
 export interface CheckInRecord {
   id: string;
   recipeId: string;
@@ -376,6 +401,8 @@ export interface CheckInRecord {
   imageUrl?: string;
   note: string;
   moodEmoji: string;
+  moodId?: string;
+  moodLabel?: string;
   createdAt: string;
 }
 
@@ -423,6 +450,7 @@ export interface HydratedAppState {
   restaurants: RestaurantSpot[];
   posts: CommunityPost[];
   notifications: NotificationItem[];
+  dmThreads?: DirectMessageThread[];
   cart: CartItem[];
   orders: OrderItem[];
   drafts: DraftItem[];

@@ -7,14 +7,15 @@ import {
   Headphones,
   HeartHandshake,
   LogOut,
+  Mail,
   Minus,
   Package,
-  Palette,
   Plus,
   QrCode,
   ScanLine,
   Settings,
   ShoppingCart,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   X,
@@ -53,8 +54,6 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 }) => {
   const {
     profile,
-    currentTheme,
-    currentUiStyle,
     drafts,
     deleteDraft,
     recentRecipeIds,
@@ -67,6 +66,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
     toggleFriend,
     addFriendBySearch,
     addFridgeItem,
+    openDmWith,
     navigate,
     showToast,
     authUser,
@@ -101,10 +101,9 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
   const menuItems = [
     {
       key: 'personalization',
-      label: '个性化设置',
-      icon: Palette,
-      badge: `${currentUiStyle.name.slice(0, 2)} · ${currentTheme.name}`,
-      dotColor: currentTheme.preview.brand,
+      label: '口味与交互偏好',
+      icon: SlidersHorizontal,
+      badge: `${profile.spiceLevel} · ${profile.defaultServings}人`,
       onClick: () => {
         onClose();
         onOpenSettings('personalization');
@@ -133,7 +132,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
     },
     {
       key: 'orders',
-      label: '订单',
+      label: '我的订单',
       icon: Package,
       badge: orders.length > 0 ? `${orders.length}` : undefined,
       onClick: () => setSubPanel('orders'),
@@ -179,11 +178,11 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                 value={friendQuery}
                 onChange={(e) => setFriendQuery(e.target.value)}
                 placeholder="输入昵称或 ID（如 ZF8821）"
-                className="flex-1 px-3 py-2 text-[13px] zf-input"
+                className="flex-1 px-3.5 py-2 rounded-full bg-white border border-[#E8EFE3] focus:border-[#91A982] text-[12.5px] text-[#42483F] outline-none"
               />
               <button
                 type="submit"
-                className="px-3.5 py-2 text-[12px] zf-btn-primary cursor-pointer shrink-0"
+                className="px-4 py-2 rounded-full bg-[#91A982] text-white text-[12px] font-semibold cursor-pointer shrink-0"
               >
                 添加
               </button>
@@ -191,46 +190,57 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
             <div>
               <div className="flex items-center justify-between mb-2">
-                <span className="zf-eyebrow">RECOMMENDED</span>
-                <span className="text-[11px] zf-num" style={{ color: 'var(--text-muted)' }}>
+                <span className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
+                  FRIENDS & SUGGESTIONS
+                </span>
+                <span className="text-[11px] text-[#8A9185] zf-num">
                   已加 {profile.friendsCount} 位好友
                 </span>
               </div>
               <div className="space-y-2.5">
                 {profile.friends.map((frd) => (
-                  <div key={frd.id} className="zf-card p-3 flex items-center gap-3">
-                    <span
-                      className="w-9 h-9 flex items-center justify-center text-base shrink-0"
-                      style={{
-                        backgroundColor: 'var(--bg-soft)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 'var(--r-btn)',
-                      }}
-                    >
+                  <div
+                    key={frd.id}
+                    className="bg-white rounded-[18px] p-3 border border-[#E8EFE3] flex items-center gap-2.5"
+                  >
+                    <span className="w-10 h-10 rounded-full bg-[#E8EFE3] flex items-center justify-center text-base shrink-0">
                       {frd.avatar}
                     </span>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[13px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                        <span className="text-[13px] font-bold text-[#42483F] truncate">
                           {frd.nickname}
                         </span>
-                        <span className="zf-chip px-1.5 py-0.5 text-[10px] shrink-0">
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[9.5px] font-semibold shrink-0">
                           {frd.personaLabel}
                         </span>
                       </div>
-                      <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        {frd.bio}
-                      </p>
+                      <p className="text-[11px] text-[#8A9185] truncate mt-0.5">{frd.bio}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleFriend(frd.id)}
-                      className={`px-2.5 py-1 text-[11px] font-semibold shrink-0 cursor-pointer ${
-                        frd.isAdded ? 'zf-btn-secondary' : 'zf-btn-primary'
-                      }`}
-                    >
-                      {frd.isAdded ? '已是好友' : '+ 好友'}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          openDmWith(frd.nickname, frd.avatar);
+                        }}
+                        aria-label={`给 ${frd.nickname} 发私信`}
+                        className="w-7 h-7 rounded-full bg-[#FDF1E8] text-[#D88246] flex items-center justify-center cursor-pointer"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleFriend(frd.id)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                          frd.isAdded
+                            ? 'bg-[#E8EFE3] text-[#5B7350]'
+                            : 'bg-[#91A982] text-white'
+                        }`}
+                      >
+                        {frd.isAdded ? '已是好友' : '+ 好友'}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -240,28 +250,25 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
       case 'drafts':
         return drafts.length === 0 ? (
-          <div className="zf-card p-8 text-center space-y-2">
-            <FileEdit className="w-8 h-8 mx-auto opacity-35" style={{ color: 'var(--text-muted)' }} />
-            <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+          <div className="bg-white rounded-[20px] p-8 border border-[#E8EFE3] text-center space-y-2">
+            <FileEdit className="w-8 h-8 mx-auto text-[#8A9185] opacity-40" />
+            <p className="text-[12.5px] text-[#8A9185]">
               暂无未发布草稿，随时将做饭灵感暂存于此。
             </p>
           </div>
         ) : (
           <div className="space-y-2.5">
             {drafts.map((dr) => (
-              <div key={dr.id} className="zf-card p-3 flex gap-3">
-                <FoodArt kind={dr.art} className="w-16 h-16 shrink-0" />
+              <div
+                key={dr.id}
+                className="bg-white rounded-[18px] p-3 border border-[#E8EFE3] flex gap-3"
+              >
+                <FoodArt kind={dr.art} className="w-16 h-16 rounded-[14px] shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <h4 className="text-[13px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
-                    {dr.title}
-                  </h4>
-                  <p className="text-[11px] line-clamp-2 mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    {dr.content}
-                  </p>
+                  <h4 className="text-[13px] font-bold truncate text-[#42483F]">{dr.title}</h4>
+                  <p className="text-[11px] line-clamp-2 mt-0.5 text-[#8A9185]">{dr.content}</p>
                   <div className="flex items-center justify-between mt-2">
-                    <span className="text-[10px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                      {dr.savedAt}
-                    </span>
+                    <span className="text-[10px] text-[#8A9185] zf-num">{dr.savedAt}</span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -269,8 +276,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                           deleteDraft(dr.id);
                           showToast('草稿已删除', 'info');
                         }}
-                        className="p-1.5 cursor-pointer"
-                        style={{ color: 'var(--text-muted)' }}
+                        className="p-1.5 cursor-pointer text-[#8A9185] hover:text-[#D96B52]"
                         aria-label="删除草稿"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -281,7 +287,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                           onClose();
                           onEditDraft(dr);
                         }}
-                        className="px-2.5 py-1 text-[11px] zf-btn-primary cursor-pointer"
+                        className="px-2.5 py-1 rounded-full bg-[#91A982] text-white text-[11px] font-semibold cursor-pointer"
                       >
                         继续发布
                       </button>
@@ -295,7 +301,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
       case 'history':
         return recentRecipes.length === 0 ? (
-          <div className="zf-card p-8 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+          <div className="bg-white rounded-[20px] p-8 border border-[#E8EFE3] text-center text-[12.5px] text-[#8A9185]">
             暂无食谱浏览记录。
           </div>
         ) : (
@@ -308,18 +314,16 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                   onClose();
                   navigate({ name: 'recipe-learn', recipeId: r.id });
                 }}
-                className="w-full zf-card p-2.5 flex items-center gap-3 text-left cursor-pointer"
+                className="w-full bg-white rounded-[18px] p-2.5 border border-[#E8EFE3] flex items-center gap-3 text-left cursor-pointer hover:border-[#91A982]/60 transition-colors"
               >
-                <FoodArt kind={r.art} className="w-16 h-14 shrink-0" />
+                <FoodArt kind={r.art} className="w-16 h-14 rounded-[12px] shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <h4 className="text-[13px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
-                    {r.name}
-                  </h4>
-                  <p className="text-[11px] truncate mt-0.5 zf-num" style={{ color: 'var(--text-muted)' }}>
+                  <h4 className="text-[13px] font-bold truncate text-[#42483F]">{r.name}</h4>
+                  <p className="text-[11px] truncate mt-0.5 text-[#8A9185] zf-num">
                     {r.cookTime} 分钟 · {r.difficulty} · {r.calories} kcal
                   </p>
                 </div>
-                <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                <ChevronRight className="w-4 h-4 text-[#8A9185] shrink-0" />
               </button>
             ))}
           </div>
@@ -327,10 +331,10 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
       case 'orders':
         return orders.length === 0 ? (
-          <div className="zf-card p-8 text-center space-y-3">
-            <Package className="w-8 h-8 mx-auto opacity-35" style={{ color: 'var(--text-muted)' }} />
-            <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-              还没有市集订单，去社区市集挑选特色好物吧。
+          <div className="bg-white rounded-[20px] p-8 border border-[#E8EFE3] text-center space-y-3">
+            <Package className="w-8 h-8 mx-auto text-[#8A9185] opacity-40" />
+            <p className="text-[12.5px] text-[#8A9185]">
+              还没有市集订单，去好物市集挑选特色食材吧。
             </p>
             <button
               type="button"
@@ -338,7 +342,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                 onClose();
                 onOpenMarket();
               }}
-              className="px-4 py-2 text-[12px] zf-btn-primary cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#91A982] text-white text-[12px] font-semibold cursor-pointer"
             >
               前往掌饭市集
             </button>
@@ -346,45 +350,36 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
         ) : (
           <div className="space-y-3">
             {orders.map((ord) => (
-              <div key={ord.id} className="zf-card p-3.5 space-y-2.5">
+              <div
+                key={ord.id}
+                className="bg-white rounded-[18px] p-3.5 border border-[#E8EFE3] space-y-2.5"
+              >
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-mono font-semibold zf-num" style={{ color: 'var(--text-secondary)' }}>
+                  <span className="font-mono font-semibold text-[#687063] zf-num">
                     NO. {ord.id}
                   </span>
-                  <span
-                    className="px-2 py-0.5 text-[10px] font-bold"
-                    style={{
-                      borderRadius: 'var(--r-chip)',
-                      backgroundColor: 'var(--success-soft)',
-                      color: 'var(--success)',
-                    }}
-                  >
+                  <span className="px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10px] font-bold">
                     {ord.status}
                   </span>
                 </div>
                 <div className="space-y-2">
                   {ord.items.map(({ item, quantity }) => (
                     <div key={item.id} className="flex items-center gap-2.5">
-                      <FoodArt kind={item.art} className="w-11 h-11 shrink-0" />
+                      <FoodArt kind={item.art} className="w-11 h-11 rounded-[12px] shrink-0" />
                       <div className="flex-1 min-w-0">
-                        <div className="text-[12px] font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                        <div className="text-[12px] font-semibold truncate text-[#42483F]">
                           {item.name}
                         </div>
-                        <div className="text-[11px] zf-num" style={{ color: 'var(--text-muted)' }}>
+                        <div className="text-[11px] text-[#8A9185] zf-num">
                           ¥{item.price.toFixed(1)} × {quantity}
                         </div>
                       </div>
                     </div>
                   ))}
                 </div>
-                <div
-                  className="pt-2 border-t flex items-center justify-between text-[12px]"
-                  style={{ borderColor: 'var(--border)' }}
-                >
-                  <span className="zf-num" style={{ color: 'var(--text-muted)' }}>
-                    {ord.createdAt}
-                  </span>
-                  <span className="font-bold zf-num" style={{ color: 'var(--brand)' }}>
+                <div className="pt-2 border-t border-[#E8EFE3] flex items-center justify-between text-[12px]">
+                  <span className="text-[#8A9185] zf-num">{ord.createdAt}</span>
+                  <span className="font-bold text-[#D88246] zf-num">
                     实付 ¥{ord.total.toFixed(2)}
                   </span>
                 </div>
@@ -395,9 +390,9 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
       case 'cart':
         return cart.length === 0 ? (
-          <div className="zf-card p-8 text-center space-y-3">
-            <ShoppingCart className="w-8 h-8 mx-auto opacity-35" style={{ color: 'var(--text-muted)' }} />
-            <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+          <div className="bg-white rounded-[20px] p-8 border border-[#E8EFE3] text-center space-y-3">
+            <ShoppingCart className="w-8 h-8 mx-auto text-[#8A9185] opacity-40" />
+            <p className="text-[12.5px] text-[#8A9185]">
               购物车暂无商品，前往市集浏览手工酱料与食材。
             </p>
             <button
@@ -406,7 +401,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                 onClose();
                 onOpenMarket();
               }}
-              className="px-4 py-2 text-[12px] zf-btn-primary cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#91A982] text-white text-[12px] font-semibold cursor-pointer"
             >
               前往市集
             </button>
@@ -414,21 +409,22 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
         ) : (
           <div className="space-y-3">
             {cart.map(({ item, quantity }) => (
-              <div key={item.id} className="zf-card p-3 flex items-center gap-2.5">
-                <FoodArt kind={item.art} className="w-14 h-14 shrink-0" />
+              <div
+                key={item.id}
+                className="bg-white rounded-[18px] p-3 border border-[#E8EFE3] flex items-center gap-2.5"
+              >
+                <FoodArt kind={item.art} className="w-14 h-14 rounded-[12px] shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                    {item.name}
-                  </div>
+                  <div className="text-[12.5px] font-bold truncate text-[#42483F]">{item.name}</div>
                   <div className="flex items-center justify-between mt-2">
-                    <span className="text-[13px] font-bold zf-num" style={{ color: 'var(--brand)' }}>
+                    <span className="text-[13.5px] font-bold text-[#D88246] zf-num">
                       ¥{(item.price * quantity).toFixed(2)}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => updateCartQty(item.id, -1)}
-                        className="w-6 h-6 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                        className="w-6 h-6 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -436,15 +432,14 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                       <button
                         type="button"
                         onClick={() => updateCartQty(item.id, 1)}
-                        className="w-6 h-6 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                        className="w-6 h-6 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => removeFromCart(item.id)}
-                        className="p-1 cursor-pointer"
-                        style={{ color: 'var(--text-muted)' }}
+                        className="p-1 cursor-pointer text-[#8A9185] hover:text-[#D96B52]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -454,19 +449,17 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
               </div>
             ))}
 
-            <div className="zf-card p-3.5 flex items-center justify-between">
+            <div className="bg-white rounded-[18px] p-3.5 border border-[#E8EFE3] flex items-center justify-between">
               <div>
-                <div className="text-[11px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                  共 {cartCount} 件商品
-                </div>
-                <div className="text-[16px] font-bold zf-num" style={{ color: 'var(--brand)' }}>
+                <div className="text-[11px] text-[#8A9185] zf-num">共 {cartCount} 件商品</div>
+                <div className="text-[16px] font-bold text-[#D88246] zf-num">
                   ¥{cartTotal.toFixed(2)}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleCheckoutFromDrawer}
-                className="px-4 py-2 text-[12.5px] zf-btn-primary cursor-pointer"
+                className="px-4 py-2 rounded-full bg-[#91A982] text-white text-[12.5px] font-semibold cursor-pointer"
               >
                 模拟结算
               </button>
@@ -477,15 +470,14 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
       case 'guidelines':
         return (
           <div className="space-y-3">
-            <div
-              className="zf-card p-4 space-y-1.5"
-              style={{ borderLeft: '3px solid var(--brand)' }}
-            >
-              <div className="zf-eyebrow">COMMUNITY CHARTER</div>
-              <div className="text-[15px] font-bold zf-display" style={{ color: 'var(--text-primary)' }}>
+            <div className="bg-[#E8EFE3]/80 rounded-[20px] p-4 border border-[#91A982]/25 space-y-1.5">
+              <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
+                COMMUNITY CHARTER
+              </div>
+              <div className="text-[15px] font-bold text-[#42483F]">
                 掌饭小厨「鼓励不攀比」社区公约
               </div>
-              <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              <p className="text-[12px] leading-relaxed text-[#5C6657]">
                 厨房不是竞技场，而是每天照顾好自己的小小避风港。无论新手试手还是日常三餐，都值得尊重与喝彩。
               </p>
             </div>
@@ -512,17 +504,16 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                 desc: '分享创意味道注明灵感来源，遇到热油与蒸汽步骤不忘提醒新手防烫。',
               },
             ].map((rule) => (
-              <div key={rule.num} className="zf-card p-3.5 flex gap-3">
-                <span className="text-[12px] font-bold zf-num shrink-0" style={{ color: 'var(--brand)' }}>
+              <div
+                key={rule.num}
+                className="bg-white rounded-[18px] p-3.5 border border-[#E8EFE3] flex gap-3"
+              >
+                <span className="text-[12px] font-bold text-[#6E8760] zf-num shrink-0">
                   {rule.num}
                 </span>
                 <div>
-                  <div className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                    {rule.title}
-                  </div>
-                  <p className="text-[11.5px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                    {rule.desc}
-                  </p>
+                  <div className="text-[13px] font-bold text-[#42483F]">{rule.title}</div>
+                  <p className="text-[11.5px] mt-1 leading-relaxed text-[#687063]">{rule.desc}</p>
                 </div>
               </div>
             ))}
@@ -532,21 +523,8 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
       case 'scan':
         return (
           <div className="space-y-4">
-            <div
-              className="p-6 text-center space-y-3"
-              style={{
-                backgroundColor: 'var(--surface-contrast)',
-                color: 'var(--surface-contrast-text)',
-                borderRadius: 'var(--r-card)',
-              }}
-            >
-              <div
-                className="w-36 h-36 mx-auto border border-dashed flex flex-col items-center justify-center gap-2"
-                style={{
-                  borderColor: 'color-mix(in srgb, var(--surface-contrast-text) 45%, transparent)',
-                  borderRadius: 'var(--r-btn)',
-                }}
-              >
+            <div className="p-6 rounded-[22px] bg-[#42483F] text-[#FAFAF6] text-center space-y-3">
+              <div className="w-36 h-36 mx-auto rounded-[20px] border border-dashed border-[#FAFAF6]/40 flex flex-col items-center justify-center gap-2">
                 <QrCode className="w-12 h-12 opacity-90" />
                 <span className="text-[10.5px] opacity-75">对准条码或好友名片</span>
               </div>
@@ -567,7 +545,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                   });
                   onClose();
                 }}
-                className="w-full py-2.5 text-[12.5px] zf-btn-primary cursor-pointer"
+                className="w-full py-2.5 rounded-full bg-[#91A982] text-white text-[12.5px] font-semibold cursor-pointer"
               >
                 模拟扫码：录入「有机贝贝南瓜」进冰箱
               </button>
@@ -577,7 +555,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                   addFriendBySearch('扫码饭搭子小北');
                   setSubPanel('friends');
                 }}
-                className="w-full py-2.5 text-[12.5px] zf-btn-secondary cursor-pointer"
+                className="w-full py-2.5 rounded-full bg-white border border-[#E8EFE3] text-[#42483F] text-[12.5px] font-semibold cursor-pointer"
               >
                 模拟扫码：添加好友「扫码饭搭子小北」
               </button>
@@ -590,8 +568,8 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
           <div className="space-y-2.5">
             {[
               {
-                q: '如何切换 4 种界面风格与 6 套主题色盘（含暗色模式）？',
-                a: '在「我的 → 右上角 ≡ → 个性化设置」或首页右上角快捷外观浮层中，可实时切换现代柔光 / 杂志编辑 / 器物轻奢 / 瑞士直角风格，以及晴空微光、午夜琉璃（暗色）与 4 套低饱和冷暖色盘。',
+                q: '如何开启做饭时的隔空手势控屏？',
+                a: '在「我的 → 侧边栏 → 口味与交互偏好 / 设置」中即可随时开启 MediaPipe 手势控屏，手上有油污也能挥手翻页。',
               },
               {
                 q: '小厨 AI 助手需要配置 API 吗？',
@@ -599,16 +577,15 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
               },
               {
                 q: '怎么告别食谱里的“少许盐、适量油”？',
-                a: '食谱学习页内置动态人数换算与新手瓷勺/盐勺量化单位，一步一读避免翻车。',
+                a: '食谱学习页内置动态人数换算与新手小勺/瓷勺+克数双标注单位，一步一读避免翻车。',
               },
             ].map((faq) => (
-              <div key={faq.q} className="zf-card p-3.5">
-                <div className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                  {faq.q}
-                </div>
-                <p className="text-[11.5px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                  {faq.a}
-                </p>
+              <div
+                key={faq.q}
+                className="bg-white rounded-[18px] p-3.5 border border-[#E8EFE3]"
+              >
+                <div className="text-[13px] font-bold text-[#42483F]">{faq.q}</div>
+                <p className="text-[11.5px] mt-1 leading-relaxed text-[#687063]">{faq.a}</p>
               </div>
             ))}
 
@@ -616,9 +593,12 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
               type="button"
               onClick={() => {
                 onClose();
-                navigate({ name: 'assistant', initialPrompt: '你好小厨，能介绍一下掌饭小厨怎么用吗？' });
+                navigate({
+                  name: 'assistant',
+                  initialPrompt: '你好小厨，能介绍一下掌饭小厨怎么用吗？',
+                });
               }}
-              className="w-full py-2.5 text-[13px] zf-btn-primary cursor-pointer"
+              className="w-full py-2.5 rounded-full bg-[#91A982] text-white text-[13px] font-bold cursor-pointer"
             >
               召唤小厨在线解答
             </button>
@@ -643,48 +623,34 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex justify-end animate-zf-fade"
-      style={{ backgroundColor: 'rgba(20, 18, 16, 0.42)' }}
+      className="absolute inset-0 z-40 flex justify-start bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
       onClick={onClose}
     >
-      {/* 右侧滑出抽屉（保留左侧半透明主页边缘） */}
+      {/* 左侧滑出奶油抽屉（对应左上角 ≡ 入口） */}
       <aside
         aria-label="我的侧边栏菜单"
-        className="w-[82%] max-w-[322px] h-full flex flex-col overflow-hidden"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderLeft: 'var(--border-w) solid var(--border-strong)',
-          boxShadow: 'var(--shadow-float)',
-        }}
+        className="w-[84%] max-w-[328px] h-full flex flex-col overflow-hidden bg-[#FAFAF6] border-r border-[#E8EFE3] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {subPanel ? (
-          <div className="flex-1 flex flex-col min-h-0" style={{ backgroundColor: 'var(--bg-page)' }}>
-            <div
-              className="px-4 py-3.5 pt-safe border-b flex items-center justify-between shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border)',
-                borderBottomWidth: 'var(--border-w)',
-              }}
-            >
+          <div className="flex-1 flex flex-col min-h-0 bg-[#FAFAF6]">
+            <div className="px-3.5 py-3 pt-safe border-b border-[#E8EFE3] bg-[#FAFAF6] flex items-center justify-between gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setSubPanel(null)}
-                className="px-2 py-1 text-[12px] font-semibold flex items-center gap-0.5 cursor-pointer zf-btn-secondary"
+                aria-label="返回菜单"
+                className="w-9 h-9 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] flex items-center justify-center cursor-pointer transition-colors"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                返回
+                <ChevronLeft className="w-5 h-5" strokeWidth={2.1} />
               </button>
-              <h3 className="text-[14px] font-bold zf-display" style={{ color: 'var(--text-primary)' }}>
+              <h3 className="text-[15px] font-bold text-[#42483F]">
                 {subPanelTitles[subPanel]}
               </h3>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="关闭抽屉"
-                className="w-7 h-7 flex items-center justify-center cursor-pointer"
-                style={{ color: 'var(--text-muted)' }}
+                className="w-9 h-9 rounded-full bg-white border border-[#E8EFE3] text-[#687063] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -695,38 +661,18 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
           </div>
         ) : (
           <>
-            {/* 顶部精简名片 */}
-            <div
-              className="px-5 pt-safe pb-4 border-b flex items-center justify-between shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-page)',
-                borderColor: 'var(--border)',
-                borderBottomWidth: 'var(--border-w)',
-              }}
-            >
+            {/* 顶部奶油个人简卡 */}
+            <div className="px-4 pt-safe pb-4 border-b border-[#E8EFE3] bg-[#E8EFE3]/55 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className="w-11 h-11 flex items-center justify-center text-xl shrink-0"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    border: 'var(--border-w) solid var(--border-strong)',
-                    borderRadius: 'var(--r-btn)',
-                  }}
-                >
+                <div className="w-11 h-11 rounded-full bg-white border border-[#91A982]/25 flex items-center justify-center text-xl shrink-0">
                   {profile.avatarEmoji}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[15px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
+                  <div className="text-[15px] font-bold text-[#42483F] truncate">
                     {profile.nickname}
                   </div>
-                  <div className="text-[11px] flex items-center gap-1.5 mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-                    <span
-                      className="w-2 h-2 shrink-0 inline-block"
-                      style={{ backgroundColor: currentTheme.preview.brand }}
-                    />
-                    <span className="truncate">
-                      {currentUiStyle.name} · {currentTheme.name}
-                    </span>
+                  <div className="text-[11px] text-[#687063] mt-0.5 truncate zf-num">
+                    ID {profile.id} · {profile.city}
                   </div>
                 </div>
               </div>
@@ -734,82 +680,59 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="关闭侧边栏"
-                className="w-8 h-8 flex items-center justify-center cursor-pointer shrink-0 zf-btn-secondary"
+                className="w-8 h-8 rounded-full bg-white/90 text-[#42483F] flex items-center justify-center cursor-pointer shrink-0 border border-[#E8EFE3]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* 7 项核心功能列表（细线分隔） */}
-            <div className="flex-1 overflow-y-auto px-4 py-2 no-scrollbar">
-              <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
-                {menuItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={item.onClick}
-                      className="w-full flex items-center justify-between py-3.5 px-1 transition-colors cursor-pointer text-left"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className="w-8 h-8 flex items-center justify-center shrink-0"
-                          style={{
-                            backgroundColor: 'var(--bg-soft)',
-                            color: 'var(--text-primary)',
-                            border: '1px solid var(--border)',
-                            borderRadius: 'var(--r-btn)',
-                          }}
-                        >
-                          <Icon className="w-[16px] h-[16px]" strokeWidth={1.8} />
-                        </div>
-                        <span className="text-[13.5px] font-semibold truncate">{item.label}</span>
+            {/* 核心功能列表 */}
+            <div className="flex-1 overflow-y-auto px-3.5 py-3 no-scrollbar space-y-1.5">
+              {menuItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={item.onClick}
+                    className="w-full flex items-center justify-between px-3 py-3 rounded-[16px] bg-white hover:bg-[#E8EFE3]/55 border border-[#E8EFE3] transition-colors cursor-pointer text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#5B7350] flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4" strokeWidth={1.9} />
                       </div>
+                      <span className="text-[13.5px] font-semibold text-[#42483F] truncate">
+                        {item.label}
+                      </span>
+                    </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                        {item.dotColor && (
-                          <span
-                            className="w-2 h-2 inline-block"
-                            style={{ backgroundColor: item.dotColor }}
-                          />
-                        )}
-                        {item.badge && (
-                          <span
-                            className="text-[10.5px] px-1.5 py-0.5 font-semibold zf-num max-w-[104px] truncate"
-                            style={{
-                              borderRadius: 'var(--r-chip)',
-                              backgroundColor: item.highlightBadge ? 'var(--brand)' : 'var(--bg-soft)',
-                              color: item.highlightBadge ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-secondary)',
-                              border: '1px solid var(--border)',
-                            }}
-                          >
-                            {item.badge}
-                          </span>
-                        )}
-                        <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                      {item.badge && (
+                        <span
+                          className={`text-[10.5px] px-2 py-0.5 rounded-full font-semibold zf-num max-w-[100px] truncate ${
+                            item.highlightBadge
+                              ? 'bg-[#E99A68] text-white'
+                              : 'bg-[#FAFAF6] text-[#687063] border border-[#E8EFE3]'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                      <ChevronRight className="w-3.5 h-3.5 text-[#8A9185]" />
+                    </div>
+                  </button>
+                );
+              })}
 
               {/* 退出登录 / 切换账号 */}
-              <div className="pt-2 pb-1">
+              <div className="pt-2">
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
                     logout();
                   }}
-                  className="w-full py-2.5 text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{
-                    borderRadius: 'var(--r-btn)',
-                    backgroundColor: 'var(--danger-soft)',
-                    color: 'var(--danger)',
-                    border: 'var(--border-w) solid var(--danger)',
-                  }}
+                  className="w-full py-2.5 rounded-full bg-[#FCECE8] hover:bg-[#F9DFD8] border border-[#D96B52]/30 text-[#D96B52] text-[12.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>退出登录 / 切换账号{authUser ? ` (${authUser.username})` : ''}</span>
@@ -818,31 +741,22 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
             </div>
 
             {/* 底部 3 个快捷入口：扫一扫 / 帮助与客服 / 设置 */}
-            <div
-              className="px-3 py-3 pb-safe border-t grid grid-cols-3 divide-x shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-page)',
-                borderColor: 'var(--border)',
-                borderTopWidth: 'var(--border-w)',
-              }}
-            >
+            <div className="px-3 py-3 pb-safe border-t border-[#E8EFE3] bg-white grid grid-cols-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setSubPanel('scan')}
-                className="flex flex-col items-center gap-1.5 py-1.5 cursor-pointer"
-                style={{ color: 'var(--text-secondary)' }}
+                className="flex flex-col items-center gap-1 py-1 cursor-pointer text-[#687063] hover:text-[#42483F]"
               >
-                <ScanLine className="w-[18px] h-[18px]" strokeWidth={1.8} style={{ color: 'var(--text-primary)' }} />
+                <ScanLine className="w-[18px] h-[18px]" strokeWidth={1.8} />
                 <span className="text-[11px] font-medium">扫一扫</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSubPanel('help')}
-                className="flex flex-col items-center gap-1.5 py-1.5 cursor-pointer"
-                style={{ color: 'var(--text-secondary)' }}
+                className="flex flex-col items-center gap-1 py-1 cursor-pointer text-[#687063] hover:text-[#42483F]"
               >
-                <Headphones className="w-[18px] h-[18px]" strokeWidth={1.8} style={{ color: 'var(--text-primary)' }} />
+                <Headphones className="w-[18px] h-[18px]" strokeWidth={1.8} />
                 <span className="text-[11px] font-medium">帮助与客服</span>
               </button>
 
@@ -852,10 +766,9 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                   onClose();
                   onOpenSettings('system');
                 }}
-                className="flex flex-col items-center gap-1.5 py-1.5 cursor-pointer"
-                style={{ color: 'var(--text-secondary)' }}
+                className="flex flex-col items-center gap-1 py-1 cursor-pointer text-[#687063] hover:text-[#42483F]"
               >
-                <Settings className="w-[18px] h-[18px]" strokeWidth={1.8} style={{ color: 'var(--text-primary)' }} />
+                <Settings className="w-[18px] h-[18px]" strokeWidth={1.8} />
                 <span className="text-[11px] font-medium">设置</span>
               </button>
             </div>

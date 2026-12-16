@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
-  ChevronLeft,
   ChevronRight,
   Flame,
   Heart,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { FITNESS_GOAL_META } from '../data/mockData';
+import { SubPageHeader } from '../components/common/SubPageHeader';
 import { FoodArt } from '../components/FoodArt';
 import type { FitnessGoalType, MealSlot } from '../types';
 
@@ -24,11 +24,13 @@ const MEAL_SLOTS: Array<{
   slot: MealSlot;
   label: string;
   timeHint: string;
+  pillBg: string;
+  pillText: string;
 }> = [
-  { no: '01', slot: 'breakfast', label: '早餐', timeHint: '07:30–09:00' },
-  { no: '02', slot: 'lunch', label: '午餐', timeHint: '12:00–13:30' },
-  { no: '03', slot: 'snack', label: '加餐', timeHint: '15:30–16:30' },
-  { no: '04', slot: 'dinner', label: '晚餐', timeHint: '18:00–19:30' },
+  { no: '01', slot: 'breakfast', label: '早餐', timeHint: '07:30–09:00', pillBg: '#FDF1E8', pillText: '#B86839' },
+  { no: '02', slot: 'lunch', label: '午餐', timeHint: '12:00–13:30', pillBg: '#E8EFE3', pillText: '#556B49' },
+  { no: '03', slot: 'snack', label: '加餐', timeHint: '15:30–16:30', pillBg: '#F6EED9', pillText: '#8E6D32' },
+  { no: '04', slot: 'dinner', label: '晚餐', timeHint: '18:00–19:30', pillBg: '#E9EFEF', pillText: '#4F6C6A' },
 ];
 
 export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }) => {
@@ -101,51 +103,22 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
   };
 
   return (
-    <div
-      className="flex flex-col h-full w-full overflow-hidden"
-      style={{ backgroundColor: 'var(--bg-page)' }}
-    >
-      {/* 顶栏：< 返回 + 动态标题 + 总热量徽章 + 点赞/收藏/分享 */}
-      <header
-        className="pt-safe px-4 pb-3 shrink-0 border-b"
-        style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={goBack}
-              className="zf-btn-secondary w-9 h-9 flex items-center justify-center shrink-0 cursor-pointer"
-              aria-label="返回"
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <div className="min-w-0">
-              <h1 className="zf-display text-[17px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                {plan.title}
-              </h1>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="zf-chip-active px-1.5 py-0.5 text-[10.5px] font-semibold zf-num">
-                  <Flame size={10} /> 共 {plan.totalCalories} kcal
-                </span>
-                <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  {meta.badge}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
+    <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
+      {/* 统一二级页顶栏（单一标准返回箭头） */}
+      <SubPageHeader
+        title={plan.title}
+        subtitle={`共 ${plan.totalCalories} kcal · ${meta.badge}`}
+        onBack={goBack}
+        rightSlot={
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => toggleLike('mealPlans', plan.id, plan)}
-              className="w-8 h-8 flex items-center justify-center border transition-colors cursor-pointer"
-              style={{
-                backgroundColor: liked ? 'var(--danger-soft)' : 'var(--bg-card)',
-                borderColor: liked ? 'var(--danger)' : 'var(--border-strong)',
-                color: liked ? 'var(--danger)' : 'var(--text-secondary)',
-                borderRadius: 'var(--r-btn)',
-              }}
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                liked
+                  ? 'bg-[#FCECE8] text-[#D96B52]'
+                  : 'bg-[#E8EFE3]/75 hover:bg-[#DCE7D5] text-[#5D6659]'
+              }`}
               aria-label="点赞一日食谱"
             >
               <Heart size={15} fill={liked ? 'currentColor' : 'none'} />
@@ -154,13 +127,11 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
             <button
               type="button"
               onClick={() => toggleFavorite('mealPlans', plan.id, plan)}
-              className="w-8 h-8 flex items-center justify-center border transition-colors cursor-pointer"
-              style={{
-                backgroundColor: favorited ? 'var(--accent-soft)' : 'var(--bg-card)',
-                borderColor: favorited ? 'var(--accent)' : 'var(--border-strong)',
-                color: favorited ? 'var(--accent)' : 'var(--text-secondary)',
-                borderRadius: 'var(--r-btn)',
-              }}
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                favorited
+                  ? 'bg-[#FDF1E8] text-[#E99A68]'
+                  : 'bg-[#E8EFE3]/75 hover:bg-[#DCE7D5] text-[#5D6659]'
+              }`}
               aria-label="收藏一日食谱"
             >
               <Star size={15} fill={favorited ? 'currentColor' : 'none'} />
@@ -169,66 +140,76 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
             <button
               type="button"
               onClick={handleShare}
-              className="zf-btn-secondary w-8 h-8 flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-full bg-[#E8EFE3]/75 hover:bg-[#DCE7D5] text-[#5D6659] flex items-center justify-center transition-colors cursor-pointer"
               aria-label="分享一日食谱"
             >
               <Share2 size={14} />
             </button>
           </div>
-        </div>
-      </header>
+        }
+      />
 
-      {/* 主体：营养数据表 + 4 张餐次卡 */}
+      {/* 主体：营养配比概览 + 4 张餐次卡 */}
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-4 space-y-3.5">
-        {/* 全天营养配比概览卡 */}
-        <section className="zf-card p-4 space-y-3">
-          <div className="flex items-end justify-between gap-2">
+        {/* 全天热量与三大营养素概览卡 */}
+        <section className="zf-card p-4 space-y-3.5">
+          <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="zf-eyebrow">DAILY ENERGY TARGET · {meta.targetKcal}</div>
-              <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="zf-display zf-num text-[28px] font-bold leading-none" style={{ color: 'var(--brand-strong)' }}>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDF1E8] text-[#B86839] text-[11px] font-semibold">
+                <Flame size={11} />
+                目标区间 {meta.targetKcal}
+              </span>
+              <div className="flex items-baseline gap-1.5 mt-2">
+                <span className="zf-num text-[30px] font-bold leading-none text-[#42483F]">
                   {plan.totalCalories}
                 </span>
-                <span className="text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                  kcal / 全天
+                <span className="text-[12.5px] font-medium text-[#8A9185]">
+                  kcal / 全天推荐
                 </span>
               </div>
             </div>
-            <span className="zf-chip px-2 py-0.5 text-[10px] font-medium">
-              单餐支持 ⇄ 替换
+            <span className="px-2.5 py-1 rounded-full bg-[#E8EFE3] text-[#556B49] text-[11px] font-semibold shrink-0">
+              单餐支持换菜
             </span>
           </div>
 
-          {/* 3px 极细比例条 */}
-          <div className="h-[3px] flex gap-1" style={{ backgroundColor: 'var(--bg-soft)' }}>
+          {/* 柔和圆角三大营养素比例条 */}
+          <div className="h-2 rounded-full flex gap-1 overflow-hidden bg-[#EFF3EB] p-0.5">
             <div
-              className="h-full transition-all duration-300"
-              style={{ width: `${totals.proteinPct}%`, backgroundColor: 'var(--brand)' }}
+              className="h-full rounded-full transition-all duration-300 bg-[#91A982]"
+              style={{ width: `${totals.proteinPct}%` }}
             />
             <div
-              className="h-full transition-all duration-300"
-              style={{ width: `${totals.carbsPct}%`, backgroundColor: 'var(--accent)' }}
+              className="h-full rounded-full transition-all duration-300 bg-[#E99A68]"
+              style={{ width: `${totals.carbsPct}%` }}
             />
             <div
-              className="h-full transition-all duration-300"
-              style={{ width: `${totals.fatPct}%`, backgroundColor: 'var(--success)' }}
+              className="h-full rounded-full transition-all duration-300 bg-[#6E8760]"
+              style={{ width: `${totals.fatPct}%` }}
             />
           </div>
 
-          {/* 等宽营养素细线格 */}
-          <div className="grid grid-cols-3 border-t pt-2.5 divide-x" style={{ borderColor: 'var(--border)' }}>
+          {/* 三列柔和营养卡片 */}
+          <div className="grid grid-cols-3 gap-2">
             {[
-              { label: '蛋白质', value: `${totals.protein}g`, pct: `${totals.proteinPct}%`, color: 'var(--brand)' },
-              { label: '碳水', value: `${totals.carbs}g`, pct: `${totals.carbsPct}%`, color: 'var(--accent)' },
-              { label: '优质脂肪', value: `${totals.fat}g`, pct: `${totals.fatPct}%`, color: 'var(--success)' },
+              { label: '蛋白质', value: `${totals.protein}g`, pct: `${totals.proteinPct}%`, dot: '#91A982', bg: '#F2F6EE' },
+              { label: '碳水', value: `${totals.carbs}g`, pct: `${totals.carbsPct}%`, dot: '#E99A68', bg: '#FDF4EC' },
+              { label: '优质脂肪', value: `${totals.fat}g`, pct: `${totals.fatPct}%`, dot: '#6E8760', bg: '#EEF4EA' },
             ].map((item) => (
-              <div key={item.label} className="px-2 first:pl-0 last:pr-0" style={{ borderColor: 'var(--border)' }}>
-                <div className="flex items-center gap-1.5 text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                  <span className="w-1.5 h-1.5 shrink-0" style={{ backgroundColor: item.color }} />
+              <div
+                key={item.label}
+                className="rounded-2xl px-2.5 py-2"
+                style={{ backgroundColor: item.bg }}
+              >
+                <div className="flex items-center gap-1 text-[10.5px] text-[#687063]">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: item.dot }}
+                  />
                   <span>{item.label}</span>
-                  <span className="zf-num ml-auto">{item.pct}</span>
+                  <span className="zf-num ml-auto text-[#8A9185]">{item.pct}</span>
                 </div>
-                <div className="text-[14px] font-bold zf-num mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                <div className="text-[15px] font-bold zf-num text-[#42483F] mt-1">
                   {item.value}
                 </div>
               </div>
@@ -236,9 +217,9 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
           </div>
         </section>
 
-        {/* 4 张餐次卡：01 早餐 / 02 午餐 / 03 加餐 / 04 晚餐 */}
+        {/* 4 张餐次卡：早餐 / 午餐 / 加餐 / 晚餐 */}
         <div className="space-y-3">
-          {MEAL_SLOTS.map(({ no, slot, label, timeHint }) => {
+          {MEAL_SLOTS.map(({ slot, label, timeHint, pillBg, pillText }) => {
             const meal = plan.meals[slot];
             const isAnimating = swappingSlot === slot || regenerating;
             return (
@@ -248,25 +229,18 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
                   isAnimating ? 'opacity-65' : 'opacity-100'
                 }`}
               >
-                {/* 餐次顶栏 */}
-                <div
-                  className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b"
-                  style={{ borderColor: 'var(--border)' }}
-                >
+                <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-[#F0F3EC]">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[11px] font-bold zf-num" style={{ color: 'var(--brand)' }}>
-                      {no}
-                    </span>
-                    <span className="text-[14px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[12px] font-bold shrink-0"
+                      style={{ backgroundColor: pillBg, color: pillText }}
+                    >
                       {label}
                     </span>
-                    <span className="zf-chip px-1.5 py-0.5 text-[10.5px] font-semibold zf-num">
+                    <span className="text-[12px] font-semibold zf-num text-[#42483F]">
                       约 {meal.calories} kcal
                     </span>
-                    <span
-                      className="text-[10px] zf-num hidden min-[370px]:inline"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
+                    <span className="text-[11px] zf-num text-[#8A9185] hidden min-[370px]:inline">
                       {timeHint}
                     </span>
                   </div>
@@ -274,8 +248,7 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
                   <button
                     type="button"
                     onClick={() => handleSwapSlot(slot)}
-                    className="zf-btn-secondary flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold shrink-0 cursor-pointer"
-                    style={{ color: 'var(--brand-strong)' }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#556B49] text-[11.5px] font-semibold shrink-0 transition-colors cursor-pointer"
                     aria-label={`更换${label}`}
                   >
                     <ArrowLeftRight size={11} />
@@ -283,7 +256,6 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
                   </button>
                 </div>
 
-                {/* 餐次正文：点击直达食谱学习页 */}
                 <button
                   type="button"
                   onClick={() => navigate({ name: 'recipe-learn', recipeId: meal.recipeId })}
@@ -292,37 +264,37 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
                   <FoodArt
                     kind={meal.art}
                     className="w-24 h-20 shrink-0"
-                    rounded="rounded-[var(--r-media)]"
+                    rounded="rounded-[16px]"
                     showSteam={slot !== 'snack'}
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="text-[15px] font-bold leading-snug line-clamp-1" style={{ color: 'var(--text-primary)' }}>
+                    <div className="text-[15px] font-bold leading-snug line-clamp-1 text-[#42483F]">
                       {meal.name}
                     </div>
-                    <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: 'var(--text-secondary)' }}>
+                    <p className="text-[11.5px] mt-0.5 line-clamp-1 text-[#8A9185]">
                       {meal.description}
                     </p>
 
-                    <div className="flex items-center gap-2 mt-2 text-[10.5px] zf-num" style={{ color: 'var(--text-secondary)' }}>
+                    <div className="flex items-center gap-2 mt-2 text-[11px] zf-num text-[#687063]">
                       <span>蛋白 {meal.protein}g</span>
-                      <span style={{ color: 'var(--border-strong)' }}>·</span>
+                      <span className="text-[#D4DCCE]">·</span>
                       <span>碳水 {meal.carbs}g</span>
-                      <span style={{ color: 'var(--border-strong)' }}>·</span>
+                      <span className="text-[#D4DCCE]">·</span>
                       <span>脂肪 {meal.fat}g</span>
                     </div>
 
-                    <div className="flex items-center justify-between mt-2 pt-1.5 border-t" style={{ borderColor: 'var(--border)' }}>
+                    <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-[#F2F5EE]">
                       <div className="flex gap-1 overflow-hidden">
                         {meal.tags.slice(0, 2).map((tag) => (
-                          <span key={tag} className="zf-chip px-1.5 py-0.5 text-[9.5px]">
+                          <span
+                            key={tag}
+                            className="px-2 py-0.5 rounded-full bg-[#F2F6EE] text-[#6E8760] text-[10px] font-medium"
+                          >
                             {tag}
                           </span>
                         ))}
                       </div>
-                      <span
-                        className="text-[11px] font-semibold flex items-center shrink-0"
-                        style={{ color: 'var(--brand-strong)' }}
-                      >
+                      <span className="text-[11.5px] font-semibold flex items-center shrink-0 text-[#6E8760]">
                         学做法 <ChevronRight size={13} />
                       </span>
                     </div>
@@ -333,23 +305,20 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
           })}
         </div>
 
-        <p className="text-center text-[11px] pb-2" style={{ color: 'var(--text-muted)' }}>
-          点击右上角星标可将本套搭配保存至「我的 · 收藏 · 一日食谱」
+        <p className="text-center text-[11.5px] text-[#8A9185] pb-2">
+          点击右上角星标可将本套搭配保存至「我的 · 收藏」
         </p>
       </div>
 
-      {/* 底部固定栏：「更换一日食谱」（右侧预留 FloatingChef 浮标安全区） */}
-      <footer
-        className="pl-4 pr-28 pt-3 pb-safe shrink-0 border-t"
-        style={{ backgroundColor: 'var(--nav-bg)', borderColor: 'var(--border)' }}
-      >
+      {/* 底部固定栏：「更换一日食谱」 */}
+      <footer className="px-4 pt-3 pb-safe shrink-0 bg-[#FAFAF6]/95 backdrop-blur-md border-t border-[#E8EFE3]">
         <button
           type="button"
           onClick={handleRegenerateAll}
-          className="zf-btn-primary w-full h-11 text-[14px] flex items-center justify-center gap-2 cursor-pointer"
+          className="zf-btn-primary w-full h-11 rounded-2xl text-[14px] flex items-center justify-center gap-2 cursor-pointer"
         >
           <Shuffle size={15} />
-          更换一日食谱
+          换一套一日食谱
         </button>
       </footer>
     </div>

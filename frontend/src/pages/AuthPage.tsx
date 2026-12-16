@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, Sparkles, User, Utensils } from 'lucide-react';
-import { ChefMascot } from '../components/FoodArt';
 import { useApp } from '../context/AppContext';
 
+const CHEF_CHAR_IMG = '/assets/chef/chef_character_9a666fed.png';
+
 export const AuthPage: React.FC = () => {
-  const { login, register, loginDemo, uiStyleId } = useApp();
+  const { login, register, loginDemo } = useApp();
 
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
@@ -14,8 +15,6 @@ export const AuthPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const isModern = uiStyleId === 'modern';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,58 +60,46 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div
-      className="flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar px-5 py-6 pt-safe pb-safe"
-      style={{ backgroundColor: 'var(--bg-page)' }}
-    >
-      {/* 顶部品牌区 */}
-      <div className="pt-2 pb-5 flex flex-col items-center text-center">
-        <div
-          className="w-16 h-16 flex items-center justify-center mb-3"
-          style={{
-            backgroundColor: isModern ? 'var(--glass-bg-strong, var(--bg-card))' : 'var(--bg-card)',
-            border: 'var(--border-w) solid var(--border-strong)',
-            borderRadius: 'var(--r-card)',
-            boxShadow: 'var(--shadow-card)',
-          }}
-        >
-          <ChefMascot mood="happy" size={46} />
+    <div className="relative flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar px-5 py-6 pt-safe pb-safe bg-[#FAFAF6]">
+      {/* 顶部柔和暖杏与鼠尾草氛围晕染 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-56 overflow-hidden"
+        style={{
+          background:
+            'radial-gradient(80% 90% at 20% 0%, rgba(145, 169, 130, 0.18) 0%, transparent 70%), radial-gradient(70% 80% at 88% 8%, rgba(233, 154, 104, 0.16) 0%, transparent 68%)',
+        }}
+      />
+
+      {/* 品牌欢迎区 */}
+      <div className="relative z-10 pt-3 pb-5 flex flex-col items-center text-center">
+        <div className="w-20 h-20 rounded-[26px] bg-[#E8EFE3] border border-[#91A982]/25 shadow-[0_10px_28px_rgba(145,169,130,0.2)] flex items-center justify-center p-2 mb-3">
+          <img
+            src={CHEF_CHAR_IMG}
+            alt="掌饭小厨"
+            draggable={false}
+            className="w-full h-full object-contain select-none"
+          />
         </div>
-        <div className="zf-eyebrow tracking-[0.18em]">ZHANGFAN KITCHEN · 掌饭小厨</div>
-        <h1 className="text-[22px] font-bold mt-1 zf-display" style={{ color: 'var(--text-primary)' }}>
-          欢迎回到专属小厨房
+        <span className="inline-block px-3 py-0.5 rounded-full bg-[#E8EFE3] text-[#6E8760] text-[11px] font-semibold tracking-wide">
+          掌饭小厨 · 你的自然系美食搭子
+        </span>
+        <h1 className="text-[24px] font-bold mt-2 text-[#42483F] tracking-tight leading-tight">
+          发现好味道，认真过好每一餐
         </h1>
-        <p className="text-[12px] mt-1 max-w-[270px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          冰箱余料、专属口味与小厨 AI 搭子已同步至云端 SQLite，多账号独立隔离保存。
+        <p className="text-[12.5px] mt-1.5 max-w-[276px] leading-relaxed text-[#8A9185]">
+          冰箱余料管理、心情食谱推荐与小厨 AI 助手都会随账号独立保存。
         </p>
       </div>
 
       {/* 登录 / 注册主卡片 */}
-      <div
-        className="zf-card p-5 space-y-4"
-        style={
-          isModern
-            ? {
-                backgroundColor: 'var(--glass-bg-strong, var(--bg-card))',
-                backdropFilter: 'blur(var(--glass-blur, 18px)) saturate(170%)',
-                borderColor: 'var(--glass-border, var(--border))',
-              }
-            : undefined
-        }
-      >
+      <div className="relative z-10 bg-white rounded-[26px] border border-[#E8ECE4] shadow-[0_8px_28px_rgba(66,72,63,0.06)] p-5 space-y-4">
         {/* 分段切换：登录 / 注册 */}
-        <div
-          className="grid grid-cols-2 p-0.5"
-          style={{
-            backgroundColor: 'var(--bg-soft)',
-            border: 'var(--border-w) solid var(--border)',
-            borderRadius: 'var(--r-btn)',
-          }}
-        >
+        <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#F2F6EE] border border-[#E8EFE3]">
           {(
             [
-              { id: 'login', label: '登录' },
-              { id: 'register', label: '注册' },
+              { id: 'login', label: '账号登录' },
+              { id: 'register', label: '新用户注册' },
             ] as const
           ).map((item) => {
             const active = tab === item.id;
@@ -124,13 +111,11 @@ export const AuthPage: React.FC = () => {
                   setTab(item.id);
                   setErrorMsg(null);
                 }}
-                className="py-2 text-[13px] font-semibold transition-all cursor-pointer"
-                style={{
-                  borderRadius: 'var(--r-chip)',
-                  backgroundColor: active ? 'var(--bg-card)' : 'transparent',
-                  color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                  border: active ? '1px solid var(--border-strong)' : '1px solid transparent',
-                }}
+                className={`py-2 text-[13px] font-semibold rounded-xl transition-all cursor-pointer ${
+                  active
+                    ? 'bg-white text-[#42483F] shadow-[0_2px_8px_rgba(66,72,63,0.07)]'
+                    : 'text-[#8A9185] hover:text-[#42483F]'
+                }`}
               >
                 {item.label}
               </button>
@@ -138,20 +123,16 @@ export const AuthPage: React.FC = () => {
           })}
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <div>
             <label
               htmlFor="auth-username"
-              className="block text-[11.5px] font-semibold mb-1"
-              style={{ color: 'var(--text-secondary)' }}
+              className="block text-[12px] font-semibold mb-1.5 text-[#5D6659]"
             >
               账号名
             </label>
             <div className="relative">
-              <User
-                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                style={{ color: 'var(--text-muted)' }}
-              />
+              <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#8A9185]" />
               <input
                 id="auth-username"
                 type="text"
@@ -159,7 +140,7 @@ export const AuthPage: React.FC = () => {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="输入用户名（如 xiaochu）"
-                className="w-full pl-9 pr-3 py-2.5 text-[13px] zf-input"
+                className="w-full pl-10 pr-3.5 py-2.5 text-[13.5px] zf-input"
               />
             </div>
           </div>
@@ -167,16 +148,12 @@ export const AuthPage: React.FC = () => {
           <div>
             <label
               htmlFor="auth-password"
-              className="block text-[11.5px] font-semibold mb-1"
-              style={{ color: 'var(--text-secondary)' }}
+              className="block text-[12px] font-semibold mb-1.5 text-[#5D6659]"
             >
               密码
             </label>
             <div className="relative">
-              <Lock
-                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                style={{ color: 'var(--text-muted)' }}
-              />
+              <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#8A9185]" />
               <input
                 id="auth-password"
                 type={showPassword ? 'text' : 'password'}
@@ -184,14 +161,13 @@ export const AuthPage: React.FC = () => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="至少 4 位字符"
-                className="w-full pl-9 pr-10 py-2.5 text-[13px] zf-input"
+                className="w-full pl-10 pr-10 py-2.5 text-[13.5px] zf-input"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 cursor-pointer"
-                style={{ color: 'var(--text-muted)' }}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#8A9185] hover:text-[#42483F] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -202,16 +178,12 @@ export const AuthPage: React.FC = () => {
             <div>
               <label
                 htmlFor="auth-nickname"
-                className="block text-[11.5px] font-semibold mb-1"
-                style={{ color: 'var(--text-secondary)' }}
+                className="block text-[12px] font-semibold mb-1.5 text-[#5D6659]"
               >
                 厨房昵称（选填）
               </label>
               <div className="relative">
-                <Utensils
-                  className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  style={{ color: 'var(--text-muted)' }}
-                />
+                <Utensils className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#8A9185]" />
                 <input
                   id="auth-nickname"
                   type="text"
@@ -219,22 +191,14 @@ export const AuthPage: React.FC = () => {
                   onChange={(e) => setNickname(e.target.value)}
                   maxLength={16}
                   placeholder="例如：爱吃番茄的小厨"
-                  className="w-full pl-9 pr-3 py-2.5 text-[13px] zf-input"
+                  className="w-full pl-10 pr-3.5 py-2.5 text-[13.5px] zf-input"
                 />
               </div>
             </div>
           )}
 
           {errorMsg && (
-            <div
-              className="px-3 py-2 text-[12px] font-medium"
-              style={{
-                borderRadius: 'var(--r-btn)',
-                backgroundColor: 'var(--danger-soft)',
-                color: 'var(--danger)',
-                border: '1px solid var(--danger)',
-              }}
-            >
+            <div className="px-3.5 py-2.5 rounded-2xl text-[12px] font-medium bg-[#FDF1E8] text-[#B8573B] border border-[#E99A68]/35">
               {errorMsg}
             </div>
           )}
@@ -242,45 +206,43 @@ export const AuthPage: React.FC = () => {
           <button
             type="submit"
             disabled={submitting || demoLoading}
-            className="w-full py-2.5 text-[13.5px] zf-btn-primary cursor-pointer disabled:opacity-60"
+            className="w-full py-3 text-[14px] zf-btn-primary cursor-pointer disabled:opacity-60"
           >
             {submitting
               ? tab === 'login'
-                ? '正在登录…'
-                : '正在创建厨房…'
+                ? '正在进入厨房…'
+                : '正在准备厨房…'
               : tab === 'login'
                 ? '登录进入厨房'
-                : '注册并开始体验'}
+                : '注册并开启厨房'}
           </button>
         </form>
 
         {/* 分割线 */}
         <div className="flex items-center gap-2.5 pt-1">
-          <span className="h-[1px] flex-1" style={{ backgroundColor: 'var(--border)' }} />
-          <span className="text-[10.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
-            快速演示入口
-          </span>
-          <span className="h-[1px] flex-1" style={{ backgroundColor: 'var(--border)' }} />
+          <span className="h-[1px] flex-1 bg-[#E8EFE3]" />
+          <span className="text-[11px] font-medium text-[#8A9185]">快速体验</span>
+          <span className="h-[1px] flex-1 bg-[#E8EFE3]" />
         </div>
 
         <button
           type="button"
           disabled={submitting || demoLoading}
           onClick={() => void handleDemoLogin()}
-          className="w-full py-2.5 text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-secondary disabled:opacity-60"
+          className="w-full py-2.5 text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-soft disabled:opacity-60"
         >
-          <Sparkles className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-          <span>{demoLoading ? '正在进入演示厨房…' : '一键演示账号登录 (demo / 123456)'}</span>
+          <Sparkles className="w-4 h-4 text-[#E99A68]" />
+          <span>{demoLoading ? '正在进入演示厨房…' : '一键体验演示账号 (demo / 123456)'}</span>
         </button>
       </div>
 
-      {/* 底部提示 */}
-      <div className="mt-auto pt-5 text-center space-y-1">
-        <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          新注册用户将自动进入 4 步个性化口味引导
+      {/* 底部轻提示 */}
+      <div className="relative z-10 mt-auto pt-5 text-center space-y-1">
+        <p className="text-[11.5px] text-[#8A9185]">
+          新注册用户将自动进入 3 步个性化口味引导
         </p>
-        <p className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-          内置小厨 AI 路由与云端 SQLite 实时同步
+        <p className="text-[11px] text-[#A2A99D]">
+          自然清爽饮食 · 你的日常厨房小助手
         </p>
       </div>
     </div>

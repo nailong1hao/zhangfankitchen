@@ -12,7 +12,7 @@ const config: CapacitorConfig = {
     allowNavigation: ['zhangfankitchen.pages.dev', '*.pages.dev', 'zhangfan-kitchen-api.onrender.com'],
   },
   android: {
-    backgroundColor: '#F2F6FC',
+    backgroundColor: '#FAFAF6',
     allowMixedContent: true,
     captureInput: true,
     webContentsDebuggingEnabled: true,

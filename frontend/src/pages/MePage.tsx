@@ -1,23 +1,26 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Award,
   Bookmark,
-  CalendarCheck,
+  CalendarDays,
   ChevronRight,
   Edit3,
   Flame,
+  Globe,
   Heart,
-  LogOut,
+  Lock,
+  Mail,
+  MapPin,
   Menu,
-  Palette,
   Plus,
   Store,
+  Trash2,
   Trophy,
-  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PERSONA_OPTIONS } from '../data/mockData';
 import { FoodArt } from '../components/FoodArt';
+import { SubPageHeader } from '../components/common/SubPageHeader';
+import { MoodBadge, normalizeMoodId } from '../components/common/MoodFaceIcon';
 import { MeDrawer, type DrawerSubPanel } from '../components/social/MeDrawer';
 import { SettingsModal } from '../components/social/SettingsModal';
 import { PublishPostModal } from '../components/social/PublishPostModal';
@@ -25,7 +28,6 @@ import { CheckInModal } from '../components/social/CheckInModal';
 import { MarketModal } from '../components/social/MarketModal';
 import { PostDetailModal } from '../components/social/PostDetailModal';
 import type {
-  BadgeItem,
   DailyMealPlan,
   DraftItem,
   FavoriteCategory,
@@ -42,19 +44,27 @@ const SUB_CATEGORIES: Array<{ id: FavoriteCategory; label: string }> = [
 ];
 
 const AVATAR_EMOJIS = ['🧑‍🍳', '👩‍🍳', '🐣', '🦊', '🐱', '🌸', '🥑', '🍜'];
+const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
+const PRIVATE_POSTS_KEY = 'zhangfan_private_post_ids_v1';
+
+function readPrivatePostIds(): string[] {
+  try {
+    const raw = localStorage.getItem(PRIVATE_POSTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 export const MePage: React.FC = () => {
   const {
-    authUser,
-    logout,
     profile,
     updateProfile,
     addShowcaseItem,
-    currentTheme,
-    uiStyleId,
-    currentUiStyle,
-    badges,
     posts,
+    deletePost,
     recipes,
     challenges,
     activeMealPlans,
@@ -62,15 +72,16 @@ export const MePage: React.FC = () => {
     favorites,
     likes,
     checkIns,
+    selectedMoodId,
+    unreadDmCount,
     cart,
     navigate,
     showToast,
   } = useApp();
 
-  const isModernStyle = uiStyleId === 'modern';
-
   const [mainTab, setMainTab] = useState<MeMainTab>('works');
   const [subCat, setSubCat] = useState<FavoriteCategory>('recipes');
+  const [privatePostIds, setPrivatePostIds] = useState<string[]>(() => readPrivatePostIds());
 
   // 侧边栏与弹窗状态
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -81,8 +92,9 @@ export const MePage: React.FC = () => {
   const [editingDraft, setEditingDraft] = useState<DraftItem | null>(null);
   const [marketOpen, setMarketOpen] = useState(false);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  const [quickCheckInOpen, setQuickCheckInOpen] = useState(false);
 
-  // 编辑主页 / 橱窗 / 勋章详情 / 快速打卡弹窗
+  // 编辑资料 / 橱窗状态
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [editNickname, setEditNickname] = useState(profile.nickname);
   const [editBio, setEditBio] = useState(profile.bio);
@@ -96,18 +108,46 @@ export const MePage: React.FC = () => {
   const [scDesc, setScDesc] = useState('');
   const [scArt, setScArt] = useState<FoodArtKind>('tomato-egg');
 
-  const [selectedBadge, setSelectedBadge] = useState<BadgeItem | null>(null);
-
-  const [quickCheckInOpen, setQuickCheckInOpen] = useState(false);
-
   const personaMeta = useMemo(
     () => PERSONA_OPTIONS.find((p) => p.id === profile.persona) ?? PERSONA_OPTIONS[0],
     [profile.persona]
   );
 
   const myWorks = useMemo(() => posts.filter((p) => p.isMine), [posts]);
-  const unlockedCount = useMemo(() => badges.filter((b) => b.unlocked).length, [badges]);
   const cartCount = useMemo(() => cart.reduce((s, c) => s + c.quantity, 0), [cart]);
+
+  // 本周打卡日历条：用用户心情表情（MoodFaceIcon / MoodBadge）替代普通勾号
+  const weekCalendarDays = useMemo(() => {
+    const activeSlots = [0, 1, 3, 4, 5, 6];
+    const fallbackMood = normalizeMoodId(selectedMoodId);
+    return WEEK_LABELS.map((label, idx) => {
+      const slotPos = activeSlots.indexOf(idx);
+      const hasCheckIn =
+        slotPos !== -1 && (slotPos < checkIns.length || (checkIns.length > 0 && slotPos < 4));
+      if (!hasCheckIn) {
+        return { label, checked: false as const, mood: fallbackMood };
+      }
+      const matchedRecord = checkIns[slotPos % checkIns.length];
+      const mood = normalizeMoodId(
+        matchedRecord?.moodId || matchedRecord?.moodLabel || matchedRecord?.moodEmoji || 'happy'
+      );
+      return { label, checked: true as const, mood };
+    });
+  }, [checkIns, selectedMoodId]);
+
+  const togglePostVisibility = (postId: string) => {
+    setPrivatePostIds((prev) => {
+      const exists = prev.includes(postId);
+      const next = exists ? prev.filter((id) => id !== postId) : [...prev, postId];
+      try {
+        localStorage.setItem(PRIVATE_POSTS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      showToast(exists ? '作品已恢复为公开可见' : '作品已设为仅自己可见', 'info');
+      return next;
+    });
+  };
 
   const findMealPlanById = (id: string): DailyMealPlan | undefined => {
     if (savedMealPlanRecords[id]) return savedMealPlanRecords[id];
@@ -130,7 +170,7 @@ export const MePage: React.FC = () => {
       avatarEmoji: editAvatar,
       city: editCity.trim() || '北京',
     });
-    showToast('个人主页资料已更新', 'success');
+    showToast('个人资料已更新', 'success');
     setEditProfileOpen(false);
   };
 
@@ -165,9 +205,11 @@ export const MePage: React.FC = () => {
         mealPlans: '一日食谱',
       };
       return (
-        <div className="zf-card p-7 text-center space-y-2.5">
-          <div className="zf-eyebrow">EMPTY COLLECTION</div>
-          <p className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+        <div className="bg-white rounded-[20px] p-7 border border-[#E8EFE3] text-center space-y-2.5">
+          <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
+            EMPTY COLLECTION
+          </div>
+          <p className="text-[12.5px] text-[#8A9185]">
             还没有{bucketType === 'favorites' ? '收藏' : '点赞'}过{labelMap[subCat]}。
           </p>
           <button
@@ -178,7 +220,7 @@ export const MePage: React.FC = () => {
               else if (subCat === 'challenges') navigate({ name: 'challenge' });
               else navigate({ name: 'fitness-plan', goal: 'fat-loss' });
             }}
-            className="px-4 py-1.5 text-[12px] cursor-pointer zf-btn-secondary"
+            className="px-4 py-1.5 rounded-full bg-[#E8EFE3] text-[#42483F] text-[12px] font-semibold cursor-pointer"
           >
             去逛逛{labelMap[subCat]}
           </button>
@@ -197,20 +239,20 @@ export const MePage: React.FC = () => {
               key={post.id}
               type="button"
               onClick={() => setSelectedPostId(post.id)}
-              className="zf-card overflow-hidden text-left cursor-pointer"
+              className="bg-white rounded-[18px] overflow-hidden border border-[#E8EFE3] hover:border-[#91A982]/60 text-left cursor-pointer transition-colors"
             >
               {post.imageUrl ? (
                 <img src={post.imageUrl} alt={post.title} className="w-full h-24 object-cover block" />
               ) : (
                 <FoodArt kind={post.art} className="w-full h-24" rounded="rounded-none" />
               )}
-              <div className="p-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
-                <div className="text-[12px] font-bold line-clamp-2 leading-snug zf-display" style={{ color: 'var(--text-primary)' }}>
+              <div className="p-2.5 border-t border-[#E8EFE3]">
+                <div className="text-[12px] font-bold text-[#42483F] line-clamp-2 leading-snug">
                   {post.title}
                 </div>
-                <div className="flex items-center justify-between mt-1.5 text-[10px] zf-num" style={{ color: 'var(--text-muted)' }}>
+                <div className="flex items-center justify-between mt-1.5 text-[10px] text-[#8A9185] zf-num">
                   <span className="truncate">{post.author}</span>
-                  <span>♥ {post.likes}</span>
+                  <span className="text-[#E99A68]">♥ {post.likes}</span>
                 </div>
               </div>
             </button>
@@ -230,17 +272,13 @@ export const MePage: React.FC = () => {
               key={r.id}
               type="button"
               onClick={() => navigate({ name: 'recipe-learn', recipeId: r.id })}
-              className="w-full zf-card p-3 flex items-center gap-3 text-left cursor-pointer"
+              className="w-full bg-white rounded-[18px] p-3 border border-[#E8EFE3] hover:border-[#91A982]/60 flex items-center gap-3 text-left cursor-pointer transition-colors"
             >
-              <FoodArt kind={r.art} className="w-16 h-16 shrink-0" />
+              <FoodArt kind={r.art} className="w-16 h-14 rounded-[12px] shrink-0" />
               <div className="flex-1 min-w-0">
-                <h4 className="text-[14px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
-                  {r.name}
-                </h4>
-                <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  {r.subtitle}
-                </p>
-                <div className="flex items-center gap-2 mt-1.5 text-[10.5px] font-semibold zf-num" style={{ color: 'var(--brand-strong)' }}>
+                <h4 className="text-[13.5px] font-bold text-[#42483F] truncate">{r.name}</h4>
+                <p className="text-[11px] text-[#8A9185] truncate mt-0.5">{r.subtitle}</p>
+                <div className="flex items-center gap-1.5 mt-1 text-[10.5px] font-semibold text-[#6E8760] zf-num">
                   <span>{r.cookTime} 分钟</span>
                   <span>·</span>
                   <span>{r.calories} kcal</span>
@@ -248,7 +286,7 @@ export const MePage: React.FC = () => {
                   <span>{r.difficulty}</span>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              <ChevronRight className="w-4 h-4 text-[#8A9185] shrink-0" />
             </button>
           ))}
         </div>
@@ -266,33 +304,30 @@ export const MePage: React.FC = () => {
               key={ch.id}
               type="button"
               onClick={() => navigate({ name: 'challenge' })}
-              className="w-full zf-card p-3 flex items-center gap-3 text-left cursor-pointer"
+              className="w-full bg-white rounded-[18px] p-3 border border-[#E8EFE3] hover:border-[#91A982]/60 flex items-center gap-3 text-left cursor-pointer transition-colors"
             >
-              <FoodArt kind={ch.art} className="w-16 h-16 shrink-0" />
+              <FoodArt kind={ch.art} className="w-16 h-14 rounded-[12px] shrink-0" />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="zf-chip px-1.5 py-0.5 text-[10px] font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10px] font-semibold">
                     {ch.tag}
                   </span>
-                  <span className="text-[10px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                    {ch.endDate}
-                  </span>
+                  <span className="text-[10px] text-[#8A9185] zf-num">{ch.endDate}</span>
                 </div>
-                <h4 className="text-[13.5px] font-bold truncate mt-1 zf-display" style={{ color: 'var(--text-primary)' }}>
+                <h4 className="text-[13.5px] font-bold text-[#42483F] truncate mt-1">
                   {ch.title}
                 </h4>
-                <div className="text-[11px] mt-0.5 zf-num" style={{ color: 'var(--text-muted)' }}>
+                <div className="text-[11px] text-[#8A9185] mt-0.5 zf-num">
                   {ch.participants} 人参与 · {ch.joined ? '已报名' : '查看详情'}
                 </div>
               </div>
-              <Trophy className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              <Trophy className="w-4 h-4 text-[#E99A68] shrink-0" />
             </button>
           ))}
         </div>
       );
     }
 
-    // mealPlans 一日食谱
     const plans = ids
       .map((id) => findMealPlanById(id))
       .filter((p): p is DailyMealPlan => Boolean(p));
@@ -304,18 +339,16 @@ export const MePage: React.FC = () => {
             key={plan.id}
             type="button"
             onClick={() => navigate({ name: 'fitness-plan', goal: plan.goal, planId: plan.id })}
-            className="w-full zf-card p-3.5 text-left space-y-2.5 cursor-pointer"
+            className="w-full bg-white rounded-[18px] p-3.5 border border-[#E8EFE3] hover:border-[#91A982]/60 text-left space-y-2.5 cursor-pointer transition-colors"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="zf-chip-active px-2 py-0.5 text-[10.5px] font-semibold">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#91A982] text-white text-[10.5px] font-semibold">
                   {plan.title}
                 </span>
-                <span className="text-[11px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                  {plan.createdAt}
-                </span>
+                <span className="text-[11px] text-[#8A9185] zf-num">{plan.createdAt}</span>
               </div>
-              <span className="text-[12.5px] font-bold zf-num" style={{ color: 'var(--brand)' }}>
+              <span className="text-[12.5px] font-bold text-[#6E8760] zf-num">
                 {plan.totalCalories} kcal
               </span>
             </div>
@@ -330,22 +363,14 @@ export const MePage: React.FC = () => {
               ).map(([slotLabel, mealName]) => (
                 <div
                   key={slotLabel}
-                  className="px-2.5 py-1.5 truncate"
-                  style={{
-                    backgroundColor: 'var(--bg-soft)',
-                    color: 'var(--text-secondary)',
-                    borderRadius: 'var(--r-chip)',
-                  }}
+                  className="px-2.5 py-1.5 rounded-full bg-[#FAFAF6] text-[#687063] truncate"
                 >
-                  <strong style={{ color: 'var(--brand-strong)' }}>{slotLabel} · </strong>
+                  <strong className="text-[#5B7350]">{slotLabel} · </strong>
                   {mealName}
                 </div>
               ))}
             </div>
-            <div
-              className="pt-2 border-t flex items-center justify-between text-[11px] font-semibold"
-              style={{ borderColor: 'var(--border)', color: 'var(--brand)' }}
-            >
+            <div className="pt-2 border-t border-[#E8EFE3] flex items-center justify-between text-[11px] font-semibold text-[#6E8760]">
               <span>查看完整一日食谱与单餐替换</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </div>
@@ -356,323 +381,216 @@ export const MePage: React.FC = () => {
   };
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* 页面主滚动区 */}
-      <div className="flex-1 overflow-y-auto no-scrollbar pb-24">
-        {/* 顶部纸感个人名片（还原更新稿 1bf06ebf + 极简建筑美学） */}
-        <section
-          className="pt-safe px-4 pb-4 border-b"
-          style={{
-            backgroundColor: isModernStyle
-              ? 'var(--glass-bg-strong, var(--bg-card))'
-              : 'var(--bg-card)',
-            backdropFilter: isModernStyle
-              ? 'blur(var(--glass-blur, 18px)) saturate(175%)'
-              : undefined,
-            WebkitBackdropFilter: isModernStyle
-              ? 'blur(var(--glass-blur, 18px)) saturate(175%)'
-              : undefined,
-            borderColor: 'var(--border)',
-            borderBottomWidth: 'var(--border-w)',
-          }}
-        >
-          {/* 顶行：外观风格快切标 + 右上角 ≡ 汉堡菜单 */}
-          <div className="flex items-center justify-between mb-3.5">
-            <button
-              type="button"
-              onClick={() => {
-                setSettingsMode('personalization');
-                setSettingsOpen(true);
-              }}
-              className="px-2.5 py-1 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer zf-chip"
-            >
-              <Palette className="w-3 h-3" style={{ color: 'var(--brand)' }} />
-              <span>
-                {currentUiStyle.name} · {currentTheme.name}
+    <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#FAFAF6]">
+      {/* 顶部栏：左侧菜单抽屉 + 城市快捷标 | 右侧：市集（内侧）+ 私信（最外侧/右边缘，带未读红点） */}
+      <header className="shrink-0 pt-safe px-4 pb-2 bg-[#FAFAF6] flex items-center justify-between gap-2 z-20">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerSubPanel(null);
+              setDrawerOpen(true);
+            }}
+            aria-label="打开侧边菜单"
+            className="relative w-9 h-9 rounded-full bg-white hover:bg-[#E8EFE3]/75 border border-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+          >
+            <Menu className="w-[18px] h-[18px]" strokeWidth={2} />
+            {cartCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#91A982] text-white text-[9.5px] font-bold flex items-center justify-center zf-num">
+                {cartCount}
               </span>
-            </button>
+            )}
+          </button>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={logout}
-                title={`退出登录 / 切换账号 (${authUser?.username ?? ''})`}
-                className="px-2.5 h-9 text-[11px] font-semibold flex items-center gap-1 cursor-pointer zf-btn-secondary"
-              >
-                <LogOut className="w-3.5 h-3.5" style={{ color: 'var(--danger)' }} />
-                <span>切换账号</span>
-              </button>
+          <button
+            type="button"
+            onClick={() => navigate({ name: 'city-picker' })}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white hover:bg-[#E8EFE3]/60 border border-[#E8EFE3] text-[12px] font-semibold text-[#42483F] cursor-pointer transition-colors truncate"
+          >
+            <MapPin className="w-3.5 h-3.5 text-[#E99A68] shrink-0" />
+            <span className="truncate">{profile.city}</span>
+          </button>
+        </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerSubPanel(null);
-                  setDrawerOpen(true);
-                }}
-                aria-label="打开右侧菜单抽屉"
-                className="relative w-9 h-9 flex items-center justify-center cursor-pointer zf-btn-secondary"
-              >
-                <Menu className="w-[18px] h-[18px]" strokeWidth={1.9} />
-                {cartCount > 0 && (
-                  <span
-                    className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 text-[9.5px] font-bold flex items-center justify-center zf-num"
-                    style={{
-                      backgroundColor: 'var(--danger)',
-                      color: 'var(--text-on-brand, #FFFFFF)',
-                      borderRadius: 'var(--r-chip)',
-                    }}
-                  >
-                    {cartCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
+        {/* 会议精准顺序：市集在内侧，私信在最右外侧（原市集位置），带未读数角标 */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMarketOpen(true)}
+            aria-label="掌饭市集"
+            className="relative inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FDF1E8] hover:bg-[#FAE4D8] border border-[#E99A68]/40 text-[#A45D41] text-[12px] font-bold cursor-pointer transition-colors"
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span>市集</span>
+            {cartCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#91A982] text-white text-[9.5px] font-bold flex items-center justify-center zf-num">
+                {cartCount}
+              </span>
+            )}
+          </button>
 
-          {/* 头像 + 昵称 + ID + 简介 */}
+          <button
+            type="button"
+            onClick={() => navigate({ name: 'messages' })}
+            aria-label="私信"
+            className="relative inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white hover:bg-[#E8EFE3]/80 border border-[#E8EFE3] text-[#42483F] text-[12px] font-bold cursor-pointer transition-colors"
+          >
+            <Mail className="w-3.5 h-3.5 text-[#6E8760]" />
+            <span>私信</span>
+            {unreadDmCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#D96B52] text-white text-[9.5px] font-bold flex items-center justify-center border-2 border-[#FAFAF6] zf-num">
+                {unreadDmCount > 99 ? '99+' : unreadDmCount}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* 页面主滚动区 */}
+      <div className="flex-1 overflow-y-auto no-scrollbar px-4 pt-1.5 pb-28 space-y-3.5">
+        {/* 顶部柔绿奶油个人名片卡（编辑资料与橱窗同行左右对齐） */}
+        <section className="bg-[#E8EFE3]/80 rounded-[24px] p-4 border border-[#91A982]/20 space-y-3.5">
+          {/* 头像 + 昵称 + 身份 + 简介 */}
           <div className="flex items-start gap-3.5">
             <button
               type="button"
               onClick={openEditProfile}
-              className="w-15 h-15 flex items-center justify-center text-3xl shrink-0 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-soft)',
-                border: 'var(--border-w) solid var(--border-strong)',
-                borderRadius: 'var(--r-btn)',
-              }}
+              className="w-15 h-15 rounded-full bg-white/95 border-2 border-white shadow-xs flex items-center justify-center text-3xl shrink-0 cursor-pointer"
             >
               {profile.avatarEmoji}
             </button>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-[18px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
+                <h1 className="text-[18px] font-bold text-[#42483F] truncate">
                   {profile.nickname}
-                </h2>
-                <span className="zf-chip px-1.5 py-0.5 text-[10px] font-semibold">
+                </h1>
+                <span className="px-2 py-0.5 rounded-full bg-white/90 text-[#5B7350] text-[10px] font-bold">
                   {personaMeta.label}
                 </span>
               </div>
-              <div className="text-[11px] font-mono mt-0.5 zf-num" style={{ color: 'var(--text-muted)' }}>
-                ID {profile.id} · {profile.city}
+              <div className="text-[11px] text-[#687063] mt-0.5 flex items-center gap-1.5 flex-wrap zf-num">
+                <span>ID: {profile.id}</span>
+                <span>·</span>
+                <MoodBadge mood={selectedMoodId} size="xs" showLabel />
               </div>
-              <p className="text-[12px] mt-1.5 line-clamp-2 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              <p className="text-[12px] text-[#5C6657] mt-1.5 line-clamp-2 leading-relaxed">
                 {profile.bio}
               </p>
             </div>
           </div>
 
-          {/* 社交数据与操作按钮（细线分隔） */}
-          <div
-            className="mt-4 pt-3.5 border-t flex items-center justify-between gap-2"
-            style={{ borderColor: 'var(--border)' }}
-          >
-            <div className="flex items-center gap-5">
-              <button
-                type="button"
-                onClick={() => showToast(`已关注 ${profile.followingCount} 位掌饭厨友`, 'info')}
-                className="text-left cursor-pointer transition-opacity active:opacity-70"
-              >
-                <div className="text-[15px] font-bold zf-num leading-none" style={{ color: 'var(--text-primary)' }}>
-                  {profile.followingCount}
-                </div>
-                <div className="text-[10.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  关注
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => showToast(`已有 ${profile.followersCount} 位粉丝关注了你的厨房`, 'info')}
-                className="text-left cursor-pointer transition-opacity active:opacity-70"
-              >
-                <div className="text-[15px] font-bold zf-num leading-none" style={{ color: 'var(--text-primary)' }}>
-                  {profile.followersCount}
-                </div>
-                <div className="text-[10.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  粉丝
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerSubPanel('friends');
-                  setDrawerOpen(true);
-                }}
-                className="text-left cursor-pointer transition-opacity active:opacity-70"
-              >
-                <div className="text-[15px] font-bold zf-num leading-none flex items-center gap-0.5" style={{ color: 'var(--brand)' }}>
-                  <span>{profile.friendsCount}</span>
-                  <ChevronRight className="w-3 h-3 opacity-75" />
-                </div>
-                <div className="text-[10.5px] mt-1 font-medium" style={{ color: 'var(--brand-strong)' }}>
-                  好友
-                </div>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openEditProfile}
-                className="px-3 py-1.5 text-[12px] flex items-center gap-1 cursor-pointer zf-btn-secondary"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                编辑主页
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowcaseOpen(true)}
-                className="px-3 py-1.5 text-[12px] flex items-center gap-1 cursor-pointer zf-btn-primary"
-              >
-                <Store className="w-3.5 h-3.5" />
-                橱窗
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* 大厨勋章墙（编辑风收藏格） */}
-        <section className="px-4 pt-3.5">
-          <div className="zf-card p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="zf-eyebrow">CULINARY BADGES</div>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <Award className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-                  <h3 className="text-[13.5px] font-bold zf-display" style={{ color: 'var(--text-primary)' }}>
-                    大厨成长勋章墙
-                  </h3>
-                </div>
+          {/* 关注 · 粉丝 · 好友 统计卡 */}
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <button
+              type="button"
+              onClick={() => showToast(`已关注 ${profile.followingCount} 位掌饭厨友`, 'info')}
+              className="bg-white/90 hover:bg-white rounded-[16px] py-2 cursor-pointer transition-colors"
+            >
+              <div className="text-[15.5px] font-bold text-[#42483F] zf-num">
+                {profile.followingCount}
               </div>
-              <span className="zf-chip px-2 py-0.5 text-[11px] font-semibold zf-num">
-                {unlockedCount} / {badges.length}
-              </span>
-            </div>
+              <div className="text-[10.5px] text-[#8A9185] mt-0.5">关注</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => showToast(`已有 ${profile.followersCount} 位粉丝关注了你的厨房`, 'info')}
+              className="bg-white/90 hover:bg-white rounded-[16px] py-2 cursor-pointer transition-colors"
+            >
+              <div className="text-[15.5px] font-bold text-[#42483F] zf-num">
+                {profile.followersCount}
+              </div>
+              <div className="text-[10.5px] text-[#8A9185] mt-0.5">粉丝</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerSubPanel('friends');
+                setDrawerOpen(true);
+              }}
+              className="bg-white/90 hover:bg-white rounded-[16px] py-2 cursor-pointer transition-colors"
+            >
+              <div className="text-[15.5px] font-bold text-[#6E8760] zf-num inline-flex items-center gap-0.5">
+                <span>{profile.friendsCount}</span>
+                <ChevronRight className="w-3 h-3" />
+              </div>
+              <div className="text-[10.5px] text-[#6E8760] font-medium mt-0.5">好友</div>
+            </button>
+          </div>
 
-            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
-              {badges.map((b, idx) => {
-                const ratio = Math.min(100, Math.round((b.progress / Math.max(1, b.target)) * 100));
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setSelectedBadge(b)}
-                    className="w-[92px] shrink-0 p-2.5 text-left flex flex-col justify-between gap-1.5 cursor-pointer"
-                    style={{
-                      borderRadius: 'var(--r-btn)',
-                      backgroundColor: b.unlocked ? 'var(--brand-soft)' : 'var(--bg-page)',
-                      border: `var(--border-w) solid ${b.unlocked ? 'var(--brand)' : 'var(--border)'}`,
-                    }}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="text-[9.5px] font-mono zf-num" style={{ color: 'var(--text-muted)' }}>
-                        0{idx + 1}
-                      </span>
-                      <span className={`text-base ${b.unlocked ? '' : 'grayscale opacity-60'}`}>
-                        {b.emoji}
-                      </span>
-                    </div>
-                    <div>
-                      <div
-                        className="text-[11px] font-bold truncate"
-                        style={{ color: b.unlocked ? 'var(--brand-strong)' : 'var(--text-secondary)' }}
-                      >
-                        {b.title}
-                      </div>
-                      <div className="w-full h-1 mt-1.5 overflow-hidden" style={{ backgroundColor: 'var(--border)' }}>
-                        <div
-                          className="h-full"
-                          style={{
-                            width: `${ratio}%`,
-                            backgroundColor: b.unlocked ? 'var(--brand)' : 'var(--text-muted)',
-                          }}
-                        />
-                      </div>
-                      <div className="text-[9.5px] mt-1 zf-num" style={{ color: 'var(--text-muted)' }}>
-                        {b.unlocked ? '已点亮' : `${b.progress}/${b.target}`}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+          {/* 会议精准对齐：编辑资料 与 橱窗 处于同一水平操作栏，橱窗右侧对齐 */}
+          <div className="flex items-center justify-between gap-2.5 pt-0.5">
+            <button
+              type="button"
+              onClick={openEditProfile}
+              className="flex-1 h-9 px-3.5 rounded-full bg-white hover:bg-[#FAFAF6] text-[#42483F] text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors border border-[#E8EFE3]"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-[#6E8760]" />
+              <span>编辑资料</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowcaseOpen(true)}
+              className="h-9 px-4 rounded-full bg-[#E99A68] hover:bg-[#DF8C58] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 shadow-[0_4px_12px_rgba(233,154,104,0.28)]"
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>我的橱窗</span>
+              <span className="text-[10.5px] opacity-90 zf-num">
+                ({profile.showcaseItems.length})
+              </span>
+            </button>
           </div>
         </section>
 
-        {/* 四大主 Tab：作品 | 收藏 | 点赞 | 打卡（细线下划线） */}
-        <div
-          className="sticky top-0 z-10 mt-3 px-4 pt-2 border-b"
-          style={{
-            backgroundColor: isModernStyle
-              ? 'var(--glass-bg-strong, var(--nav-bg))'
-              : 'var(--nav-bg)',
-            backdropFilter: isModernStyle
-              ? 'blur(var(--glass-blur, 18px)) saturate(175%)'
-              : undefined,
-            WebkitBackdropFilter: isModernStyle
-              ? 'blur(var(--glass-blur, 18px)) saturate(175%)'
-              : undefined,
-            borderColor: 'var(--border)',
-            borderBottomWidth: 'var(--border-w)',
-          }}
-        >
-          <div className="grid grid-cols-4">
-            {(
-              [
-                { id: 'works', label: '作品', count: myWorks.length },
-                {
-                  id: 'favorites',
-                  label: '收藏',
-                  count:
-                    favorites.notes.length +
-                    favorites.recipes.length +
-                    favorites.challenges.length +
-                    favorites.mealPlans.length,
-                },
-                {
-                  id: 'likes',
-                  label: '点赞',
-                  count:
-                    likes.notes.length +
-                    likes.recipes.length +
-                    likes.challenges.length +
-                    likes.mealPlans.length,
-                },
-                { id: 'checkins', label: '打卡', count: checkIns.length },
-              ] as Array<{ id: MeMainTab; label: string; count: number }>
-            ).map((t) => {
-              const active = mainTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setMainTab(t.id)}
-                  className="relative pb-2.5 text-[13px] flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                  style={{
-                    color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                    fontWeight: active ? 700 : 500,
-                  }}
-                >
-                  <span>{t.label}</span>
-                  <span className="text-[11px] zf-num opacity-75">{t.count}</span>
-                  {active && (
-                    <span
-                      className="absolute bottom-0 left-3 right-3 h-[2px]"
-                      style={{ backgroundColor: 'var(--brand)' }}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+        {/* 主标签栏：作品 | 收藏 | 点赞 | 打卡 */}
+        <div className="bg-white rounded-[18px] p-1 border border-[#E8EFE3] grid grid-cols-4 gap-1 sticky top-0 z-10 shadow-[0_2px_10px_rgba(66,72,63,0.03)]">
+          {(
+            [
+              { id: 'works', label: '作品', count: myWorks.length },
+              {
+                id: 'favorites',
+                label: '收藏',
+                count:
+                  favorites.notes.length +
+                  favorites.recipes.length +
+                  favorites.challenges.length +
+                  favorites.mealPlans.length,
+              },
+              {
+                id: 'likes',
+                label: '点赞',
+                count:
+                  likes.notes.length +
+                  likes.recipes.length +
+                  likes.challenges.length +
+                  likes.mealPlans.length,
+              },
+              { id: 'checkins', label: '打卡', count: checkIns.length },
+            ] as Array<{ id: MeMainTab; label: string; count: number }>
+          ).map((t) => {
+            const active = mainTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setMainTab(t.id)}
+                className={`py-2 rounded-[13px] text-[12.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  active ? 'bg-[#91A982] text-white' : 'text-[#5C6657] hover:bg-[#FAFAF6]'
+                }`}
+              >
+                <span>{t.label}</span>
+                <span className="text-[10.5px] opacity-80 zf-num">{t.count}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Tab 内容区 */}
-        <div className="px-4 pt-3.5 space-y-3">
-          {/* 1. 作品 Tab */}
+        <div className="space-y-3">
+          {/* 1. 作品 Tab（支持公开/私密切换与删除） */}
           {mainTab === 'works' && (
             <>
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold zf-num" style={{ color: 'var(--text-secondary)' }}>
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[12.5px] font-bold text-[#42483F] zf-num">
                   我的作品（{myWorks.length}）
                 </span>
                 <button
@@ -681,22 +599,21 @@ export const MePage: React.FC = () => {
                     setEditingDraft(null);
                     setPublishOpen(true);
                   }}
-                  className="px-3 py-1 text-[11.5px] flex items-center gap-1 zf-btn-primary cursor-pointer"
+                  className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  发布作品
+                  <span>发布作品</span>
                 </button>
               </div>
 
               {myWorks.length === 0 ? (
-                <div className="zf-card p-7 text-center space-y-3">
-                  <div className="zf-eyebrow">FIRST DISH</div>
+                <div className="bg-white rounded-[22px] p-8 border border-[#E8EFE3] text-center space-y-3">
                   <div className="space-y-1">
-                    <h4 className="text-[15px] font-bold zf-display" style={{ color: 'var(--text-primary)' }}>
+                    <h4 className="text-[15px] font-bold text-[#42483F]">
                       记录你的第一道拿手菜
                     </h4>
-                    <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                      无论是家常番茄炒蛋还是周末特调，发布作品即可点亮「温暖分享家」勋章。
+                    <p className="text-[12px] text-[#8A9185] leading-relaxed">
+                      无论是家常番茄炒蛋还是周末特调，发布作品和厨友一起分享烟火气吧。
                     </p>
                   </div>
                   <button
@@ -705,43 +622,89 @@ export const MePage: React.FC = () => {
                       setEditingDraft(null);
                       setPublishOpen(true);
                     }}
-                    className="px-5 py-2 text-[12.5px] zf-btn-primary cursor-pointer inline-flex items-center gap-1.5"
+                    className="px-5 py-2 rounded-full bg-[#91A982] text-white text-[12.5px] font-bold cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <Plus className="w-4 h-4" />
-                    发布第一篇作品
+                    <span>发布第一篇作品</span>
                   </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2.5">
-                  {myWorks.map((post) => (
-                    <button
-                      key={post.id}
-                      type="button"
-                      onClick={() => setSelectedPostId(post.id)}
-                      className="zf-card overflow-hidden text-left cursor-pointer"
-                    >
-                      {post.imageUrl ? (
-                        <img src={post.imageUrl} alt={post.title} className="w-full h-28 object-cover block" />
-                      ) : (
-                        <FoodArt kind={post.art} className="w-full h-28" rounded="rounded-none" />
-                      )}
-                      <div className="p-2.5 border-t" style={{ borderColor: 'var(--border)' }}>
-                        <div className="text-[12.5px] font-bold line-clamp-2 leading-snug zf-display" style={{ color: 'var(--text-primary)' }}>
-                          {post.title}
+                  {myWorks.map((post) => {
+                    const isPrivate = privatePostIds.includes(post.id);
+                    return (
+                      <article
+                        key={post.id}
+                        onClick={() => setSelectedPostId(post.id)}
+                        className="bg-white rounded-[18px] overflow-hidden border border-[#E8EFE3] hover:border-[#91A982]/60 text-left cursor-pointer transition-colors flex flex-col"
+                      >
+                        <div className="relative aspect-[4/3] bg-[#E8EFE3]">
+                          {post.imageUrl ? (
+                            <img
+                              src={post.imageUrl}
+                              alt={post.title}
+                              className="w-full h-full object-cover block"
+                            />
+                          ) : (
+                            <FoodArt kind={post.art} className="w-full h-full" rounded="rounded-none" />
+                          )}
+                          {isPrivate && (
+                            <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#42483F]/80 text-white text-[9.5px] font-semibold inline-flex items-center gap-0.5">
+                              <Lock className="w-2.5 h-2.5" />
+                              <span>私密</span>
+                            </span>
+                          )}
                         </div>
-                        <div className="flex items-center justify-between mt-1.5 text-[10.5px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                          <span>{post.createdAt}</span>
-                          <span>♥ {post.likes}</span>
+                        <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
+                          <div className="text-[12.5px] font-bold text-[#42483F] line-clamp-2 leading-snug">
+                            {post.title}
+                          </div>
+                          <div className="flex items-center justify-between pt-1 border-t border-[#E8EFE3] text-[10.5px] text-[#8A9185]">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                togglePostVisibility(post.id);
+                              }}
+                              className="inline-flex items-center gap-0.5 text-[#5B7350] hover:underline cursor-pointer font-medium"
+                            >
+                              {isPrivate ? (
+                                <>
+                                  <Globe className="w-3 h-3" />
+                                  <span>公开</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="w-3 h-3" />
+                                  <span>设私密</span>
+                                </>
+                              )}
+                            </button>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[#E99A68] zf-num">♥ {post.likes}</span>
+                              <button
+                                type="button"
+                                aria-label="删除作品"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  deletePost(post.id);
+                                }}
+                                className="text-[#8A9185] hover:text-[#D96B52] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </button>
-                  ))}
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </>
           )}
 
-          {/* 2 & 3. 收藏 / 点赞（严格二级四分类：笔记 / 食谱 / 挑战 / 一日食谱） */}
+          {/* 2 & 3. 收藏 / 点赞 */}
           {(mainTab === 'favorites' || mainTab === 'likes') && (
             <>
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -753,14 +716,16 @@ export const MePage: React.FC = () => {
                       key={cat.id}
                       type="button"
                       onClick={() => setSubCat(cat.id)}
-                      className={`px-3 py-1 text-[11.5px] font-semibold shrink-0 cursor-pointer zf-num ${
-                        active ? 'zf-chip-active' : 'zf-chip'
+                      className={`px-3 py-1.5 rounded-full text-[11.5px] font-semibold shrink-0 cursor-pointer inline-flex items-center gap-1 zf-num transition-colors ${
+                        active
+                          ? 'bg-[#E8EFE3] text-[#42483F] border border-[#91A982]'
+                          : 'bg-white text-[#8A9185] border border-[#E8EFE3]'
                       }`}
                     >
                       {mainTab === 'favorites' ? (
-                        <Bookmark className="w-3 h-3" />
+                        <Bookmark className="w-3 h-3 text-[#6E8760]" />
                       ) : (
-                        <Heart className="w-3 h-3" />
+                        <Heart className="w-3 h-3 text-[#E99A68]" />
                       )}
                       <span>{cat.label}</span>
                       <span className="opacity-75">({count})</span>
@@ -773,79 +738,104 @@ export const MePage: React.FC = () => {
             </>
           )}
 
-          {/* 4. 打卡时间轴 Tab */}
+          {/* 4. 打卡日历与记录 Tab（全部使用用户心情表情图标 MoodBadge 替代纯勾号） */}
           {mainTab === 'checkins' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-[12px] font-semibold zf-num" style={{ color: 'var(--text-secondary)' }}>
-                  <CalendarCheck className="w-4 h-4" style={{ color: 'var(--brand)' }} />
-                  <span>累计下厨打卡 {checkIns.length} 次</span>
+              {/* 本周饮食打卡日历：心情表情取代对勾 */}
+              <div className="bg-white rounded-[20px] p-3.5 border border-[#E8EFE3] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-[14px] font-bold text-[#42483F]">
+                    <CalendarDays className="w-4 h-4 text-[#91A982]" />
+                    <span>本周下厨心情日历</span>
+                  </div>
+                  <span className="text-[11.5px] font-semibold text-[#D88246] zf-num">
+                    累计打卡 {checkIns.length} 次
+                  </span>
                 </div>
+
+                <div className="grid grid-cols-7 gap-1.5 text-center">
+                  {weekCalendarDays.map((day) => (
+                    <div
+                      key={day.label}
+                      className={`rounded-[14px] py-2 flex flex-col items-center gap-1.5 ${
+                        day.checked ? 'bg-[#E8EFE3]/65 text-[#42483F]' : 'bg-[#FAFAF6] text-[#8A9185]'
+                      }`}
+                    >
+                      <span className="text-[10.5px] font-medium">周{day.label}</span>
+                      {day.checked ? (
+                        <MoodBadge mood={day.mood} size="xs" />
+                      ) : (
+                        <span className="w-6 h-6 rounded-full border border-dashed border-[#C9D4C2] block" />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 打卡记录头部 */}
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[13.5px] font-bold text-[#42483F]">做饭与心情记录</span>
                 <button
                   type="button"
                   onClick={() => setQuickCheckInOpen(true)}
-                  className="px-3 py-1 text-[11.5px] flex items-center gap-1 zf-btn-primary cursor-pointer"
+                  className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Flame className="w-3.5 h-3.5" />
-                  记一次打卡
+                  <span>记一次打卡</span>
                 </button>
               </div>
 
               {checkIns.length === 0 ? (
-                <div className="zf-card p-7 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-                  还没有做饭打卡记录，完成一道食谱后记得打卡点亮勋章。
+                <div className="bg-white rounded-[20px] p-7 border border-[#E8EFE3] text-center text-[12.5px] text-[#8A9185]">
+                  还没有做饭打卡记录，完成一道食谱后记录下此刻心情吧～
                 </div>
               ) : (
-                <div className="relative pl-5 space-y-3">
-                  {/* 左侧极简 1px 时间轴线 */}
-                  <span
-                    className="absolute left-[6px] top-3 bottom-3 w-[1px]"
-                    style={{ backgroundColor: 'var(--border-strong)' }}
-                  />
-                  {checkIns.map((rec) => (
-                    <div key={rec.id} className="relative">
-                      <span
-                        className="absolute -left-[18px] top-4 w-2.5 h-2.5 border"
-                        style={{
-                          backgroundColor: 'var(--brand)',
-                          borderColor: 'var(--bg-card)',
-                          borderRadius: 'var(--r-chip)',
-                        }}
-                      />
+                <div className="space-y-2.5">
+                  {checkIns.map((rec) => {
+                    const moodKey = rec.moodId || rec.moodLabel || rec.moodEmoji || 'happy';
+                    return (
                       <button
+                        key={rec.id}
                         type="button"
                         onClick={() => navigate({ name: 'recipe-learn', recipeId: rec.recipeId })}
-                        className="w-full zf-card p-3 flex gap-3 text-left cursor-pointer"
+                        className="w-full bg-white rounded-[18px] p-3 border border-[#E8EFE3] hover:border-[#91A982]/60 flex gap-3 text-left cursor-pointer transition-colors"
                       >
                         {rec.imageUrl ? (
                           <img
                             src={rec.imageUrl}
                             alt={rec.recipeName}
-                            className="w-16 h-16 shrink-0 object-cover block border"
-                            style={{ borderColor: 'var(--border)', borderRadius: 'var(--r-media)' }}
+                            className="w-16 h-16 rounded-[14px] shrink-0 object-cover block border border-[#E8EFE3]"
                           />
                         ) : (
-                          <FoodArt kind={rec.art} className="w-16 h-16 shrink-0" />
+                          <FoodArt kind={rec.art} className="w-16 h-16 rounded-[14px] shrink-0" />
                         )}
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13.5px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
+                            <span className="text-[13.5px] font-bold text-[#42483F] truncate">
                               {rec.recipeName}
                             </span>
-                            <span className="text-[10px] shrink-0 zf-num" style={{ color: 'var(--text-muted)' }}>
+                            <span className="text-[10.5px] text-[#8A9185] shrink-0 zf-num">
                               {rec.createdAt}
                             </span>
                           </div>
-                          <p className="text-[12px] mt-1 leading-relaxed line-clamp-2" style={{ color: 'var(--text-secondary)' }}>
+                          <p className="text-[12px] mt-1 leading-relaxed line-clamp-2 text-[#687063]">
                             {rec.note}
                           </p>
-                          <div className="text-[11px] font-semibold mt-1.5" style={{ color: 'var(--brand)' }}>
-                            重温食谱 →
+                          <div className="flex items-center justify-between mt-2">
+                            <MoodBadge
+                              mood={moodKey}
+                              label={rec.moodLabel}
+                              size="xs"
+                              showLabel
+                            />
+                            <span className="text-[11px] font-semibold text-[#6E8760]">
+                              重温食谱 →
+                            </span>
                           </div>
                         </div>
                       </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -853,221 +843,134 @@ export const MePage: React.FC = () => {
         </div>
       </div>
 
-      {/* 勋章说明弹窗 */}
-      {selectedBadge && (
-        <div
-          className="absolute inset-0 z-50 flex items-center justify-center p-5 animate-zf-fade"
-          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
-          onClick={() => setSelectedBadge(null)}
-        >
-          <div
-            className="w-full max-w-[330px] zf-modal p-5 text-center space-y-3 animate-zf-pop"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              className="w-14 h-14 mx-auto flex items-center justify-center text-3xl"
-              style={{
-                backgroundColor: selectedBadge.unlocked ? 'var(--brand-soft)' : 'var(--bg-soft)',
-                border: 'var(--border-w) solid var(--border-strong)',
-                borderRadius: 'var(--r-btn)',
-              }}
-            >
-              <span className={selectedBadge.unlocked ? '' : 'grayscale opacity-60'}>{selectedBadge.emoji}</span>
-            </div>
-            <div>
-              <div className="zf-eyebrow">CULINARY HONOR</div>
-              <h4 className="text-[16px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                {selectedBadge.title}
-              </h4>
-              <span
-                className="inline-block mt-1.5 px-2.5 py-0.5 text-[11px] font-semibold zf-num"
-                style={{
-                  borderRadius: 'var(--r-chip)',
-                  backgroundColor: selectedBadge.unlocked ? 'var(--success-soft)' : 'var(--bg-soft)',
-                  color: selectedBadge.unlocked ? 'var(--success)' : 'var(--text-muted)',
-                }}
-              >
-                {selectedBadge.unlocked ? '已点亮' : `进度 ${selectedBadge.progress} / ${selectedBadge.target}`}
-              </span>
-            </div>
-            <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              {selectedBadge.description}
-            </p>
-            <div
-              className="px-3 py-2 text-[11.5px]"
-              style={{
-                backgroundColor: 'var(--bg-soft)',
-                color: 'var(--text-secondary)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
-              解锁条件：{selectedBadge.requirement}
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedBadge(null)}
-              className="w-full py-2.5 text-[13px] zf-btn-primary cursor-pointer"
-            >
-              知道了
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 编辑主页弹窗 */}
+      {/* 编辑资料全屏页 */}
       {editProfileOpen && (
         <div
-          className="absolute inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
+          className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
           onClick={() => setEditProfileOpen(false)}
         >
           <form
             onSubmit={handleSaveProfile}
-            className="w-full sm:max-w-[390px] zf-modal p-5 space-y-4 animate-zf-pop pb-safe"
+            className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="zf-eyebrow">EDIT PROFILE</div>
-                <h3 className="text-[16px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                  编辑个人主页
-                </h3>
+            <SubPageHeader
+              title="编辑个人资料"
+              subtitle="自定义头像、昵称与厨房宣言"
+              onBack={() => setEditProfileOpen(false)}
+            />
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
+              <div className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-2.5">
+                <label className="block text-[12.5px] font-bold text-[#42483F]">选择头像</label>
+                <div className="flex gap-2 flex-wrap">
+                  {AVATAR_EMOJIS.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setEditAvatar(em)}
+                      className={`w-10 h-10 rounded-full text-xl flex items-center justify-center cursor-pointer transition-all border ${
+                        editAvatar === em
+                          ? 'bg-[#E8EFE3] border-[#91A982] scale-105'
+                          : 'bg-[#FAFAF6] border-[#E8EFE3]'
+                      }`}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              <div className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[12px] font-bold text-[#42483F] mb-1">昵称</label>
+                    <input
+                      type="text"
+                      value={editNickname}
+                      onChange={(e) => setEditNickname(e.target.value)}
+                      maxLength={16}
+                      className="w-full px-3.5 py-2 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold text-[#42483F] mb-1">
+                      所在城市
+                    </label>
+                    <input
+                      type="text"
+                      value={editCity}
+                      onChange={(e) => setEditCity(e.target.value)}
+                      maxLength={10}
+                      className="w-full px-3.5 py-2 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-bold text-[#42483F] mb-1">
+                    厨房宣言
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={editBio}
+                    onChange={(e) => setEditBio(e.target.value)}
+                    maxLength={60}
+                    className="w-full px-3.5 py-2 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] resize-none outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-3.5 border-t border-[#E8EFE3] bg-[#FAFAF6] shrink-0 pb-safe">
               <button
-                type="button"
-                onClick={() => setEditProfileOpen(false)}
-                className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
+                type="submit"
+                className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[14px] font-bold cursor-pointer shadow-[0_6px_18px_rgba(145,169,130,0.28)]"
               >
-                <X className="w-4 h-4" />
+                保存资料
               </button>
             </div>
-
-            <div>
-              <label className="block text-[12px] font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                选择头像
-              </label>
-              <div className="flex gap-2 flex-wrap">
-                {AVATAR_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setEditAvatar(em)}
-                    className="w-9 h-9 text-lg flex items-center justify-center cursor-pointer"
-                    style={{
-                      borderRadius: 'var(--r-btn)',
-                      backgroundColor: editAvatar === em ? 'var(--brand-soft)' : 'var(--bg-soft)',
-                      border: `var(--border-w) solid ${editAvatar === em ? 'var(--brand)' : 'var(--border)'}`,
-                    }}
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  昵称
-                </label>
-                <input
-                  type="text"
-                  value={editNickname}
-                  onChange={(e) => setEditNickname(e.target.value)}
-                  maxLength={16}
-                  className="w-full px-3 py-2 text-[13px] zf-input"
-                />
-              </div>
-              <div>
-                <label className="block text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  所在城市
-                </label>
-                <input
-                  type="text"
-                  value={editCity}
-                  onChange={(e) => setEditCity(e.target.value)}
-                  maxLength={10}
-                  className="w-full px-3 py-2 text-[13px] zf-input"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-                厨房宣言
-              </label>
-              <textarea
-                rows={2}
-                value={editBio}
-                onChange={(e) => setEditBio(e.target.value)}
-                maxLength={60}
-                className="w-full px-3 py-2 text-[13px] resize-none zf-input"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-2.5 text-[13.5px] zf-btn-primary cursor-pointer"
-            >
-              保存资料
-            </button>
           </form>
         </div>
       )}
 
-      {/* 我的橱窗弹窗 */}
+      {/* 我的橱窗全屏页 */}
       {showcaseOpen && (
         <div
-          className="absolute inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-zf-fade"
-          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
+          className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
           onClick={() => setShowcaseOpen(false)}
         >
           <div
-            className="w-full sm:max-w-[404px] max-h-[86vh] flex flex-col zf-modal overflow-hidden animate-zf-pop"
-            style={{ backgroundColor: 'var(--bg-page)' }}
+            className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div
-              className="px-4 py-3.5 border-b flex items-center justify-between shrink-0"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border)',
-                borderBottomWidth: 'var(--border-w)',
-              }}
-            >
-              <div>
-                <div className="zf-eyebrow">SHOWCASE</div>
-                <h3 className="text-[15px] font-bold zf-display mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                  我的厨房橱窗（{profile.showcaseItems.length}）
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowcaseOpen(false)}
-                className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <SubPageHeader
+              title={`我的厨房橱窗（${profile.showcaseItems.length}）`}
+              subtitle="展示严选食材与拿手创新配方"
+              onBack={() => setShowcaseOpen(false)}
+            />
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar pb-safe">
               <div className="space-y-2.5">
                 {profile.showcaseItems.map((item) => (
-                  <div key={item.id} className="zf-card p-3 flex gap-3">
-                    <FoodArt kind={item.art} className="w-16 h-16 shrink-0" />
+                  <div
+                    key={item.id}
+                    className="bg-white rounded-[18px] p-3 border border-[#E8EFE3] flex gap-3"
+                  >
+                    <FoodArt kind={item.art} className="w-16 h-16 rounded-[14px] shrink-0" />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="zf-chip px-1.5 py-0.5 text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10px] font-semibold">
                           {item.type}
                         </span>
-                        <span className="text-[14px] font-bold zf-num" style={{ color: 'var(--brand)' }}>
+                        <span className="text-[14.5px] font-bold text-[#D88246] zf-num">
                           ¥{item.price.toFixed(1)}
                         </span>
                       </div>
-                      <h4 className="text-[13px] font-bold truncate mt-1 zf-display" style={{ color: 'var(--text-primary)' }}>
+                      <h4 className="text-[13.5px] font-bold text-[#42483F] truncate mt-1">
                         {item.title}
                       </h4>
-                      <p className="text-[11px] line-clamp-2 mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                      <p className="text-[11px] text-[#8A9185] line-clamp-2 mt-0.5">
                         {item.description}
                       </p>
                     </div>
@@ -1075,8 +978,11 @@ export const MePage: React.FC = () => {
                 ))}
               </div>
 
-              <form onSubmit={handleAddShowcase} className="zf-card p-4 space-y-3">
-                <div className="text-[13px] font-bold zf-display" style={{ color: 'var(--text-primary)' }}>
+              <form
+                onSubmit={handleAddShowcase}
+                className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3"
+              >
+                <div className="text-[13.5px] font-bold text-[#42483F]">
                   上架新食材或创新食谱
                 </div>
 
@@ -1086,8 +992,10 @@ export const MePage: React.FC = () => {
                       key={tp}
                       type="button"
                       onClick={() => setScType(tp)}
-                      className={`py-1.5 text-[12px] font-semibold justify-center cursor-pointer ${
-                        scType === tp ? 'zf-chip-active' : 'zf-chip'
+                      className={`py-2 rounded-full text-[12px] font-semibold cursor-pointer transition-colors ${
+                        scType === tp
+                          ? 'bg-[#91A982] text-white'
+                          : 'bg-[#FAFAF6] text-[#687063] border border-[#E8EFE3]'
                       }`}
                     >
                       {tp}
@@ -1101,7 +1009,7 @@ export const MePage: React.FC = () => {
                     value={scTitle}
                     onChange={(e) => setScTitle(e.target.value)}
                     placeholder="名称（如 秘制桂花酱）"
-                    className="col-span-2 px-3 py-2 text-[12.5px] zf-input"
+                    className="col-span-2 px-3 py-2 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] text-[12.5px] text-[#42483F] outline-none"
                   />
                   <input
                     type="number"
@@ -1110,7 +1018,7 @@ export const MePage: React.FC = () => {
                     value={scPrice}
                     onChange={(e) => setScPrice(e.target.value)}
                     placeholder="价格"
-                    className="px-3 py-2 text-[12.5px] zf-input zf-num"
+                    className="px-3 py-2 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] text-[12.5px] text-[#42483F] zf-num outline-none"
                   />
                 </div>
 
@@ -1119,31 +1027,35 @@ export const MePage: React.FC = () => {
                   value={scDesc}
                   onChange={(e) => setScDesc(e.target.value)}
                   placeholder="一句话亮点说明"
-                  className="w-full px-3 py-2 text-[12.5px] zf-input"
+                  className="w-full px-3 py-2 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] text-[12.5px] text-[#42483F] outline-none"
                 />
 
                 <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
                   {(
-                    ['tomato-egg', 'osmanthus-latte', 'caramel-pudding', 'chestnut-chicken', 'shrimp-salad'] as FoodArtKind[]
+                    [
+                      'tomato-egg',
+                      'osmanthus-latte',
+                      'caramel-pudding',
+                      'chestnut-chicken',
+                      'shrimp-salad',
+                    ] as FoodArtKind[]
                   ).map((k) => (
                     <button
                       key={k}
                       type="button"
                       onClick={() => setScArt(k)}
-                      className="p-0.5 shrink-0 cursor-pointer"
-                      style={{
-                        borderRadius: 'var(--r-btn)',
-                        border: `var(--border-w) solid ${scArt === k ? 'var(--brand)' : 'var(--border)'}`,
-                      }}
+                      className={`p-0.5 rounded-[12px] shrink-0 cursor-pointer border-2 ${
+                        scArt === k ? 'border-[#91A982]' : 'border-transparent'
+                      }`}
                     >
-                      <FoodArt kind={k} className="w-12 h-10" />
+                      <FoodArt kind={k} className="w-12 h-10 rounded-[10px]" />
                     </button>
                   ))}
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full py-2.5 text-[13px] zf-btn-primary cursor-pointer"
+                  className="w-full py-2.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[13px] font-bold cursor-pointer"
                 >
                   上架到橱窗
                 </button>
@@ -1153,13 +1065,10 @@ export const MePage: React.FC = () => {
         </div>
       )}
 
-      {/* 共享快速打卡弹窗（支持相册上传食物实拍图） */}
-      <CheckInModal
-        open={quickCheckInOpen}
-        onClose={() => setQuickCheckInOpen(false)}
-      />
+      {/* 共享快速打卡弹窗 */}
+      <CheckInModal open={quickCheckInOpen} onClose={() => setQuickCheckInOpen(false)} />
 
-      {/* 右侧边栏抽屉 */}
+      {/* 侧边栏抽屉 */}
       <MeDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -1175,14 +1084,14 @@ export const MePage: React.FC = () => {
         onOpenMarket={() => setMarketOpen(true)}
       />
 
-      {/* 个性化 / 系统 AI 设置弹窗 */}
+      {/* 设置全屏页 */}
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         initialMode={settingsMode}
       />
 
-      {/* 发布作品 / 草稿编辑弹窗 */}
+      {/* 发布作品 / 草稿编辑全屏页 */}
       <PublishPostModal
         open={publishOpen}
         onClose={() => {
@@ -1192,11 +1101,16 @@ export const MePage: React.FC = () => {
         initialDraft={editingDraft}
       />
 
-      {/* 市集弹窗 */}
+      {/* 市集全屏页 */}
       <MarketModal open={marketOpen} onClose={() => setMarketOpen(false)} />
 
-      {/* 动态详情弹窗 */}
-      <PostDetailModal postId={selectedPostId} onClose={() => setSelectedPostId(null)} />
+      {/* 动态详情全屏页 */}
+      <PostDetailModal
+        postId={selectedPostId}
+        onClose={() => setSelectedPostId(null)}
+        isPrivate={selectedPostId ? privatePostIds.includes(selectedPostId) : false}
+        onToggleVisibility={togglePostVisibility}
+      />
     </div>
   );
 };

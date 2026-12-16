@@ -16,21 +16,29 @@ import { RecipeLearnPage } from './pages/RecipeLearnPage';
 import { CommunityPage } from './pages/CommunityPage';
 import { MePage } from './pages/MePage';
 import { AssistantPage } from './pages/AssistantPage';
+import { DirectMessagesPage } from './pages/DirectMessagesPage';
+import { CityPickerPage } from './pages/CityPickerPage';
 
 const RouteRenderer: React.FC = () => {
   const { authUser, authLoading, currentRoute } = useApp();
 
   if (authLoading) {
     return (
-      <div
-        className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 p-6 text-center"
-        style={{ backgroundColor: 'var(--bg-page)' }}
-      >
-        <ChefMascot mood="thinking" size={52} />
-        <div className="zf-eyebrow">ZHANGFAN KITCHEN</div>
-        <p className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-          正在同步你的专属厨房数据…
-        </p>
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3.5 p-6 text-center bg-[#FAFAF6]">
+        <div className="w-18 h-18 rounded-[24px] bg-[#E8EFE3] border border-[#91A982]/25 flex items-center justify-center shadow-[0_10px_28px_rgba(66,72,63,0.08)]">
+          <ChefMascot mood="thinking" size={50} />
+        </div>
+        <div className="space-y-1">
+          <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#6E8760]">
+            ZHANGFAN KITCHEN
+          </div>
+          <p className="text-[13.5px] font-medium text-[#687063]">
+            正在同步你的专属奶油小厨数据…
+          </p>
+        </div>
+        <div className="w-28 h-1.5 rounded-full bg-[#E8EFE3] overflow-hidden">
+          <div className="h-full w-1/2 rounded-full bg-[#91A982] animate-pulse" />
+        </div>
       </div>
     );
   }
@@ -56,6 +64,10 @@ const RouteRenderer: React.FC = () => {
       return <RecipeLearnPage recipeId={currentRoute.recipeId} initialServings={currentRoute.servings} />;
     case 'assistant':
       return <AssistantPage initialPrompt={currentRoute.initialPrompt} />;
+    case 'messages':
+      return <DirectMessagesPage initialPeerName={currentRoute.peerName} />;
+    case 'city-picker':
+      return <CityPickerPage />;
     case 'tab':
       switch (currentRoute.tab) {
         case 'ingredients':

@@ -5,10 +5,12 @@ import {
   getDbStatsForUser,
   hydrateUserState,
   inferIngredientMeta,
+  normalizeCheckInMood,
   readAllRecipes,
   readFavoritesAndLikes,
   readLikedSeasonalIds,
   readUserChatMessages,
+  readUserDirectMessages,
   readUserFridgeItems,
   readUserProfile,
   readUserThemePrefs,
@@ -16,7 +18,7 @@ import {
   VALID_UI_STYLE_IDS,
   writeUserProfile,
 } from '../db/repository.js';
-import { resetUserPersonalData, WELCOME_CHAT_MESSAGE } from '../db/seed.js';
+import { resetUserPersonalData, seedStarterDirectMessages, WELCOME_CHAT_MESSAGE } from '../db/seed.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { generateAssistantReply } from '../services/aiAssistant.js';
 import { formatChinaDateTime, formatChinaTimeHHMM } from '../utils/timeFormat.js';
@@ -30,6 +32,7 @@ import type {
   CreativeItem,
   DailyMealPlan,
   DietGoal,
+  DirectMessage,
   DraftItem,
   FavoriteCategory,
   FitnessGoalType,
@@ -83,6 +86,85 @@ function makeOrderId(): string {
   const tsPart = Date.now().toString().slice(-6);
   const randPart = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `ZF${tsPart}-${randPart}`;
+}
+
+function parseNaturalList(input: unknown, mode: 'ingredients' | 'steps' = 'ingredients'): string[] {
+  if (Array.isArray(input)) {
+    return input.map((item) => String(item ?? '').trim()).filter(Boolean);
+  }
+  if (typeof input !== 'string') return [];
+  const raw = input.trim();
+  if (!raw) return [];
+
+  if (mode === 'steps') {
+    const byLineOrSemi = raw
+      .split(/[\r\n;；]+/)
+      .map((s) =>
+        s.replace(/^\s*(?:第[一二三四五六七八九十\d]+步[：:、.\s]*|\d+[.、)）]\s*)/, '').trim()
+      )
+      .filter(Boolean);
+    if (byLineOrSemi.length > 1) return byLineOrSemi;
+    const byNumbered = raw
+      .split(/\s*(?=\d+[.、)）])/)
+      .map((s) => s.replace(/^\s*\d+[.、)）]\s*/, '').trim())
+      .filter(Boolean);
+    return byNumbered.length > 0 ? byNumbered : [raw];
+  }
+
+  if (/[\r\n,，、;；]/.test(raw)) {
+    return raw
+      .split(/[\r\n,，、;；]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  if (tokens.length <= 1) return tokens;
+
+  const isQuantityOrUnitToken = (tok: string) =>
+    /^[\d./半一二三四五六七八九十两]+(?:[gG克mlML毫升个颗瓣根把块盒袋瓶勺小勺大勺瓷勺片张杯碗只条朵串]+)?$/.test(
+      tok
+    ) ||
+    /^(?:个|颗|瓣|根|把|块|盒|袋|瓶|勺|小勺|大勺|瓷勺|片|张|杯|碗|只|条|朵|串|g|ml|克|毫升)$/i.test(
+      tok
+    );
+
+  const merged: string[] = [];
+  for (const tok of tokens) {
+    if (merged.length > 0 && isQuantityOrUnitToken(tok)) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]} ${tok}`;
+    } else {
+      merged.push(tok);
+    }
+  }
+  return merged;
+}
+
+const DM_PEER_PALETTE = ['#FDF1E8', '#E8EFE3', '#FDEFD9', '#EFE8F3', '#E4F0F2'];
+
+function pickPeerColor(peerName: string): string {
+  let hash = 0;
+  for (let i = 0; i < peerName.length; i += 1) {
+    hash = (hash * 31 + peerName.charCodeAt(i)) >>> 0;
+  }
+  return DM_PEER_PALETTE[hash % DM_PEER_PALETTE.length];
+}
+
+function buildSimulatedPeerReply(peerName: string, content: string): string {
+  const q = content.trim();
+  if (/食谱|配方|怎么做|做法|步骤|比例|调料|克|勺/.test(q)) {
+    return `收到啦！这个配比记得按勺子加克数一起看最稳，做完记得拍张成品照发给我看看呀～`;
+  }
+  if (/水果|苹果|梨|无花果|草莓|芒果|沙拉/.test(q)) {
+    return `哇我也超爱用当季水果入菜！清爽又解腻，回头一起在社区打卡交换灵感～`;
+  }
+  if (/谢谢|感谢|厉害|棒|好吃|不错/.test(q)) {
+    return `嘿嘿不客气呀～饭搭子之间互相种草最开心了，下次有新菜我第一时间喊你！`;
+  }
+  if (/一起|约|打卡|挑战/.test(q)) {
+    return `好呀好呀！我今晚正好也打算下厨，咱们一起发打卡互相点赞～`;
+  }
+  return `收到你的消息啦～（来自 ${peerName}）今天厨房开火顺利吗？有好点子随时跟我聊呀！`;
 }
 
 function sanitizeCartItems(
@@ -774,6 +856,12 @@ appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
     return;
   }
 
+  const mood = normalizeCheckInMood({
+    moodId: body.moodId,
+    moodLabel: body.moodLabel,
+    moodEmoji: body.moodEmoji,
+  });
+
   const checkIn: CheckInRecord = {
     id: body.id || makeId('chk'),
     recipeId: body.recipeId,
@@ -781,7 +869,9 @@ appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
     art: (body.art ?? 'tomato-egg') as FoodArtKind,
     imageUrl: body.imageUrl,
     note: body.note ?? '',
-    moodEmoji: body.moodEmoji ?? '🎉',
+    moodEmoji: mood.moodEmoji,
+    moodId: mood.moodId,
+    moodLabel: mood.moodLabel,
     createdAt: body.createdAt || '刚刚',
   };
 
@@ -791,8 +881,8 @@ appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
       .get(user.id) as { m: number };
     db.prepare(
       `INSERT INTO check_ins (
-        id, user_id, recipe_id, recipe_name, art, image_url, note, mood_emoji, created_at, sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+        id, user_id, recipe_id, recipe_name, art, image_url, note, mood_emoji, mood_id, mood_label, created_at, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
     ).run(
       checkIn.id,
       user.id,
@@ -802,6 +892,8 @@ appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
       checkIn.imageUrl ?? null,
       checkIn.note,
       checkIn.moodEmoji,
+      checkIn.moodId ?? null,
+      checkIn.moodLabel ?? null,
       checkIn.createdAt,
       Number(minRow?.m ?? 0) - 1
     );
@@ -867,6 +959,7 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
         .prepare('SELECT likes FROM seasonal_dishes WHERE id = ? LIMIT 1;')
         .get(targetId) as { likes: number } | undefined;
       const dishLikes = Math.max(0, Number(updatedDish?.likes ?? 0));
+      const { favorites, likes } = readFavoritesAndLikes(db, user.id);
       const likedSeasonalIds = readLikedSeasonalIds(db, user.id);
 
       return {
@@ -874,7 +967,8 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
         kind: 'like' as const,
         category: 'seasonal' as const,
         targetId,
-        likes: dishLikes,
+        favorites,
+        likes,
         likesCount: dishLikes,
         likedSeasonalIds,
       };
@@ -901,10 +995,18 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
         'DELETE FROM favorites_likes WHERE user_id = ? AND kind = ? AND category = ? AND target_id = ?;'
       ).run(user.id, kind, category, targetId);
 
-      if (kind === 'favorite' && category === 'mealPlans') {
-        db.prepare(
-          'UPDATE meal_plans SET is_saved = 0, updated_at = ? WHERE user_id = ? AND plan_id = ?;'
-        ).run(new Date().toISOString(), user.id, targetId);
+      if (category === 'mealPlans') {
+        const otherKind = kind === 'favorite' ? 'like' : 'favorite';
+        const stillMarked = db
+          .prepare(
+            'SELECT 1 AS ok FROM favorites_likes WHERE user_id = ? AND kind = ? AND category = ? AND target_id = ? LIMIT 1;'
+          )
+          .get(user.id, otherKind, category, targetId);
+        if (!stillMarked) {
+          db.prepare(
+            'UPDATE meal_plans SET is_saved = 0, updated_at = ? WHERE user_id = ? AND plan_id = ?;'
+          ).run(new Date().toISOString(), user.id, targetId);
+        }
       }
     } else {
       const minRow = db
@@ -935,6 +1037,10 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
           existingPlan ? Number(existingPlan.is_active ?? 0) : 0,
           new Date().toISOString()
         );
+      } else if (category === 'mealPlans') {
+        db.prepare(
+          'UPDATE meal_plans SET is_saved = 1, updated_at = ? WHERE user_id = ? AND plan_id = ?;'
+        ).run(new Date().toISOString(), user.id, targetId);
       }
     }
 
@@ -1123,6 +1229,11 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM creatives;')
       .get() as { m: number };
+    const parsedIngredients = parseNaturalList(body.ingredients, 'ingredients');
+    const parsedSteps = parseNaturalList(body.steps, 'steps');
+    const videoUrl =
+      typeof body.videoUrl === 'string' && body.videoUrl.trim() ? body.videoUrl.trim() : undefined;
+
     const created: CreativeItem = {
       id: body.id || makeId('cr'),
       category: body.category ?? 'dish',
@@ -1131,8 +1242,8 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
       author: profile.nickname,
       authorAvatar: profile.avatarEmoji,
       summary: typeof body.summary === 'string' ? body.summary : '',
-      ingredients: Array.isArray(body.ingredients) ? body.ingredients : [],
-      steps: Array.isArray(body.steps) ? body.steps : [],
+      ingredients: parsedIngredients,
+      steps: parsedSteps,
       art: (body.art ?? 'tomato-egg') as FoodArtKind,
       isPaid: Boolean(body.isPaid),
       price: body.price !== undefined ? Number(body.price) : undefined,
@@ -1141,14 +1252,15 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
       learners: 1,
       tags: Array.isArray(body.tags) ? body.tags : [],
       recipeId: body.recipeId,
+      ...(videoUrl ? { videoUrl } : {}),
     };
 
     db.prepare(
       `INSERT INTO creatives (
         id, created_by_user_id, category, sub_category, title, author, author_avatar, summary,
         ingredients_json, steps_json, art, is_paid, price,
-        likes, learners, tags_json, recipe_id, sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+        likes, learners, tags_json, recipe_id, video_url, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
     ).run(
       created.id,
       user.id,
@@ -1167,6 +1279,7 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
       created.learners,
       JSON.stringify(created.tags),
       created.recipeId ?? null,
+      created.videoUrl ?? null,
       Number(minRow?.m ?? 0) - 1
     );
 
@@ -1221,6 +1334,7 @@ appRouter.post('/creatives/:id/unlock', (req: AuthenticatedRequest, res) => {
       learners,
       tags: JSON.parse(String(row.tags_json || '[]')) as string[],
       recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
+      videoUrl: row.video_url ? String(row.video_url) : undefined,
     } satisfies CreativeItem;
   });
 
@@ -1578,6 +1692,160 @@ appRouter.post('/notifications/read-all', (req: AuthenticatedRequest, res) => {
   });
   res.json({ ok: true });
 });
+
+// ============================================================
+// Direct Messages (私信)
+// ============================================================
+const handleGetDirectMessages = (req: AuthenticatedRequest, res: import('express').Response) => {
+  const user = getUserOrThrow(req);
+  const data = runTx((db) => {
+    seedStarterDirectMessages(db, user.id);
+    return readUserDirectMessages(db, user.id);
+  });
+  res.json(data);
+};
+
+const handleSendDirectMessage = (req: AuthenticatedRequest, res: import('express').Response) => {
+  const user = getUserOrThrow(req);
+  const peerName = typeof req.body?.peerName === 'string' ? req.body.peerName.trim() : '';
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  const requestedAvatar =
+    typeof req.body?.peerAvatar === 'string' && req.body.peerAvatar.trim()
+      ? req.body.peerAvatar.trim().slice(0, 16)
+      : undefined;
+  const requestedColor =
+    typeof req.body?.peerColor === 'string' && req.body.peerColor.trim()
+      ? req.body.peerColor.trim().slice(0, 32)
+      : undefined;
+  const shouldAutoReply = req.body?.autoReply !== false;
+
+  if (!peerName || !content) {
+    res.status(400).json({ error: '请填写收件人与私信内容' });
+    return;
+  }
+
+  const outcome = runTx((db) => {
+    seedStarterDirectMessages(db, user.id);
+    const existingPeer = db
+      .prepare(
+        'SELECT peer_avatar, peer_color FROM direct_messages WHERE user_id = ? AND peer_name = ? LIMIT 1;'
+      )
+      .get(user.id, peerName) as { peer_avatar?: string; peer_color?: string } | undefined;
+
+    const peerAvatar = requestedAvatar || existingPeer?.peer_avatar || '🧑‍🍳';
+    const peerColor = requestedColor || existingPeer?.peer_color || pickPeerColor(peerName);
+
+    // 发送回复时将该会话历史消息标记已读
+    db.prepare('UPDATE direct_messages SET read = 1 WHERE user_id = ? AND peer_name = ?;').run(
+      user.id,
+      peerName
+    );
+
+    const maxRow = db
+      .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM direct_messages WHERE user_id = ?;')
+      .get(user.id) as { m: number };
+    const nextOrder = Number(maxRow?.m ?? -1) + 1;
+    const nowTime = formatChinaTimeHHMM();
+
+    const userMsg: DirectMessage = {
+      id: makeId('dm'),
+      peerName,
+      peerAvatar,
+      sender: 'me',
+      content: content.slice(0, 1000),
+      createdAt: nowTime,
+      read: true,
+    };
+
+    db.prepare(
+      `INSERT INTO direct_messages (
+        id, user_id, peer_name, peer_avatar, peer_color, sender, content, created_at, read, sort_order
+      ) VALUES (?, ?, ?, ?, ?, 'me', ?, ?, 1, ?);`
+    ).run(
+      userMsg.id,
+      user.id,
+      peerName,
+      peerAvatar,
+      peerColor,
+      userMsg.content,
+      userMsg.createdAt,
+      nextOrder
+    );
+
+    let reply: DirectMessage | undefined;
+    if (shouldAutoReply) {
+      reply = {
+        id: makeId('dm-reply'),
+        peerName,
+        peerAvatar,
+        sender: 'peer',
+        content: buildSimulatedPeerReply(peerName, userMsg.content),
+        createdAt: formatChinaTimeHHMM(),
+        read: true,
+      };
+      db.prepare(
+        `INSERT INTO direct_messages (
+          id, user_id, peer_name, peer_avatar, peer_color, sender, content, created_at, read, sort_order
+        ) VALUES (?, ?, ?, ?, ?, 'peer', ?, ?, 1, ?);`
+      ).run(
+        reply.id,
+        user.id,
+        peerName,
+        peerAvatar,
+        peerColor,
+        reply.content,
+        reply.createdAt,
+        nextOrder + 1
+      );
+    }
+
+    const updated = readUserDirectMessages(db, user.id);
+    const thread = updated.threads.find((t) => t.peerName === peerName);
+    return {
+      message: userMsg,
+      ...(reply ? { reply } : {}),
+      thread,
+      threads: updated.threads,
+      totalUnread: updated.totalUnread,
+    };
+  });
+
+  res.status(201).json(outcome);
+};
+
+const handleMarkDirectMessagesRead = (
+  req: AuthenticatedRequest,
+  res: import('express').Response
+) => {
+  const user = getUserOrThrow(req);
+  const peerName = typeof req.body?.peerName === 'string' ? req.body.peerName.trim() : '';
+  if (!peerName) {
+    res.status(400).json({ error: '缺少 peerName' });
+    return;
+  }
+
+  const updated = runTx((db) => {
+    db.prepare('UPDATE direct_messages SET read = 1 WHERE user_id = ? AND peer_name = ?;').run(
+      user.id,
+      peerName
+    );
+    return readUserDirectMessages(db, user.id);
+  });
+
+  res.json({
+    ok: true,
+    peerName,
+    threads: updated.threads,
+    totalUnread: updated.totalUnread,
+  });
+};
+
+appRouter.get('/app/messages', handleGetDirectMessages);
+appRouter.get('/messages', handleGetDirectMessages);
+appRouter.post('/app/messages', handleSendDirectMessage);
+appRouter.post('/messages', handleSendDirectMessage);
+appRouter.post('/app/messages/read', handleMarkDirectMessagesRead);
+appRouter.post('/messages/read', handleMarkDirectMessagesRead);
 
 appRouter.put('/cart', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);

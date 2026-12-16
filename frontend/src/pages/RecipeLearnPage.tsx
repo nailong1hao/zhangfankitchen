@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   CheckCircle2,
+  ChefHat,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -29,7 +30,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ChefMascot } from '../components/FoodArt';
-import { MeasureVisual } from '../components/kitchen/MeasureVisual';
+import { SubPageHeader } from '../components/common/SubPageHeader';
+import { MeasureVisual, SeasoningSpoonGuideCard } from '../components/kitchen/MeasureVisual';
 import { CookingVideoStage } from '../components/gesture/CookingVideoStage';
 import { getFallbackVideosForRecipe } from '../data/videoCatalog';
 import type { HandGestureKind } from '../services/handGestureEngine';
@@ -76,6 +78,14 @@ interface BrowserSpeechRecognition {
 
 type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
 
+const MIN_SERVINGS = 1;
+const MAX_SERVINGS = 8;
+
+function clampServings(val: number): number {
+  if (!Number.isFinite(val)) return MIN_SERVINGS;
+  return Math.min(MAX_SERVINGS, Math.max(MIN_SERVINGS, Math.round(val)));
+}
+
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   if (typeof window === 'undefined') return null;
   const w = window as unknown as {
@@ -86,28 +96,29 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 }
 
 /**
- * 将数值转换为新手最易懂的日常中文度量（解决“少许盐 / 60ml / 160g 看不懂”）
+ * 将数值转换为清晰易懂的中文度量（零模糊「少许 / 一小撮」）
  */
 function formatFriendlyAmount(value: number, friendlyUnit: string): string {
-  if (value <= 0.2) return `一小撮`;
-  if (Math.abs(value - 0.25) < 0.08) return `约 1/4 ${friendlyUnit}`;
-  if (Math.abs(value - 0.33) < 0.07) return `约 1/3 ${friendlyUnit}`;
-  if (Math.abs(value - 0.5) < 0.08) return `约半${friendlyUnit}`;
-  if (Math.abs(value - 0.75) < 0.08) return `约 3/4 ${friendlyUnit}`;
-  const rounded = Math.round(value * 10) / 10;
+  const safeVal = Math.max(0.25, value);
+  if (safeVal <= 0.3) return `1/4 ${friendlyUnit}`;
+  if (Math.abs(safeVal - 0.33) < 0.06) return `1/3 ${friendlyUnit}`;
+  if (Math.abs(safeVal - 0.5) < 0.08) return `半${friendlyUnit}`;
+  if (Math.abs(safeVal - 0.75) < 0.08) return `3/4 ${friendlyUnit}`;
+  const rounded = Math.round(safeVal * 10) / 10;
   if (Number.isInteger(rounded)) {
     return `${rounded} ${friendlyUnit}`;
   }
   const whole = Math.floor(rounded);
   const frac = rounded - whole;
   if (Math.abs(frac - 0.5) < 0.1 && whole >= 1) {
-    return `${whole} 个半${friendlyUnit === '个' ? '' : friendlyUnit}`;
+    return `${whole}.5 ${friendlyUnit}`;
   }
-  return `约 ${rounded} ${friendlyUnit}`;
+  return `${rounded} ${friendlyUnit}`;
 }
 
 function formatStandardAmount(value: number, unit: string): string {
-  const rounded = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
+  const safe = Math.max(0.5, value);
+  const rounded = safe < 10 ? Math.round(safe * 10) / 10 : Math.round(safe);
   return `${rounded}${unit}`;
 }
 
@@ -120,11 +131,11 @@ function formatTimer(sec: number): string {
 
 export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, initialServings }) => {
   const {
-    uiStyleId,
     profile,
     recipes,
     fridgeItems,
     badges,
+    selectedMoodId,
     isLandscapeMode,
     setIsLandscapeMode,
     gestureEnabled,
@@ -145,14 +156,16 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
     showToast,
   } = useApp();
 
-  const isModern = uiStyleId === 'modern';
   const recipe = getRecipeById(recipeId) ?? recipes[0];
 
   const [servings, setServings] = useState<number>(() =>
-    Math.min(6, Math.max(1, initialServings ?? profile.defaultServings ?? recipe.baseServings))
+    clampServings(initialServings ?? profile.defaultServings ?? recipe.baseServings)
+  );
+  const [servingsDraft, setServingsDraft] = useState<string>(() =>
+    String(clampServings(initialServings ?? profile.defaultServings ?? recipe.baseServings))
   );
 
-  // 自动标记完成的步骤（不再由人工手动勾选，改为倒计时归零或视频/手势/语音推进自动记录）
+  // 自动标记完成的步骤（倒计时归零或视频/手势/语音推进自动记录）
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
 
   // 免触屏语音引导大字浮层
@@ -181,6 +194,33 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   const liked = isLiked('recipes', recipe.id);
   const faved = isFavorited('recipes', recipe.id);
   const scaleFactor = servings / Math.max(1, recipe.baseServings);
+
+  const updateServings = useCallback((nextVal: number) => {
+    const clamped = clampServings(nextVal);
+    setServings(clamped);
+    setServingsDraft(String(clamped));
+  }, []);
+
+  const handleServingsInputChange = (raw: string) => {
+    const digitsOnly = raw.replace(/[^\d]/g, '').slice(0, 2);
+    setServingsDraft(digitsOnly);
+    if (!digitsOnly) return;
+    const parsed = Number(digitsOnly);
+    if (Number.isFinite(parsed) && parsed >= MIN_SERVINGS) {
+      const clamped = clampServings(parsed);
+      setServings(clamped);
+      if (parsed > MAX_SERVINGS) {
+        setServingsDraft(String(MAX_SERVINGS));
+      }
+    }
+  };
+
+  const handleServingsInputBlur = () => {
+    const parsed = Number(servingsDraft);
+    const clamped = Number.isFinite(parsed) && parsed >= MIN_SERVINGS ? clampServings(parsed) : servings;
+    setServings(clamped);
+    setServingsDraft(String(clamped));
+  };
 
   const recipeVideos = useMemo(() => {
     const dbVideos = getVideosForRecipe(recipe.id);
@@ -335,11 +375,21 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
         recipeName: recipe.name,
         art: recipe.art,
         note: `按 ${servings} 人份完成「${recipe.name}」，全程免触屏语音与隔空手势跟做。`,
-        moodEmoji: '✦',
+        moodId: selectedMoodId,
       });
     }
     setShowCheerModal(true);
-  }, [clearAutoAdvance, stopSpeech, recipe.id, recipe.name, recipe.art, recipe.steps, servings, addCheckIn]);
+  }, [
+    clearAutoAdvance,
+    stopSpeech,
+    recipe.id,
+    recipe.name,
+    recipe.art,
+    recipe.steps,
+    servings,
+    selectedMoodId,
+    addCheckIn,
+  ]);
 
   const handleGoStep = useCallback(
     (nextIdx: number, options?: { autoSpeak?: boolean }) => {
@@ -575,28 +625,25 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   );
 
   const handleShare = () => {
-    const shareText = `我在「掌饭小厨」学做【${recipe.name}】（${servings}人份 · ${recipe.cookTime}分钟），图解计量 + 横屏隔空手势免触屏跟做超省心。`;
+    const shareText = `我在「掌饭小厨」学做【${recipe.name}】（${servings}人份 · ${recipe.cookTime}分钟），勺子+克数双标注 + 横屏隔空手势免触屏跟做超省心。`;
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(shareText).catch(() => {});
     }
     showToast('已复制食谱分享口令，快发给饭搭子吧', 'success');
   };
 
-  const headerStyle: React.CSSProperties = isModern
-    ? {
-        backgroundColor: 'var(--glass-bg-strong)',
-        backdropFilter: 'blur(var(--glass-blur, 18px)) saturate(175%)',
-        WebkitBackdropFilter: 'blur(var(--glass-blur, 18px)) saturate(175%)',
-        borderColor: 'var(--glass-border, var(--border))',
-      }
-    : {
-        backgroundColor: 'var(--bg-card)',
-        borderColor: 'var(--border)',
-      };
-
+  /**
+   * 渲染单行食材（无复选框/打勾圆圈，清晰呈现主料或双标注调料）
+   */
   const renderIngredientRow = (ing: RecipeIngredient) => {
     const scaledFriendly = ing.friendlyPerBase * scaleFactor;
     const scaledStd = ing.baseAmount * scaleFactor;
+    const scaledSpoonCount =
+      typeof ing.spoonCount === 'number'
+        ? ing.spoonCount * scaleFactor
+        : ing.isSeasoning
+          ? scaledFriendly
+          : undefined;
     const friendlyText = formatFriendlyAmount(scaledFriendly, ing.friendlyUnit);
     const stdText = formatStandardAmount(scaledStd, ing.unit);
     const hasInFridge = !ing.isSeasoning && isInFridge(ing.name);
@@ -604,29 +651,20 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
     return (
       <div
         key={ing.name}
-        className="py-2.5 border-b last:border-b-0 space-y-2"
-        style={{ borderColor: 'var(--border)' }}
+        className="py-2.5 border-b border-[#E8EFE3] last:border-b-0 space-y-2"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[13px] font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-              {ing.name}
-            </span>
+            <span className="w-1.5 h-1.5 rounded-full bg-[#91A982] shrink-0" aria-hidden="true" />
+            <span className="text-[13.5px] font-bold text-[#42483F] truncate">{ing.name}</span>
             {hasInFridge && (
-              <span
-                className="text-[9.5px] font-semibold px-1.5 py-0.5 shrink-0"
-                style={{
-                  backgroundColor: 'var(--success-soft)',
-                  color: 'var(--success)',
-                  borderRadius: 'var(--r-chip)',
-                }}
-              >
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] shrink-0">
                 冰箱已有
               </span>
             )}
           </div>
           {ing.note && (
-            <span className="text-[10px] truncate max-w-[52%] text-right" style={{ color: 'var(--text-muted)' }}>
+            <span className="text-[10.5px] text-[#8A9185] truncate max-w-[54%] text-right">
               {ing.note}
             </span>
           )}
@@ -638,6 +676,10 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
           amount={scaledStd}
           friendlyText={friendlyText}
           standardText={stdText}
+          isSeasoning={Boolean(ing.isSeasoning)}
+          spoonCount={scaledSpoonCount}
+          spoonType={ing.spoonType}
+          gramHint={ing.gramHint}
         />
       </div>
     );
@@ -646,75 +688,45 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   const renderCheerModal = () =>
     showCheerModal ? (
       <div
-        className="absolute inset-0 z-50 flex items-center justify-center p-4 animate-zf-fade"
-        style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
+        className="absolute inset-0 z-50 flex items-center justify-center p-4 animate-zf-fade bg-[#42483F]/40 backdrop-blur-[2px]"
         onClick={() => setShowCheerModal(false)}
       >
         <div
-          className="zf-modal w-full max-w-[360px] p-5 text-center space-y-4 animate-zf-pop max-h-[92%] overflow-y-auto no-scrollbar"
+          className="w-full max-w-[360px] bg-[#FAFAF6] rounded-[26px] border border-[#E8EFE3] shadow-2xl p-5 text-center space-y-4 animate-zf-pop max-h-[92%] overflow-y-auto no-scrollbar"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex flex-col items-center gap-2">
-            <ChefMascot mood="cheer" size={56} />
-            <div className="zf-eyebrow">COOKING COMPLETED</div>
-            <span
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold"
-              style={{
-                backgroundColor: 'var(--success-soft)',
-                color: 'var(--success)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
+            <ChefMascot mood="cheer" size={58} />
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[11px] font-semibold">
               <CheckCircle2 className="w-3.5 h-3.5" />
               已自动保存至「我的-打卡」
             </span>
           </div>
 
           <div className="space-y-1.5">
-            <h3 className="zf-display text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
-              {recipe.name} · 顺利出锅
-            </h3>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            <h3 className="text-[18px] font-bold text-[#42483F]">{recipe.name} · 顺利出锅</h3>
+            <p className="text-[12.5px] text-[#687063] leading-relaxed">
               无论是独自享用还是与家人同桌，认真为自己准备一顿热乎饭的时刻都很值得珍藏。小厨一直陪着你，趁热享用吧。
             </p>
           </div>
 
-          <div
-            className="p-3 text-left space-y-2"
-            style={{
-              backgroundColor: 'var(--bg-page)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--r-btn)',
-            }}
-          >
-            <div
-              className="flex items-center gap-1.5 text-xs font-bold pb-1.5 border-b"
-              style={{ color: 'var(--brand-strong)', borderColor: 'var(--border)' }}
-            >
-              <Award className="w-4 h-4" />
+          <div className="bg-white rounded-[18px] border border-[#E8EFE3] p-3 text-left space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#5B7350] pb-1.5 border-b border-[#E8EFE3]">
+              <Award className="w-4 h-4 text-[#E99A68]" />
               大厨勋章进度更新
             </div>
             <div className="space-y-1.5">
               {badges.slice(0, 3).map((b) => (
-                <div key={b.id} className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+                <div key={b.id} className="flex items-center justify-between text-[11.5px]">
+                  <span className="font-medium text-[#42483F]">
                     {b.emoji} {b.title}
                   </span>
                   <span
-                    className="zf-num font-semibold px-2 py-0.5"
-                    style={
+                    className={`zf-num font-semibold px-2 py-0.5 rounded-full text-[10.5px] ${
                       b.unlocked
-                        ? {
-                            backgroundColor: 'var(--success-soft)',
-                            color: 'var(--success)',
-                            borderRadius: 'var(--r-chip)',
-                          }
-                        : {
-                            backgroundColor: 'var(--bg-soft)',
-                            color: 'var(--brand-strong)',
-                            borderRadius: 'var(--r-chip)',
-                          }
-                    }
+                        ? 'bg-[#E8EFE3] text-[#5B7350]'
+                        : 'bg-[#FDF1E8] text-[#A45D41]'
+                    }`}
                   >
                     {b.unlocked ? '已解锁' : `${b.progress}/${b.target}`}
                   </span>
@@ -731,7 +743,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                 setIsLandscapeMode(false);
                 switchTab('community');
               }}
-              className="zf-btn-primary w-full py-2.5 text-xs font-semibold cursor-pointer"
+              className="w-full py-2.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[13px] font-bold shadow-xs cursor-pointer"
             >
               去社区记录今日成品
             </button>
@@ -746,14 +758,14 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                     initialPrompt: `我刚做完了${recipe.name}，快夸夸我并推荐下一道适合我的菜！`,
                   });
                 }}
-                className="zf-btn-secondary py-2 text-xs font-semibold cursor-pointer"
+                className="py-2 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold cursor-pointer"
               >
                 找小厨聊两句
               </button>
               <button
                 type="button"
                 onClick={() => setShowCheerModal(false)}
-                className="zf-btn-secondary py-2 text-xs font-semibold cursor-pointer"
+                className="py-2 rounded-full bg-white border border-[#E8EFE3] text-[#687063] text-[12px] font-semibold cursor-pointer"
               >
                 留在本页
               </button>
@@ -766,32 +778,20 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   // 横屏沉浸式 MediaPipe 隔空手势跟做视图（严格零裁切适配横屏画框）
   if (isLandscapeMode) {
     return (
-      <div className="relative flex flex-col h-full overflow-hidden" style={{ backgroundColor: 'var(--bg-page)' }}>
-        <header
-          className="shrink-0 px-3 py-1.5 border-b flex items-center justify-between gap-2"
-          style={headerStyle}
-        >
+      <div className="relative flex flex-col h-full overflow-hidden bg-[#FAFAF6]">
+        <header className="shrink-0 px-3 py-1.5 bg-[#FAFAF6]/95 backdrop-blur-md border-b border-[#E8EFE3] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setIsLandscapeMode(false)}
               aria-label="退出横屏"
-              className="zf-btn-secondary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              className="px-2.5 py-1 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <Minimize2 className="w-3.5 h-3.5" />
               <span>竖屏详情</span>
             </button>
-            <h1 className="zf-display text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-              {recipe.name}
-            </h1>
-            <span
-              className="zf-num text-[10px] font-bold px-2 py-0.5 shrink-0"
-              style={{
-                backgroundColor: 'var(--brand-soft)',
-                color: 'var(--brand-strong)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
+            <h1 className="text-[13px] font-bold text-[#42483F] truncate">{recipe.name}</h1>
+            <span className="zf-num text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] shrink-0">
               已完成 {completedSteps.length}/{recipe.steps.length} 步
             </span>
           </div>
@@ -800,13 +800,11 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             <button
               type="button"
               onClick={toggleVoiceCommandListening}
-              className="px-2.5 py-1 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-              style={{
-                backgroundColor: voiceCmdListening ? 'var(--brand)' : 'var(--bg-soft)',
-                color: voiceCmdListening ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-secondary)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--r-chip)',
-              }}
+              className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
+                voiceCmdListening
+                  ? 'bg-[#91A982] text-white border-[#91A982]'
+                  : 'bg-white text-[#5C6657] border-[#E8EFE3]'
+              }`}
             >
               {voiceCmdListening ? <Mic className="w-3 h-3 animate-pulse" /> : <MicOff className="w-3 h-3" />}
               <span>{voiceCmdListening ? '语音指令监听中' : '语音指令'}</span>
@@ -814,7 +812,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             <button
               type="button"
               onClick={handleFinishDish}
-              className="zf-btn-primary px-2.5 py-1 text-[10.5px] font-semibold cursor-pointer"
+              className="px-3 py-1 rounded-full bg-[#E99A68] hover:bg-[#df8c56] text-white text-[10.5px] font-bold cursor-pointer"
             >
               完成出锅
             </button>
@@ -848,129 +846,87 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   }
 
   return (
-    <div className="relative flex flex-col h-full overflow-hidden" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* 顶栏：< 返回 + 标题 + 横屏手势快捷入口 + 点赞 / 收藏 / 分享 */}
-      <header
-        className="shrink-0 pt-safe px-3.5 pb-2.5 border-b flex items-center justify-between gap-2"
-        style={headerStyle}
-      >
-        <button
-          type="button"
-          onClick={goBack}
-          aria-label="返回"
-          className="zf-btn-secondary w-8 h-8 flex items-center justify-center shrink-0 cursor-pointer"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-
-        <h1 className="zf-display flex-1 text-sm font-bold text-center truncate" style={{ color: 'var(--text-primary)' }}>
-          {recipe.name}
-        </h1>
-
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={handleEnterLandscapeGestureMode}
-            aria-label="横屏隔空手势跟做"
-            title="开启横屏 MediaPipe 隔空手势跟做"
-            className="h-8 px-2 flex items-center gap-1 text-[10.5px] font-bold cursor-pointer"
-            style={{
-              backgroundColor: gestureEnabled ? 'var(--brand)' : 'var(--brand-soft)',
-              color: gestureEnabled ? 'var(--text-on-brand, #FFFFFF)' : 'var(--brand-strong)',
-              border: '1px solid var(--brand)',
-              borderRadius: 'var(--r-btn)',
-            }}
-          >
-            <Hand className="w-3.5 h-3.5" />
-            <span>横屏手势</span>
-          </button>
-          <button
-            type="button"
-            aria-label="点赞食谱"
-            onClick={() => toggleLike('recipes', recipe.id)}
-            className="w-8 h-8 flex items-center justify-center cursor-pointer"
-            style={{
-              backgroundColor: liked ? 'var(--danger-soft)' : 'var(--bg-soft)',
-              color: liked ? 'var(--danger)' : 'var(--text-secondary)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--r-btn)',
-            }}
-          >
-            <Heart className="w-3.5 h-3.5" fill={liked ? 'currentColor' : 'none'} />
-          </button>
-          <button
-            type="button"
-            aria-label="收藏食谱"
-            onClick={() => toggleFavorite('recipes', recipe.id)}
-            className="w-8 h-8 flex items-center justify-center cursor-pointer"
-            style={{
-              backgroundColor: faved ? 'var(--accent-soft)' : 'var(--bg-soft)',
-              color: faved ? 'var(--accent)' : 'var(--text-secondary)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--r-btn)',
-            }}
-          >
-            <Star className="w-3.5 h-3.5" fill={faved ? 'currentColor' : 'none'} />
-          </button>
-          <button
-            type="button"
-            aria-label="分享食谱"
-            onClick={handleShare}
-            className="w-8 h-8 flex items-center justify-center cursor-pointer"
-            style={{
-              backgroundColor: 'var(--bg-soft)',
-              color: 'var(--text-secondary)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--r-btn)',
-            }}
-          >
-            <Share2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </header>
+    <div className="relative flex flex-col h-full overflow-hidden bg-[#FAFAF6]">
+      {/* 统一二级页顶栏（单一标准 ChevronLeft 返回按钮） */}
+      <SubPageHeader
+        title={recipe.name}
+        onBack={goBack}
+        rightSlot={
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleEnterLandscapeGestureMode}
+              aria-label="横屏隔空手势跟做"
+              title="开启横屏 MediaPipe 隔空手势跟做"
+              className={`h-8 px-2.5 rounded-full flex items-center gap-1 text-[10.5px] font-bold cursor-pointer transition-colors ${
+                gestureEnabled
+                  ? 'bg-[#91A982] text-white shadow-xs'
+                  : 'bg-[#E8EFE3] text-[#5B7350] hover:bg-[#DCE7D5]'
+              }`}
+            >
+              <Hand className="w-3.5 h-3.5" />
+              <span className="hidden xs:inline">手势</span>
+            </button>
+            <button
+              type="button"
+              aria-label="点赞食谱"
+              onClick={() => toggleLike('recipes', recipe.id)}
+              className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                liked ? 'bg-[#FDF0EA] text-[#E99A68]' : 'bg-[#E8EFE3]/85 text-[#5C6657]'
+              }`}
+            >
+              <Heart className="w-3.5 h-3.5" fill={liked ? 'currentColor' : 'none'} />
+            </button>
+            <button
+              type="button"
+              aria-label="收藏食谱"
+              onClick={() => toggleFavorite('recipes', recipe.id)}
+              className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                faved ? 'bg-[#91A982] text-white' : 'bg-[#E8EFE3]/85 text-[#5C6657]'
+              }`}
+            >
+              <Star className="w-3.5 h-3.5" fill={faved ? 'currentColor' : 'none'} />
+            </button>
+            <button
+              type="button"
+              aria-label="分享食谱"
+              onClick={handleShare}
+              className="w-8 h-8 rounded-full bg-[#E8EFE3]/85 text-[#5C6657] hover:bg-[#DCE7D5] flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        }
+      />
 
       {/* 主滚动内容 */}
-      <div className="flex-1 overflow-y-auto px-4 pt-3.5 pb-6 space-y-4 no-scrollbar">
-        {/* 醒目「横屏隔空手势跟做」快捷演示入口卡 */}
-        <section
-          className="px-3 py-2.5 flex items-center justify-between gap-2.5 border"
-          style={{
-            background: 'var(--gradient-hero)',
-            borderColor: 'var(--brand)',
-            borderRadius: 'var(--r-card)',
-          }}
-        >
+      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-6 space-y-4 no-scrollbar">
+        {/* 横屏隔空手势跟做快捷卡 */}
+        <section className="rounded-[20px] px-3.5 py-2.5 bg-gradient-to-r from-[#EEF4EA] via-[#FAFAF6] to-[#FDF1E8] border border-[#91A982]/35 flex items-center justify-between gap-2.5 shadow-[0_3px_12px_rgba(66,72,63,0.04)]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-9 h-9 shrink-0 flex items-center justify-center"
-              style={{
-                backgroundColor: 'var(--brand)',
-                color: 'var(--text-on-brand, #FFFFFF)',
-                borderRadius: 'var(--r-btn)',
-              }}
-            >
+            <div className="w-9 h-9 rounded-[14px] bg-[#91A982] text-white shrink-0 flex items-center justify-center shadow-xs">
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+              <div className="text-[12.5px] font-bold text-[#42483F] truncate">
                 横屏隔空手势跟做 · MediaPipe 21 点识别
               </div>
-              <div className="text-[10px] truncate mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                手沾油水不碰屏：挥手切步 · 张掌暂停 · 竖大拇指语音计时
+              <div className="text-[10.5px] text-[#687063] truncate mt-0.5">
+                手沾油水不碰屏：挥手切步 · 张掌暂停 · 竖拇指语音计时
               </div>
             </div>
           </div>
           <button
             type="button"
             onClick={handleEnterLandscapeGestureMode}
-            className="zf-btn-primary shrink-0 px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            className="shrink-0 px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shadow-xs"
           >
-            <Maximize2 className="w-3.5 h-3.5" />
+            <Maximize2 className="w-3 h-3" />
             <span>横屏开启</span>
           </button>
         </section>
 
-        {/* 真视频横屏 + 隔空手势教学舞台（替代原静态假预览封面） */}
+        {/* 真视频横屏 + 隔空手势教学舞台 */}
         <div className="space-y-2.5">
           <CookingVideoStage
             recipeName={recipe.name}
@@ -991,118 +947,138 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             videos={recipeVideos}
           />
 
-          {/* 杂志批注：小厨秘诀 */}
-          <div className="zf-card px-3.5 py-2.5">
-            <div
-              className="pl-2.5 text-xs leading-relaxed"
-              style={{ borderLeft: '2px solid var(--brand)', color: 'var(--text-secondary)' }}
-            >
-              <strong style={{ color: 'var(--text-primary)' }}>小厨秘诀 · </strong>
+          {/* 掌饭小贴士 */}
+          <div className="rounded-[18px] bg-[#E8EFE3]/65 border border-[#91A982]/20 px-3.5 py-2.5 flex items-start gap-2.5">
+            <ChefHat className="w-4 h-4 text-[#5B7350] shrink-0 mt-0.5" />
+            <div className="text-[12px] leading-relaxed text-[#5C6657]">
+              <strong className="text-[#42483F]">掌饭小贴士 · </strong>
               {recipe.chefTip}
             </div>
           </div>
         </div>
 
-        {/* 细线三栏元数据 + 人数换算器 */}
-        <section className="zf-card overflow-hidden">
-          <div className="grid grid-cols-3 divide-x border-b" style={{ borderColor: 'var(--border)' }}>
-            <div className="p-2.5 text-center" style={{ borderColor: 'var(--border)' }}>
-              <div className="zf-eyebrow">TIME</div>
-              <div className="zf-num text-xs font-bold mt-1 inline-flex items-center gap-1" style={{ color: 'var(--text-primary)' }}>
-                <Clock className="w-3 h-3" style={{ color: 'var(--brand)' }} /> {recipe.cookTime} 分钟
+        {/* 耗时 / 难度 / 热量 + 可直接输入数字的用餐人数换算器 (1–8人) */}
+        <section className="bg-white rounded-[22px] border border-[#E8EFE3] shadow-[0_3px_12px_rgba(66,72,63,0.04)] overflow-hidden">
+          <div className="grid grid-cols-3 divide-x divide-[#E8EFE3] border-b border-[#E8EFE3]">
+            <div className="p-2.5 text-center">
+              <div className="text-[10.5px] text-[#8A9185]">烹饪耗时</div>
+              <div className="zf-num text-[12.5px] font-bold text-[#42483F] mt-0.5 inline-flex items-center gap-1">
+                <Clock className="w-3 h-3 text-[#91A982]" /> {recipe.cookTime} 分钟
               </div>
             </div>
-            <div className="p-2.5 text-center" style={{ borderColor: 'var(--border)' }}>
-              <div className="zf-eyebrow">METHOD</div>
-              <div className="text-xs font-bold mt-1" style={{ color: 'var(--text-primary)' }}>
+            <div className="p-2.5 text-center">
+              <div className="text-[10.5px] text-[#8A9185]">难度方式</div>
+              <div className="text-[12.5px] font-bold text-[#42483F] mt-0.5">
                 {recipe.difficulty} · {recipe.cookMethod}
               </div>
             </div>
-            <div className="p-2.5 text-center" style={{ borderColor: 'var(--border)' }}>
-              <div className="zf-eyebrow">ENERGY</div>
-              <div className="zf-num text-xs font-bold mt-1 inline-flex items-center gap-1" style={{ color: 'var(--text-primary)' }}>
-                <Flame className="w-3 h-3" style={{ color: 'var(--brand)' }} /> {recipe.calories} kcal
+            <div className="p-2.5 text-center">
+              <div className="text-[10.5px] text-[#8A9185]">单份热量</div>
+              <div className="zf-num text-[12.5px] font-bold text-[#42483F] mt-0.5 inline-flex items-center gap-1">
+                <Flame className="w-3 h-3 text-[#E99A68]" /> {recipe.calories} kcal
               </div>
             </div>
           </div>
 
-          <div className="flex items-center justify-between px-3.5 py-2.5" style={{ backgroundColor: 'var(--bg-page)' }}>
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#FAFAF6]">
             <div className="flex items-center gap-2 min-w-0">
-              <Users className="w-4 h-4 shrink-0" style={{ color: 'var(--brand)' }} />
+              <span className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#5B7350] flex items-center justify-center shrink-0">
+                <Users className="w-3.5 h-3.5" />
+              </span>
               <div className="min-w-0">
-                <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                  用餐人数（实时动态换算）
+                <div className="text-[12.5px] font-bold text-[#42483F]">
+                  用餐人数（1–8 人 · 支持直输）
                 </div>
-                <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-                  配瓷勺 / 手掌 / 拳头 / 茶杯实物参照图示，告别“少许/适量”
+                <div className="text-[10px] text-[#8A9185] truncate">
+                  调整人数后主料、勺数与克数实时同步换算
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0 bg-white border border-[#E8EFE3] rounded-full p-1">
               <button
                 type="button"
                 aria-label="减少人数"
-                onClick={() => setServings((s) => Math.max(1, s - 1))}
-                className="zf-btn-secondary w-7 h-7 flex items-center justify-center cursor-pointer"
+                disabled={servings <= MIN_SERVINGS}
+                onClick={() => updateServings(servings - 1)}
+                className="w-6 h-6 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] disabled:opacity-40 text-[#42483F] flex items-center justify-center cursor-pointer transition-colors"
               >
-                <Minus className="w-3.5 h-3.5" />
+                <Minus className="w-3 h-3" />
               </button>
-              <span className="zf-num text-sm font-bold min-w-[34px] text-center" style={{ color: 'var(--brand-strong)' }}>
-                {servings}人
-              </span>
+              <div className="inline-flex items-center px-1">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  aria-label="用餐人数（1至8人）"
+                  min={MIN_SERVINGS}
+                  max={MAX_SERVINGS}
+                  value={servingsDraft}
+                  onChange={(e) => handleServingsInputChange(e.target.value)}
+                  onBlur={handleServingsInputBlur}
+                  className="zf-num w-8 text-center text-[13px] font-bold text-[#5B7350] bg-transparent focus:outline-none focus:bg-[#E8EFE3]/50 rounded-md py-0.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <span className="text-[11px] font-semibold text-[#687063] pr-0.5">人</span>
+              </div>
               <button
                 type="button"
                 aria-label="增加人数"
-                onClick={() => setServings((s) => Math.min(6, s + 1))}
-                className="zf-btn-secondary w-7 h-7 flex items-center justify-center cursor-pointer"
+                disabled={servings >= MAX_SERVINGS}
+                onClick={() => updateServings(servings + 1)}
+                className="w-6 h-6 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] disabled:opacity-40 text-[#42483F] flex items-center justify-center cursor-pointer transition-colors"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3 h-3" />
               </button>
             </div>
           </div>
         </section>
 
-        {/* 用料清单：全量接入 MeasureVisual 直观计量参照图示 */}
-        <section className="zf-card p-3.5 space-y-3">
-          <div className="flex items-end justify-between pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
+        {/* 用料清单：无复选框 + 主料实物参照 + 调料双标注（勺子图示 + 克数/毫升）+ 调料参考勺子示例卡片 */}
+        <section className="bg-white rounded-[22px] border border-[#E8EFE3] p-3.5 space-y-3.5 shadow-[0_3px_12px_rgba(66,72,63,0.04)]">
+          <div className="flex items-end justify-between pb-2 border-b border-[#E8EFE3]">
             <div>
-              <div className="zf-eyebrow">VISUAL MEASUREMENT GUIDE</div>
-              <h2 className="zf-display zf-num text-sm font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                用料清单 · {servings} 人份
+              <div className="text-[10px] font-semibold tracking-wider text-[#8A9185]">
+                INGREDIENTS · {servings} 人份精准配比
+              </div>
+              <h2 className="zf-num text-[15px] font-bold text-[#42483F] mt-0.5">
+                用料清单（共 {recipe.ingredients.length} 项）
               </h2>
             </div>
-            <span
-              className="text-[10px] font-semibold px-2 py-0.5"
-              style={{
-                backgroundColor: 'var(--brand-soft)',
-                color: 'var(--brand-strong)',
-                borderRadius: 'var(--r-chip)',
-              }}
-            >
-              实物参照 · 告别“少许”
+            <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350]">
+              勺量 + 克数双标注
             </span>
           </div>
 
+          {/* 主料 */}
           <div>
-            <div className="zf-eyebrow mb-1">MAIN INGREDIENTS · 主料</div>
+            <div className="text-[11px] font-bold text-[#687063] mb-1">主料清单</div>
             <div>{mainIngredients.map(renderIngredientRow)}</div>
           </div>
 
+          {/* 调料参考勺子示例卡片 + 调料双标注清单 */}
           {seasoningIngredients.length > 0 && (
-            <div className="pt-1">
-              <div className="zf-eyebrow mb-1">SEASONINGS · 瓷勺精准调味</div>
+            <div className="pt-1 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[#A45D41]">
+                  调料用量 · 勺子图示 + 克/毫升双标注
+                </span>
+                <span className="text-[10px] text-[#8A9185]">随人数自动换算</span>
+              </div>
+
+              <SeasoningSpoonGuideCard defaultExpanded={true} />
+
               <div>{seasoningIngredients.map(renderIngredientRow)}</div>
             </div>
           )}
         </section>
 
-        {/* 分步教学：统一完整详尽步骤（无新手/进阶割裂、无手动勾选、语音计时自动标记完成） */}
+        {/* 分步教学：统一完整详尽步骤（语音计时自动标记完成） */}
         <section className="space-y-2.5">
-          <div className="flex items-end justify-between gap-2 pb-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-end justify-between gap-2 pb-1.5 border-b border-[#E8EFE3]">
             <div>
-              <div className="zf-eyebrow">STEP BY STEP · HANDS-FREE</div>
-              <h2 className="zf-display zf-num text-sm font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
+              <div className="text-[10px] font-semibold tracking-wider text-[#8A9185]">
+                STEP BY STEP · HANDS-FREE
+              </div>
+              <h2 className="zf-num text-[15px] font-bold text-[#42483F] mt-0.5">
                 分步教学 · 共 {recipe.steps.length} 步（已完成 {completedSteps.length}/{recipe.steps.length}）
               </h2>
             </div>
@@ -1110,39 +1086,33 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             <button
               type="button"
               onClick={toggleVoiceCommandListening}
-              className="px-2.5 py-1 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
-              style={{
-                backgroundColor: voiceCmdListening ? 'var(--brand)' : 'var(--bg-soft)',
-                color: voiceCmdListening ? 'var(--text-on-brand, #FFFFFF)' : 'var(--brand-strong)',
-                border: '1px solid var(--brand)',
-                borderRadius: 'var(--r-chip)',
-              }}
+              className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 border transition-colors ${
+                voiceCmdListening
+                  ? 'bg-[#91A982] text-white border-[#91A982]'
+                  : 'bg-[#E8EFE3] text-[#5B7350] border-[#91A982]/35'
+              }`}
             >
               {voiceCmdListening ? <Mic className="w-3 h-3 animate-pulse" /> : <MicOff className="w-3 h-3" />}
-              <span>{voiceCmdListening ? '语音指令监听中' : '开启语音指令'}</span>
+              <span>{voiceCmdListening ? '语音监听中' : '开启语音指令'}</span>
             </button>
           </div>
 
           {/* 语音指令提示条 */}
           <div
-            className="px-3 py-2 flex items-center justify-between gap-2 text-[11px] border"
-            style={{
-              backgroundColor: voiceCmdListening ? 'var(--brand-soft)' : 'var(--bg-soft)',
-              borderColor: voiceCmdListening ? 'var(--brand)' : 'var(--border)',
-              borderRadius: 'var(--r-btn)',
-              color: voiceCmdListening ? 'var(--brand-strong)' : 'var(--text-secondary)',
-            }}
+            className={`px-3 py-2 rounded-[14px] flex items-center justify-between gap-2 text-[11px] border ${
+              voiceCmdListening
+                ? 'bg-[#E8EFE3] border-[#91A982] text-[#42483F]'
+                : 'bg-white border-[#E8EFE3] text-[#687063]'
+            }`}
           >
             <div className="min-w-0 truncate">
               {voiceCmdListening
                 ? lastVoiceTranscript
                   ? `已识别语音：「${lastVoiceTranscript}」`
-                  : '正在监听语音指令：说“开始计时 / 暂停计时 / 下一步 / 上一步 / 重播”'
-                : '免触屏自动标记：倒计时归零自动完成本步并进入下一步，无需油手点勾选'}
+                  : '正在监听：说“开始计时 / 暂停计时 / 下一步 / 上一步 / 重播”'
+                : '免触屏自动推进：倒计时归零自动标记本步完成并进入下一步'}
             </div>
-            <span className="zf-num shrink-0 font-bold" style={{ color: 'var(--brand-strong)' }}>
-              {formatTimer(timerSec)}
-            </span>
+            <span className="zf-num shrink-0 font-bold text-[#5B7350]">{formatTimer(timerSec)}</span>
           </div>
 
           <div className="space-y-2.5">
@@ -1151,59 +1121,38 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
               const isActive = idx === currentStepIdx;
               const stepCode = String(step.stepNumber).padStart(2, '0');
 
-              const statusBadge = done
-                ? {
-                    label: '已完成',
-                    bg: 'var(--success-soft)',
-                    color: 'var(--success)',
-                  }
-                : isActive
-                  ? {
-                      label: timerRunning ? `进行中 · ${formatTimer(timerSec)}` : '当前进行中',
-                      bg: 'var(--brand-soft)',
-                      color: 'var(--brand-strong)',
-                    }
-                  : {
-                      label: '待进行',
-                      bg: 'var(--bg-soft)',
-                      color: 'var(--text-muted)',
-                    };
-
               return (
                 <div
                   key={step.stepNumber}
-                  className="zf-card p-3.5 space-y-2.5 transition-colors"
-                  style={
+                  className={`bg-white rounded-[20px] p-3.5 space-y-2.5 border transition-all shadow-[0_2px_10px_rgba(66,72,63,0.03)] ${
                     done
-                      ? { borderColor: 'var(--success)' }
+                      ? 'border-[#91A982]/70 bg-[#F4F8F1]'
                       : isActive
-                        ? { borderColor: 'var(--brand)', boxShadow: 'var(--shadow-card)' }
-                        : undefined
-                  }
+                        ? 'border-[#91A982] ring-2 ring-[#91A982]/15'
+                        : 'border-[#E8EFE3]'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-baseline gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="zf-num text-base font-bold leading-none shrink-0"
-                        style={{ color: done ? 'var(--success)' : 'var(--brand)' }}
+                        className={`zf-num w-6 h-6 rounded-full text-[11.5px] font-bold flex items-center justify-center shrink-0 ${
+                          done
+                            ? 'bg-[#91A982] text-white'
+                            : isActive
+                              ? 'bg-[#E99A68] text-white'
+                              : 'bg-[#E8EFE3] text-[#5B7350]'
+                        }`}
                       >
                         {stepCode}
                       </span>
-                      <h3 className="zf-display text-sm font-bold leading-snug" style={{ color: 'var(--text-primary)' }}>
+                      <h3 className="text-[14px] font-bold text-[#42483F] leading-snug">
                         {step.title}
                       </h3>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {step.durationSec && (
-                        <span
-                          className="zf-num text-[10px] font-medium px-1.5 py-0.5"
-                          style={{
-                            backgroundColor: 'var(--bg-soft)',
-                            color: 'var(--text-secondary)',
-                            borderRadius: 'var(--r-chip)',
-                          }}
-                        >
+                        <span className="zf-num text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FAFAF6] text-[#687063] border border-[#E8EFE3]">
                           {Math.max(1, Math.round(step.durationSec / 60))}m
                         </span>
                       )}
@@ -1211,92 +1160,73 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                         type="button"
                         onClick={() => openVoiceGuideAt(idx)}
                         aria-label={`朗读第${step.stepNumber}步`}
-                        className="w-7 h-7 flex items-center justify-center cursor-pointer"
-                        style={{
-                          backgroundColor: 'var(--brand-soft)',
-                          color: 'var(--brand-strong)',
-                          borderRadius: 'var(--r-btn)',
-                        }}
+                        className="w-7 h-7 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#5B7350] flex items-center justify-center cursor-pointer transition-colors"
                       >
                         <Volume2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
 
-                  {/* 统一呈现清晰、不跳步的详细步骤说明 */}
-                  <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                    {step.detail}
-                  </p>
+                  <p className="text-[12.5px] leading-relaxed text-[#5C6657]">{step.detail}</p>
 
-                  {/* 安全风险提醒：始终展示，绝不隐藏 */}
                   {step.warning && (
-                    <div
-                      className="px-3 py-2 flex items-start gap-2"
-                      style={{
-                        backgroundColor: 'var(--danger-soft)',
-                        border: '1px solid var(--danger)',
-                        borderLeftWidth: '3px',
-                        borderRadius: 'var(--r-chip)',
-                        color: 'var(--danger)',
-                      }}
-                    >
+                    <div className="px-3 py-2 rounded-[14px] bg-[#FCECE8] border border-[#D96B52]/40 text-[#B84A32] flex items-start gap-2">
                       <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                       <div className="text-[11px] leading-relaxed">
-                        <strong>安全风险提醒：</strong>
+                        <strong>安全提醒：</strong>
                         {step.warning}
                       </div>
                     </div>
                   )}
 
-                  {/* 烹饪贴士：始终展示，绝不隐藏 */}
                   {step.tip && (
-                    <div
-                      className="px-3 py-2 text-[11px]"
-                      style={{
-                        backgroundColor: 'var(--bg-soft)',
-                        borderLeft: '2px solid var(--accent)',
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      <strong style={{ color: 'var(--text-primary)' }}>贴士：</strong>
+                    <div className="px-3 py-2 rounded-[14px] bg-[#F7EFE8]/80 border-l-[3px] border-[#E99A68] text-[11px] text-[#687063]">
+                      <strong className="text-[#42483F]">贴士：</strong>
                       {step.tip}
                     </div>
                   )}
 
-                  {/* 状态徽章栏（已取消手动勾选按钮，改为清晰状态指示 + 切至当前步跟做） */}
-                  <div
-                    className="flex items-center justify-between gap-2 pt-2 border-t"
-                    style={{ borderColor: 'var(--border)' }}
-                  >
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E8EFE3]">
                     <span
-                      className="zf-num inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold"
-                      style={{
-                        backgroundColor: statusBadge.bg,
-                        color: statusBadge.color,
-                        borderRadius: 'var(--r-chip)',
-                      }}
+                      className={`zf-num inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                        done
+                          ? 'bg-[#E8EFE3] text-[#5B7350]'
+                          : isActive
+                            ? 'bg-[#FDF1E8] text-[#C8643B]'
+                            : 'bg-[#FAFAF6] text-[#8A9185]'
+                      }`}
                     >
                       {done ? (
                         <CheckCircle2 className="w-3 h-3" />
                       ) : (
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${isActive && timerRunning ? 'animate-pulse' : ''}`}
-                          style={{ backgroundColor: statusBadge.color }}
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isActive
+                              ? timerRunning
+                                ? 'bg-[#E99A68] animate-pulse'
+                                : 'bg-[#E99A68]'
+                              : 'bg-[#B5BDB0]'
+                          }`}
                         />
                       )}
-                      {statusBadge.label}
+                      {done
+                        ? '已完成'
+                        : isActive
+                          ? timerRunning
+                            ? `进行中 · ${formatTimer(timerSec)}`
+                            : '当前步骤'
+                          : '待进行'}
                     </span>
 
                     {isActive ? (
-                      <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {done ? '本步已自动记录完成' : '语音/手势计时归零自动完成'}
+                      <span className="text-[10px] text-[#8A9185]">
+                        {done ? '本步已自动记录完成' : '倒计时归零自动完成'}
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => handleGoStep(idx)}
-                        className="text-[10.5px] font-semibold cursor-pointer"
-                        style={{ color: 'var(--brand)' }}
+                        className="text-[11px] font-semibold text-[#5B7350] hover:text-[#42483F] cursor-pointer"
                       >
                         定位到此步跟做 →
                       </button>
@@ -1307,27 +1237,31 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             })}
           </div>
         </section>
+
+        {/* 完成出锅打卡主按钮 */}
+        <div className="pt-1 pb-2">
+          <button
+            type="button"
+            onClick={handleFinishDish}
+            className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#e18d58] text-white text-[13.5px] font-bold shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>做好啦！完成制作并打卡</span>
+          </button>
+        </div>
       </div>
 
-      {/* 底部主操作栏（已移除旧版 pr-28，FloatingChef 在 recipe-learn 自动隐藏） */}
-      <div
-        className="shrink-0 px-4 py-3 border-t pb-safe flex items-center gap-2"
-        style={headerStyle}
-      >
+      {/* 底部主操作栏 */}
+      <div className="shrink-0 px-4 py-2.5 pb-safe bg-[#FAFAF6]/95 backdrop-blur-md border-t border-[#E8EFE3] flex items-center gap-2">
         <button
           type="button"
           onClick={toggleVoiceCommandListening}
           aria-label={voiceCmdListening ? '关闭语音指令监听' : '开启语音指令监听'}
-          className="zf-btn-secondary w-11 h-11 flex items-center justify-center shrink-0 cursor-pointer"
-          style={
+          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer border transition-colors ${
             voiceCmdListening
-              ? {
-                  backgroundColor: 'var(--brand-soft)',
-                  borderColor: 'var(--brand)',
-                  color: 'var(--brand-strong)',
-                }
-              : undefined
-          }
+              ? 'bg-[#91A982] text-white border-[#91A982]'
+              : 'bg-white text-[#5C6657] border-[#E8EFE3] hover:bg-[#E8EFE3]'
+          }`}
           title="语音指令：开始计时 / 暂停计时 / 下一步 / 上一步 / 重播"
         >
           {voiceCmdListening ? <Mic className="w-4 h-4 animate-pulse" /> : <MicOff className="w-4 h-4" />}
@@ -1336,7 +1270,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
         <button
           type="button"
           onClick={timerRunning ? handlePauseTimer : handleStartVoiceTimer}
-          className="zf-btn-primary flex-1 h-11 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+          className="flex-1 h-10 px-3 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[12.5px] font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
         >
           {timerRunning ? <Pause className="w-4 h-4 shrink-0" /> : <Timer className="w-4 h-4 shrink-0" />}
           <span className="truncate zf-num">
@@ -1349,29 +1283,23 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
         <button
           type="button"
           onClick={() => openVoiceGuideAt(currentStepIdx)}
-          className="zf-btn-secondary h-11 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+          className="h-10 px-3.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
         >
-          <Volume2 className="w-4 h-4" style={{ color: 'var(--brand)' }} />
+          <Volume2 className="w-4 h-4 text-[#5B7350]" />
           <span>大字语音</span>
         </button>
       </div>
 
       {/* 免触屏语音引导全屏聚焦模式 */}
       {voiceGuideOpen && currentStep && (
-        <div
-          className="absolute inset-0 z-50 flex flex-col animate-zf-fade"
-          style={{ backgroundColor: 'var(--bg-page)' }}
-        >
-          <div
-            className="shrink-0 pt-safe px-4 pb-3 border-b flex items-center justify-between gap-2"
-            style={headerStyle}
-          >
+        <div className="absolute inset-0 z-50 flex flex-col animate-zf-fade bg-[#FAFAF6]">
+          <div className="shrink-0 pt-safe px-4 pb-3 bg-[#FAFAF6]/95 border-b border-[#E8EFE3] flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="zf-eyebrow zf-num">
-                VOICE GUIDE · STEP {String(currentStepIdx + 1).padStart(2, '0')} /{' '}
+              <div className="zf-num text-[10.5px] font-bold text-[#5B7350]">
+                大字语音引导 · 步骤 {String(currentStepIdx + 1).padStart(2, '0')} /{' '}
                 {String(recipe.steps.length).padStart(2, '0')}
               </div>
-              <h2 className="zf-display text-sm font-bold mt-0.5 truncate" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="text-[15px] font-bold text-[#42483F] mt-0.5 truncate">
                 {recipe.name}（{servings}人份）
               </h2>
             </div>
@@ -1379,13 +1307,11 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
               <button
                 type="button"
                 onClick={toggleVoiceCommandListening}
-                className="px-2.5 h-9 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                style={{
-                  backgroundColor: voiceCmdListening ? 'var(--brand)' : 'var(--bg-soft)',
-                  color: voiceCmdListening ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-secondary)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                className={`px-2.5 h-9 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
+                  voiceCmdListening
+                    ? 'bg-[#91A982] text-white border-[#91A982]'
+                    : 'bg-white text-[#5C6657] border-[#E8EFE3]'
+                }`}
               >
                 {voiceCmdListening ? <Mic className="w-3.5 h-3.5 animate-pulse" /> : <MicOff className="w-3.5 h-3.5" />}
                 <span>{voiceCmdListening ? '监听中' : '语音指令'}</span>
@@ -1397,20 +1323,17 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                   setVoiceGuideOpen(false);
                 }}
                 aria-label="退出语音引导"
-                className="zf-btn-secondary w-9 h-9 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          <div className="h-[3px] w-full" style={{ backgroundColor: 'var(--bg-soft)' }}>
+          <div className="h-[3px] w-full bg-[#E8EFE3]">
             <div
-              className="h-full transition-all duration-300"
-              style={{
-                width: `${((currentStepIdx + 1) / recipe.steps.length) * 100}%`,
-                backgroundColor: 'var(--brand)',
-              }}
+              className="h-full bg-[#91A982] transition-all duration-300"
+              style={{ width: `${((currentStepIdx + 1) / recipe.steps.length) * 100}%` }}
             />
           </div>
 
@@ -1418,15 +1341,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             <div className="space-y-4">
               <div className="flex items-center gap-2.5">
                 <ChefMascot mood={isSpeaking ? 'cheer' : 'happy'} size={42} />
-                <div
-                  className="flex-1 px-3 py-2 text-xs font-medium"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--r-btn)',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
+                <div className="flex-1 px-3 py-2 rounded-[16px] bg-white border border-[#E8EFE3] text-[12px] font-medium text-[#5C6657]">
                   {voiceCmdListening
                     ? lastVoiceTranscript
                       ? `语音指令识别：「${lastVoiceTranscript}」`
@@ -1439,49 +1354,29 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                 </div>
               </div>
 
-              <div className="zf-card p-5 space-y-3">
+              <div className="bg-white rounded-[22px] border border-[#E8EFE3] p-5 space-y-3 shadow-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="zf-num text-xs font-bold" style={{ color: 'var(--brand)' }}>
+                  <div className="zf-num text-xs font-bold text-[#5B7350]">
                     STEP {String(currentStep.stepNumber).padStart(2, '0')}
                   </div>
                   <span
-                    className="text-[10.5px] font-semibold px-2 py-0.5"
-                    style={
+                    className={`text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full ${
                       completedSteps.includes(currentStep.stepNumber)
-                        ? {
-                            backgroundColor: 'var(--success-soft)',
-                            color: 'var(--success)',
-                            borderRadius: 'var(--r-chip)',
-                          }
-                        : {
-                            backgroundColor: 'var(--brand-soft)',
-                            color: 'var(--brand-strong)',
-                            borderRadius: 'var(--r-chip)',
-                          }
-                    }
+                        ? 'bg-[#E8EFE3] text-[#5B7350]'
+                        : 'bg-[#FDF1E8] text-[#C8643B]'
+                    }`}
                   >
                     {completedSteps.includes(currentStep.stepNumber) ? '已完成' : '当前进行中'}
                   </span>
                 </div>
 
-                <h3 className="zf-display text-lg font-bold leading-snug" style={{ color: 'var(--text-primary)' }}>
+                <h3 className="text-[18px] font-bold text-[#42483F] leading-snug">
                   {currentStep.title}
                 </h3>
-                <p className="text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                  {currentStep.detail}
-                </p>
+                <p className="text-[15.5px] text-[#5C6657] leading-relaxed">{currentStep.detail}</p>
 
                 {currentStep.warning && (
-                  <div
-                    className="p-3 flex items-start gap-2"
-                    style={{
-                      backgroundColor: 'var(--danger-soft)',
-                      border: '1px solid var(--danger)',
-                      borderLeftWidth: '3px',
-                      borderRadius: 'var(--r-chip)',
-                      color: 'var(--danger)',
-                    }}
-                  >
+                  <div className="p-3 rounded-[14px] bg-[#FCECE8] border border-[#D96B52]/40 text-[#B84A32] flex items-start gap-2">
                     <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
                     <div className="text-xs font-bold leading-relaxed">
                       安全风险提醒：{currentStep.warning}
@@ -1490,39 +1385,25 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                 )}
 
                 {currentStep.tip && (
-                  <div
-                    className="p-3 text-xs leading-relaxed"
-                    style={{
-                      backgroundColor: 'var(--bg-soft)',
-                      borderLeft: '2px solid var(--accent)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    <strong style={{ color: 'var(--text-primary)' }}>贴士：</strong>
+                  <div className="p-3 rounded-[14px] bg-[#F7EFE8]/85 border-l-[3px] border-[#E99A68] text-xs text-[#687063] leading-relaxed">
+                    <strong className="text-[#42483F]">贴士：</strong>
                     {currentStep.tip}
                   </div>
                 )}
               </div>
 
               {/* 自动标记完成的步骤倒计时器 */}
-              <div className="zf-card p-3.5 flex items-center justify-between gap-3">
+              <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-3.5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <div
-                    className="w-10 h-10 flex items-center justify-center"
-                    style={{
-                      backgroundColor: 'var(--bg-soft)',
-                      color: 'var(--brand)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--r-btn)',
-                    }}
-                  >
+                  <div className="w-10 h-10 rounded-[14px] bg-[#E8EFE3] text-[#5B7350] flex items-center justify-center">
                     <Timer className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="zf-eyebrow">AUTO-COMPLETE TIMER</div>
+                    <div className="text-[10px] font-semibold text-[#8A9185]">步骤自动倒计时</div>
                     <div
-                      className="zf-num text-xl font-bold leading-tight mt-0.5"
-                      style={{ color: timerSec === 0 ? 'var(--success)' : 'var(--text-primary)' }}
+                      className={`zf-num text-xl font-bold leading-tight mt-0.5 ${
+                        timerSec === 0 ? 'text-[#5B7350]' : 'text-[#42483F]'
+                      }`}
                     >
                       {formatTimer(timerSec)}
                     </div>
@@ -1538,46 +1419,39 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                       setTimerSec(currentStep.durationSec ?? 60);
                     }}
                     aria-label="重置计时"
-                    className="zf-btn-secondary w-10 h-10 flex items-center justify-center cursor-pointer"
+                    className="w-10 h-10 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={timerRunning ? handlePauseTimer : handleStartVoiceTimer}
-                    className={`px-4 h-10 text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-                      timerRunning ? 'zf-btn-secondary' : 'zf-btn-primary'
-                    }`}
-                    style={
+                    className={`px-4 h-10 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                       timerRunning
-                        ? { backgroundColor: 'var(--danger-soft)', color: 'var(--danger)', borderColor: 'var(--danger)' }
-                        : undefined
-                    }
+                        ? 'bg-[#FCECE8] text-[#C8643B] border border-[#D96B52]/40'
+                        : 'bg-[#91A982] text-white'
+                    }`}
                   >
                     {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    {timerRunning ? '暂停计时' : '开始自动计时'}
+                    <span>{timerRunning ? '暂停计时' : '开始自动计时'}</span>
                   </button>
                 </div>
               </div>
             </div>
           </div>
 
-          <div
-            className="shrink-0 p-4 pb-safe border-t space-y-2.5"
-            style={headerStyle}
-          >
+          <div className="shrink-0 p-4 pb-safe bg-[#FAFAF6] border-t border-[#E8EFE3] space-y-2.5">
             <button
               type="button"
               onClick={() => (isSpeaking ? stopSpeech() : speakStep(currentStepIdx))}
-              className="zf-btn-secondary w-full py-3.5 text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-              style={{
-                backgroundColor: isSpeaking ? 'var(--accent-soft)' : 'var(--brand-soft)',
-                borderColor: 'var(--brand)',
-                color: 'var(--brand-strong)',
-              }}
+              className={`w-full py-3 rounded-full text-sm font-bold flex items-center justify-center gap-2 cursor-pointer border ${
+                isSpeaking
+                  ? 'bg-[#FDF1E8] border-[#E99A68] text-[#C8643B]'
+                  : 'bg-[#E8EFE3] border-[#91A982]/40 text-[#42483F]'
+              }`}
             >
               {isSpeaking ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-              {isSpeaking ? '停止朗读' : '朗读本步'}
+              <span>{isSpeaking ? '停止朗读' : '朗读本步'}</span>
             </button>
 
             <div className="grid grid-cols-2 gap-3">
@@ -1585,10 +1459,10 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                 type="button"
                 disabled={currentStepIdx === 0}
                 onClick={() => handleGoStep(currentStepIdx - 1, { autoSpeak: true })}
-                className="zf-btn-secondary py-4 text-sm font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                className="py-3.5 rounded-full bg-white border border-[#E8EFE3] text-[#42483F] text-sm font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
               >
                 <ChevronLeft className="w-5 h-5" />
-                上一步
+                <span>上一步</span>
               </button>
 
               {currentStepIdx < recipe.steps.length - 1 ? (
@@ -1598,18 +1472,19 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
                     markStepCompleted(currentStep.stepNumber);
                     handleGoStep(currentStepIdx + 1, { autoSpeak: true });
                   }}
-                  className="zf-btn-primary py-4 text-sm font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  className="py-3.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-sm font-bold flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  下一步
+                  <span>下一步</span>
                   <ChevronRight className="w-5 h-5" />
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handleFinishDish}
-                  className="zf-btn-primary py-4 text-sm font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  className="py-3.5 rounded-full bg-[#E99A68] hover:bg-[#e18d58] text-white text-sm font-bold flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  完成这道菜
+                  <CheckCircle2 className="w-5 h-5" />
+                  <span>完成出锅打卡</span>
                 </button>
               )}
             </div>

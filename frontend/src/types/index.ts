@@ -3,6 +3,7 @@
 export type ThemeTone = 'modern' | 'warm' | 'cool';
 
 export type ThemeId =
+  | 'chef-sage'
   | 'modern-glass-light'
   | 'modern-glass-dark'
   | 'warm-caramel'
@@ -10,7 +11,7 @@ export type ThemeId =
   | 'warm-butter'
   | 'cool-seasalt';
 
-export type UiStyleId = 'modern' | 'editorial' | 'architectural' | 'swiss';
+export type UiStyleId = 'chef' | 'modern' | 'editorial' | 'architectural' | 'swiss';
 
 export interface UiStyleMeta {
   id: UiStyleId;
@@ -130,10 +131,13 @@ export interface RecipeIngredient {
   name: string;
   baseAmount: number; // 对应 baseServings 的基准量
   unit: string; // 标准单位，如 g / 个 / ml
-  friendlyUnit: string; // 新手直观单位，如 瓷勺 / 汤匙 / 瓣 / 颗 / 中等个
+  friendlyUnit: string; // 新手直观单位，如 小勺 / 大勺 / 瓷勺 / 瓣 / 颗 / 中等个
   friendlyPerBase: number; // 基准人数下的直观数量，如 0.5 瓷勺
   isSeasoning?: boolean;
   note?: string;
+  spoonCount?: number; // 调料勺子图示数量（用于双标注展示）
+  spoonType?: 'tsp' | 'tbsp'; // tsp: 小勺(盐勺约3-5g), tbsp: 大勺(瓷勺约10-15ml/g)
+  gramHint?: string; // 完整双标注提示，如 1小勺（约3g）
 }
 
 export interface RecipeStep {
@@ -173,7 +177,7 @@ export interface Recipe {
   chefTip: string;
 }
 
-export type IngredientCategory = '鲜蔬' | '肉蛋' | '水产' | '主食' | '调料';
+export type IngredientCategory = '鲜蔬' | '水果' | '肉蛋' | '水产' | '主食' | '调料';
 
 export interface Ingredient {
   id: string;
@@ -334,6 +338,7 @@ export interface CreativeItem {
   learners: number;
   tags: string[];
   recipeId?: string;
+  videoUrl?: string;
 }
 
 export type SeasonType = '春' | '夏' | '秋' | '冬';
@@ -462,6 +467,26 @@ export interface FavoriteBucket {
   mealPlans: string[]; // DailyMealPlan.id
 }
 
+export interface DirectMessage {
+  id: string;
+  peerName: string;
+  peerAvatar?: string;
+  sender: 'me' | 'peer';
+  content: string;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface DirectMessageThread {
+  peerName: string;
+  peerAvatar: string;
+  peerColor: string;
+  lastMessage: string;
+  lastTime: string;
+  unreadCount: number;
+  messages: DirectMessage[];
+}
+
 export interface CheckInRecord {
   id: string;
   recipeId: string;
@@ -470,6 +495,8 @@ export interface CheckInRecord {
   imageUrl?: string;
   note: string;
   moodEmoji: string;
+  moodId?: string;
+  moodLabel?: string;
   createdAt: string;
 }
 
@@ -504,7 +531,11 @@ export type RouteView =
   | { name: 'seasonal' }
   | { name: 'cooking-game'; initialIngredientNames?: string[] }
   | { name: 'recipe-learn'; recipeId: string; servings?: number }
-  | { name: 'assistant'; initialPrompt?: string };
+  | { name: 'assistant'; initialPrompt?: string }
+  | { name: 'messages'; peerName?: string }
+  | { name: 'city-picker' };
+
+export type AppRoute = RouteView;
 
 export interface ToastMessage {
   id: string;
@@ -568,6 +599,7 @@ export interface HydratedAppState {
   restaurants: RestaurantSpot[];
   posts: CommunityPost[];
   notifications: NotificationItem[];
+  dmThreads?: DirectMessageThread[];
   cart: CartItem[];
   orders: OrderItem[];
   drafts: DraftItem[];

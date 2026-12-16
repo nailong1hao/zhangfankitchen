@@ -10,6 +10,7 @@ import type {
   CommunityPost,
   CreativeItem,
   DailyMealPlan,
+  DirectMessageThread,
   DraftItem,
   FavoriteBucket,
   FitnessGoalType,
@@ -39,6 +40,7 @@ export interface SeedCatalog {
   INITIAL_FRIDGE_ITEMS: FridgeItem[];
   INITIAL_CHALLENGES: Challenge[];
   INITIAL_CREATIVES: CreativeItem[];
+  INITIAL_DM_THREADS?: DirectMessageThread[];
   INITIAL_SEASONAL_DISHES: SeasonalDish[];
   INITIAL_RESTAURANTS: RestaurantSpot[];
   INITIAL_POSTS: CommunityPost[];
@@ -116,118 +118,343 @@ const DEMO_LIKES: FavoriteBucket = {
   mealPlans: [],
 };
 
-export function seedCatalogAndDemoIfNeeded(db: SqlDb): void {
+const CURRENT_CATALOG_VERSION = '2';
+
+const FALLBACK_DM_THREADS: DirectMessageThread[] = [
+  {
+    peerName: '厨房新手阿糯',
+    peerAvatar: '🐣',
+    peerColor: '#FDF1E8',
+    lastMessage: '你放白糖是 1 小勺（约 5g）吗？我昨天试了真的巨下饭！',
+    lastTime: '15分钟前',
+    unreadCount: 1,
+    messages: [
+      {
+        id: 'dm-seed-1',
+        peerName: '厨房新手阿糯',
+        peerAvatar: '🐣',
+        sender: 'peer',
+        content: '嗨！看你也在做番茄炒蛋～你放白糖是 1 小勺（约 5g）吗？我昨天试了真的巨下饭！',
+        createdAt: '15分钟前',
+        read: false,
+      },
+    ],
+  },
+  {
+    peerName: '橘子汽水',
+    peerAvatar: '🍊',
+    peerColor: '#FDEFD9',
+    lastMessage: '对对！下次打算再试试秋梨桂花茶，做好拍给你看～',
+    lastTime: '42分钟前',
+    unreadCount: 1,
+    messages: [
+      {
+        id: 'dm-seed-2',
+        peerName: '橘子汽水',
+        peerAvatar: '🍊',
+        sender: 'peer',
+        content: '昨晚试了你收藏的贝贝南瓜烤板栗，出炉满屋子香甜味！',
+        createdAt: '1小时前',
+        read: true,
+      },
+      {
+        id: 'dm-seed-3',
+        peerName: '橘子汽水',
+        peerAvatar: '🍊',
+        sender: 'me',
+        content: '哈哈太棒了，边角烤到微焦最好吃～',
+        createdAt: '48分钟前',
+        read: true,
+      },
+      {
+        id: 'dm-seed-4',
+        peerName: '橘子汽水',
+        peerAvatar: '🍊',
+        sender: 'peer',
+        content: '对对！下次打算再试试秋梨桂花茶，做好拍给你看～',
+        createdAt: '42分钟前',
+        read: false,
+      },
+    ],
+  },
+  {
+    peerName: '苏苏烘焙',
+    peerAvatar: '🍰',
+    peerColor: '#E8EFE3',
+    lastMessage: '最近在研究无花果开心果乳酪挞，有空一起打卡呀！',
+    lastTime: '昨天',
+    unreadCount: 0,
+    messages: [
+      {
+        id: 'dm-seed-5',
+        peerName: '苏苏烘焙',
+        peerAvatar: '🍰',
+        sender: 'peer',
+        content: '欢迎交流低糖甜品配方呀～最近在研究无花果开心果乳酪挞，有空一起打卡呀！',
+        createdAt: '昨天',
+        read: true,
+      },
+    ],
+  },
+];
+
+export function seedStarterDirectMessages(db: SqlDb, userId: string): void {
+  const existing = db
+    .prepare('SELECT COUNT(*) AS c FROM direct_messages WHERE user_id = ?;')
+    .get(userId) as { c: number } | undefined;
+  if (Number(existing?.c ?? 0) > 0) return;
+
+  const catalog = getSeedCatalog();
+  const threads =
+    catalog.INITIAL_DM_THREADS && catalog.INITIAL_DM_THREADS.length > 0
+      ? catalog.INITIAL_DM_THREADS
+      : FALLBACK_DM_THREADS;
+
+  const stmt = db.prepare(
+    `INSERT OR REPLACE INTO direct_messages (
+      id, user_id, peer_name, peer_avatar, peer_color, sender, content, created_at, read, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+  );
+
+  let order = 0;
+  for (const thread of threads) {
+    for (const msg of thread.messages) {
+      stmt.run(
+        msg.id,
+        userId,
+        thread.peerName,
+        thread.peerAvatar,
+        thread.peerColor,
+        msg.sender,
+        msg.content,
+        msg.createdAt,
+        msg.read ? 1 : 0,
+        order++
+      );
+    }
+  }
+}
+
+function syncSystemIngredients(db: SqlDb, catalog: SeedCatalog): void {
+  const ingStmt = db.prepare(
+    `INSERT OR REPLACE INTO ingredients (
+      id, user_id, name, category, emoji, default_shelf_days, unit,
+      nutrition_hint, related_recipe_ids_json, is_custom, sort_order
+    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 0, ?);`
+  );
+  catalog.INITIAL_INGREDIENTS.forEach((item, idx) => {
+    ingStmt.run(
+      item.id,
+      item.name,
+      item.category,
+      item.emoji,
+      item.defaultShelfDays,
+      item.unit,
+      item.nutritionHint,
+      JSON.stringify(item.relatedRecipeIds ?? []),
+      idx
+    );
+  });
+}
+
+function syncSystemRecipes(db: SqlDb, catalog: SeedCatalog): void {
+  const recipeStmt = db.prepare(
+    `INSERT OR REPLACE INTO recipes (
+      id, name, subtitle, art, calories, protein, carbs, fat,
+      cook_time, difficulty, cook_method, audience_json, flavors_json,
+      spice_level, moods_json, base_servings, tags_json, likes, cooked_count,
+      is_seasonal, city, chef_tip, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+  );
+  const delIngStmt = db.prepare('DELETE FROM recipe_ingredients WHERE recipe_id = ?;');
+  const delStepStmt = db.prepare('DELETE FROM recipe_steps WHERE recipe_id = ?;');
+  const rIngStmt = db.prepare(
+    `INSERT INTO recipe_ingredients (
+      recipe_id, sort_order, name, base_amount, unit,
+      friendly_unit, friendly_per_base, is_seasoning, note,
+      spoon_count, spoon_type, gram_hint
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+  );
+  const rStepStmt = db.prepare(
+    `INSERT INTO recipe_steps (
+      recipe_id, step_number, title, detail, brief, duration_sec, warning, tip
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`
+  );
+
+  catalog.INITIAL_RECIPES.forEach((recipe, rIdx) => {
+    recipeStmt.run(
+      recipe.id,
+      recipe.name,
+      recipe.subtitle,
+      recipe.art,
+      recipe.calories,
+      recipe.protein,
+      recipe.carbs,
+      recipe.fat,
+      recipe.cookTime,
+      recipe.difficulty,
+      recipe.cookMethod,
+      JSON.stringify(recipe.audience ?? []),
+      JSON.stringify(recipe.flavors ?? []),
+      recipe.spiceLevel,
+      JSON.stringify(recipe.moods ?? []),
+      recipe.baseServings,
+      JSON.stringify(recipe.tags ?? []),
+      recipe.likes,
+      recipe.cookedCount,
+      recipe.isSeasonal ? 1 : 0,
+      recipe.city ?? null,
+      recipe.chefTip,
+      rIdx
+    );
+    delIngStmt.run(recipe.id);
+    delStepStmt.run(recipe.id);
+    recipe.ingredients.forEach((ing, iIdx) => {
+      rIngStmt.run(
+        recipe.id,
+        iIdx,
+        ing.name,
+        ing.baseAmount,
+        ing.unit,
+        ing.friendlyUnit,
+        ing.friendlyPerBase,
+        ing.isSeasoning ? 1 : 0,
+        ing.note ?? null,
+        ing.spoonCount ?? null,
+        ing.spoonType ?? null,
+        ing.gramHint ?? null
+      );
+    });
+    recipe.steps.forEach((step) => {
+      rStepStmt.run(
+        recipe.id,
+        step.stepNumber,
+        step.title,
+        step.detail,
+        step.brief,
+        step.durationSec ?? null,
+        step.warning ?? null,
+        step.tip ?? null
+      );
+    });
+  });
+}
+
+function syncSystemCreatives(db: SqlDb, catalog: SeedCatalog): void {
+  const crStmt = db.prepare(
+    `INSERT OR REPLACE INTO creatives (
+      id, created_by_user_id, category, sub_category, title, author, author_avatar, summary,
+      ingredients_json, steps_json, art, is_paid, price,
+      likes, learners, tags_json, recipe_id, video_url, sort_order
+    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+  );
+  catalog.INITIAL_CREATIVES.forEach((c, idx) => {
+    crStmt.run(
+      c.id,
+      c.category,
+      c.subCategory ?? null,
+      c.title,
+      c.author,
+      c.authorAvatar,
+      c.summary,
+      JSON.stringify(c.ingredients ?? []),
+      JSON.stringify(c.steps ?? []),
+      c.art,
+      c.isPaid ? 1 : 0,
+      c.price ?? null,
+      c.likes,
+      c.learners,
+      JSON.stringify(c.tags ?? []),
+      c.recipeId ?? null,
+      c.videoUrl ?? null,
+      idx
+    );
+  });
+}
+
+export function seedCatalogAndDemoIfNeeded(db: SqlDb): boolean {
   const seededRow = db
     .prepare("SELECT value FROM app_meta WHERE key = 'catalog_seeded' LIMIT 1;")
     .get() as { value: string } | undefined;
 
   if (seededRow?.value === '1') {
+    let changed = false;
     const demoExists = db
       .prepare("SELECT id FROM users WHERE username = 'demo' LIMIT 1;")
       .get() as { id: string } | undefined;
     if (!demoExists) {
       createDemoUser(db);
+      changed = true;
     }
-    return;
+
+    const versionRow = db
+      .prepare("SELECT value FROM app_meta WHERE key = 'catalog_version' LIMIT 1;")
+      .get() as { value: string } | undefined;
+
+    if (versionRow?.value !== CURRENT_CATALOG_VERSION) {
+      const catalog = getSeedCatalog();
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        syncSystemIngredients(db, catalog);
+        syncSystemRecipes(db, catalog);
+        syncSystemCreatives(db, catalog);
+
+        // 为已有打卡记录回填心情标识与标签
+        db.prepare(
+          `UPDATE check_ins
+             SET mood_id = CASE mood_emoji
+               WHEN '😄' THEN 'happy'
+               WHEN '😌' THEN 'calm'
+               WHEN '😮‍💨' THEN 'tired'
+               WHEN '🥺' THEN 'sad'
+               WHEN '😤' THEN 'anxious'
+               ELSE 'happy'
+             END,
+             mood_label = CASE mood_emoji
+               WHEN '😄' THEN '开心'
+               WHEN '😌' THEN '平静'
+               WHEN '😮‍💨' THEN '疲惫'
+               WHEN '🥺' THEN '低落'
+               WHEN '😤' THEN '烦躁'
+               ELSE '开心'
+             END
+           WHERE mood_id IS NULL OR mood_id = '';`
+        ).run();
+
+        // 为所有已有真实用户补齐初始私信会话
+        const users = db
+          .prepare("SELECT id FROM users WHERE password_hash != '!locked-npc';")
+          .all() as Array<{ id: string }>;
+        for (const u of users) {
+          seedStarterDirectMessages(db, String(u.id));
+        }
+
+        db.prepare(
+          "INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES ('catalog_version', ?, ?);"
+        ).run(CURRENT_CATALOG_VERSION, nowIso());
+        db.exec('COMMIT;');
+        changed = true;
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK;');
+        } catch {
+          // ignore
+        }
+        throw err;
+      }
+    }
+
+    return changed;
   }
 
   const catalog = getSeedCatalog();
   db.exec('BEGIN IMMEDIATE;');
   try {
-    // 1. 系统食材（252+）
-    const ingStmt = db.prepare(
-      `INSERT OR REPLACE INTO ingredients (
-        id, user_id, name, category, emoji, default_shelf_days, unit,
-        nutrition_hint, related_recipe_ids_json, is_custom, sort_order
-      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 0, ?);`
-    );
-    catalog.INITIAL_INGREDIENTS.forEach((item, idx) => {
-      ingStmt.run(
-        item.id,
-        item.name,
-        item.category,
-        item.emoji,
-        item.defaultShelfDays,
-        item.unit,
-        item.nutritionHint,
-        JSON.stringify(item.relatedRecipeIds ?? []),
-        idx
-      );
-    });
+    // 1. 系统食材（含新增水果分类，264+）
+    syncSystemIngredients(db, catalog);
 
-    // 2. 食谱 + 用料 + 步骤
-    const recipeStmt = db.prepare(
-      `INSERT OR REPLACE INTO recipes (
-        id, name, subtitle, art, calories, protein, carbs, fat,
-        cook_time, difficulty, cook_method, audience_json, flavors_json,
-        spice_level, moods_json, base_servings, tags_json, likes, cooked_count,
-        is_seasonal, city, chef_tip, sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
-    );
-    const rIngStmt = db.prepare(
-      `INSERT INTO recipe_ingredients (
-        recipe_id, sort_order, name, base_amount, unit,
-        friendly_unit, friendly_per_base, is_seasoning, note
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`
-    );
-    const rStepStmt = db.prepare(
-      `INSERT INTO recipe_steps (
-        recipe_id, step_number, title, detail, brief, duration_sec, warning, tip
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`
-    );
-
-    catalog.INITIAL_RECIPES.forEach((recipe, rIdx) => {
-      recipeStmt.run(
-        recipe.id,
-        recipe.name,
-        recipe.subtitle,
-        recipe.art,
-        recipe.calories,
-        recipe.protein,
-        recipe.carbs,
-        recipe.fat,
-        recipe.cookTime,
-        recipe.difficulty,
-        recipe.cookMethod,
-        JSON.stringify(recipe.audience ?? []),
-        JSON.stringify(recipe.flavors ?? []),
-        recipe.spiceLevel,
-        JSON.stringify(recipe.moods ?? []),
-        recipe.baseServings,
-        JSON.stringify(recipe.tags ?? []),
-        recipe.likes,
-        recipe.cookedCount,
-        recipe.isSeasonal ? 1 : 0,
-        recipe.city ?? null,
-        recipe.chefTip,
-        rIdx
-      );
-      recipe.ingredients.forEach((ing, iIdx) => {
-        rIngStmt.run(
-          recipe.id,
-          iIdx,
-          ing.name,
-          ing.baseAmount,
-          ing.unit,
-          ing.friendlyUnit,
-          ing.friendlyPerBase,
-          ing.isSeasoning ? 1 : 0,
-          ing.note ?? null
-        );
-      });
-      recipe.steps.forEach((step) => {
-        rStepStmt.run(
-          recipe.id,
-          step.stepNumber,
-          step.title,
-          step.detail,
-          step.brief,
-          step.durationSec ?? null,
-          step.warning ?? null,
-          step.tip ?? null
-        );
-      });
-    });
+    // 2. 食谱 + 用料 + 步骤（含调料勺子 + 克数双标注）
+    syncSystemRecipes(db, catalog);
 
     // 3. 视频目录
     const videoStmt = db.prepare(
@@ -279,34 +506,7 @@ export function seedCatalogAndDemoIfNeeded(db: SqlDb): void {
     });
 
     // 5. 创意广场
-    const crStmt = db.prepare(
-      `INSERT OR REPLACE INTO creatives (
-        id, created_by_user_id, category, sub_category, title, author, author_avatar, summary,
-        ingredients_json, steps_json, art, is_paid, price,
-        likes, learners, tags_json, recipe_id, sort_order
-      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
-    );
-    catalog.INITIAL_CREATIVES.forEach((c, idx) => {
-      crStmt.run(
-        c.id,
-        c.category,
-        c.subCategory ?? null,
-        c.title,
-        c.author,
-        c.authorAvatar,
-        c.summary,
-        JSON.stringify(c.ingredients ?? []),
-        JSON.stringify(c.steps ?? []),
-        c.art,
-        c.isPaid ? 1 : 0,
-        c.price ?? null,
-        c.likes,
-        c.learners,
-        JSON.stringify(c.tags ?? []),
-        c.recipeId ?? null,
-        idx
-      );
-    });
+    syncSystemCreatives(db, catalog);
 
     // 6. 时令风味与好店
     const sdStmt = db.prepare(
@@ -398,8 +598,12 @@ export function seedCatalogAndDemoIfNeeded(db: SqlDb): void {
     db.prepare(
       "INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES ('catalog_seeded', '1', ?);"
     ).run(nowIso());
+    db.prepare(
+      "INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES ('catalog_version', ?, ?);"
+    ).run(CURRENT_CATALOG_VERSION, nowIso());
 
     db.exec('COMMIT;');
+    return true;
   } catch (err) {
     try {
       db.exec('ROLLBACK;');
@@ -606,15 +810,31 @@ export function seedUserStarterData(
     );
   }
 
+  // Starter direct messages (私信)
+  seedStarterDirectMessages(db, userId);
+
   // Demo extras: check-ins, drafts, challenge joins, favorites/likes
   if (options.isDemo) {
     const chkStmt = db.prepare(
       `INSERT OR REPLACE INTO check_ins (
-        id, user_id, recipe_id, recipe_name, art, image_url, note, mood_emoji, created_at, sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+        id, user_id, recipe_id, recipe_name, art, image_url, note, mood_emoji, mood_id, mood_label, created_at, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
     );
     catalog.INITIAL_CHECKINS.forEach((c, idx) => {
-      chkStmt.run(c.id, userId, c.recipeId, c.recipeName, c.art, c.imageUrl ?? null, c.note, c.moodEmoji, c.createdAt, idx);
+      chkStmt.run(
+        c.id,
+        userId,
+        c.recipeId,
+        c.recipeName,
+        c.art,
+        c.imageUrl ?? null,
+        c.note,
+        c.moodEmoji,
+        c.moodId ?? 'happy',
+        c.moodLabel ?? '开心',
+        c.createdAt,
+        idx
+      );
     });
 
     const draftStmt = db.prepare(
@@ -677,6 +897,7 @@ export function resetUserPersonalData(db: SqlDb, userId: string, username: strin
     'favorites_likes',
     'chat_messages',
     'notifications',
+    'direct_messages',
   ];
   for (const tbl of userTables) {
     db.prepare(`DELETE FROM ${tbl} WHERE user_id = ?;`).run(userId);

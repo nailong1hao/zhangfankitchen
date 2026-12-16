@@ -14,6 +14,7 @@ import {
   RotateCcw,
   ScanBarcode,
   Search,
+  Send,
   ShoppingBasket,
   Sparkles,
   Trash2,
@@ -24,17 +25,44 @@ import { COMMON_UNIT_OPTIONS, inferIngredientCategory } from '../data/mockData';
 import { IngredientRecipeModal } from '../components/kitchen/IngredientRecipeModal';
 import type { FridgeItem, Ingredient, IngredientCategory } from '../types';
 
-const CATEGORIES: Array<'全部' | IngredientCategory> = ['全部', '鲜蔬', '肉蛋', '水产', '主食', '调料'];
-const ALL_INGREDIENT_CATEGORIES: IngredientCategory[] = ['鲜蔬', '肉蛋', '水产', '主食', '调料'];
+const VEGETABLE_BASKET_IMG = '/assets/chef/image_0077c50c.png';
+
+const CATEGORIES: Array<'全部' | IngredientCategory> = [
+  '全部',
+  '鲜蔬',
+  '水果',
+  '肉蛋',
+  '水产',
+  '主食',
+  '调料',
+];
+const ALL_INGREDIENT_CATEGORIES: IngredientCategory[] = [
+  '鲜蔬',
+  '水果',
+  '肉蛋',
+  '水产',
+  '主食',
+  '调料',
+];
 const SHELF_QUICK_TICKS = [1, 3, 7, 14, 30] as const;
 const LIBRARY_PAGE_SIZE = 48;
 
 const CATEGORY_EMOJI_MAP: Record<IngredientCategory, string> = {
   鲜蔬: '🥬',
+  水果: '🍎',
   肉蛋: '🥩',
   水产: '🐟',
   主食: '🍚',
   调料: '🫙',
+};
+
+const CATEGORY_BADGE_STYLE: Record<IngredientCategory, string> = {
+  鲜蔬: 'bg-[#E8EFE3] text-[#5B7350]',
+  水果: 'bg-[#FDF1E8] text-[#C8643B]',
+  肉蛋: 'bg-[#F8EAE6] text-[#B85440]',
+  水产: 'bg-[#E6F0F3] text-[#456D7A]',
+  主食: 'bg-[#F6F1E2] text-[#8B6F36]',
+  调料: 'bg-[#EFECE6] text-[#6B6254]',
 };
 
 // 动态本地日期工具（彻底杜绝硬编码日期）
@@ -68,7 +96,7 @@ function computeRemainingDaysFromProdDate(prodDateStr: string, shelfLifeDays: nu
   return Math.max(1, shelfLifeDays - passed);
 }
 
-// Web Speech API 轻量类型声明（兼容无 DOM 语音类型环境）
+// Web Speech API 轻量类型声明
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
 }
@@ -117,10 +145,10 @@ interface ParsedVoiceDraft {
 }
 
 const VOICE_EXAMPLE_PHRASES: string[] = [
-  '买了两根黄瓜和一盒鸡蛋',
+  '买了两个苹果、一盒草莓和两根黄瓜',
   '刚买了三个番茄、一把菠菜和一块鸡胸肉',
   '买了一袋燕麦片和一瓶生抽',
-  '买了两条鲈鱼放两天',
+  '买了雪梨和无花果放四天',
 ];
 
 const SCAN_AND_PHOTO_PRESETS: Array<{
@@ -135,6 +163,14 @@ const SCAN_AND_PHOTO_PRESETS: Array<{
 }> = [
   {
     mode: 'photo',
+    label: '拍照识别：新鲜雪梨',
+    name: '雪梨',
+    unitTag: '3 个',
+    remainingDays: 7,
+    inputType: 'fresh',
+  },
+  {
+    mode: 'photo',
     label: '拍照识别：新鲜牛油果',
     name: '牛油果',
     unitTag: '2 个',
@@ -147,14 +183,6 @@ const SCAN_AND_PHOTO_PRESETS: Array<{
     name: '西兰花',
     unitTag: '1 份',
     remainingDays: 4,
-    inputType: 'fresh',
-  },
-  {
-    mode: 'photo',
-    label: '拍照识别：新鲜鲈鱼',
-    name: '鲈鱼',
-    unitTag: '1 条',
-    remainingDays: 2,
     inputType: 'fresh',
   },
   {
@@ -244,7 +272,6 @@ function parseVoiceTranscriptToDrafts(
       .replace(/^(?:又|还|再)?(?:买了|买回来|买回|放进|存入|加)/, '')
       .trim();
 
-    // 提取口语保质期，如 "放两天" / "放3天" / "保质期7天"
     let explicitDays: number | null = null;
     const daysMatch = working.match(/(?:放|存|保质期|保鲜)\s*(\d+|[一二两三四五六七八九十]+)\s*天/);
     if (daysMatch) {
@@ -255,7 +282,6 @@ function parseVoiceTranscriptToDrafts(
       working = working.replace(daysMatch[0], '').trim();
     }
 
-    // 提取轻量份量单位，如 "两根" / "一盒" / "2个"
     let unitTag: string | undefined;
     const qtyMatch = working.match(
       /(\d+(?:\.\d+)?|[一二两俩三四五六七八九十半]+)\s*(份|个|颗|只|朵|根|把|块|盒|袋|包|瓶|斤|克|g|G|条|罐)/
@@ -267,7 +293,6 @@ function parseVoiceTranscriptToDrafts(
       working = working.replace(qtyMatch[0], '').trim();
     }
 
-    // 清理修饰词
     let name = working
       .replace(/^(?:新鲜|鲜嫩|有机|散装|盒装|袋装|一点|一些|点|些|的)+/, '')
       .replace(/(?:吧|呀|啊|哦|呢|的)$/, '')
@@ -275,7 +300,6 @@ function parseVoiceTranscriptToDrafts(
 
     if (!name) return;
 
-    // 优先尝试匹配食材大全中的标准名
     const exactCatalog = catalog.find((item) => item.name === name);
     const fuzzyCatalog =
       exactCatalog ??
@@ -310,7 +334,6 @@ function parseVoiceTranscriptToDrafts(
 
 export const IngredientsPage: React.FC = () => {
   const {
-    uiStyleId,
     fridgeItems,
     ingredients,
     recipes,
@@ -327,16 +350,22 @@ export const IngredientsPage: React.FC = () => {
     showToast,
   } = useApp();
 
-  const isModernStyle = uiStyleId === 'modern';
-
-  // 顶部双 Tab：我的食材（我的冰箱） | 食材大全
+  // 顶部双 Tab：我的食材 | 食材大全
   const [activeSubTab, setActiveSubTab] = useState<'fridge' | 'library'>('fridge');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'全部' | IngredientCategory>('全部');
   const [onlyExpiring, setOnlyExpiring] = useState(false);
   const [visibleLibraryCount, setVisibleLibraryCount] = useState(LIBRARY_PAGE_SIZE);
 
-  // 半屏食谱快查弹窗
+  // 悬浮菜篮子弹跳微动效
+  const [basketBouncing, setBasketBouncing] = useState(false);
+  const basketBounceTimerRef = useRef<number | null>(null);
+
+  // 底部 AI 对话式快捷录入条（打字 / 语音 / 拍照）
+  const [quickDialogText, setQuickDialogText] = useState('');
+  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 半屏食谱快查弹窗（不限 3 道，展示全部可做菜谱）
   const [recipeModalItem, setRecipeModalItem] = useState<{
     name: string;
     emoji?: string;
@@ -356,7 +385,7 @@ export const IngredientsPage: React.FC = () => {
   const [editUnitTag, setEditUnitTag] = useState('');
   const [showEditUnitPicker, setShowEditUnitPicker] = useState(false);
 
-  // 语音/快速录入抽屉
+  // 语音/拍照/扫码高级录入抽屉
   const [showAddModal, setShowAddModal] = useState(false);
   const [entryTab, setEntryTab] = useState<'voice' | 'photo' | 'scan'>('voice');
   const [addName, setAddName] = useState('');
@@ -393,28 +422,28 @@ export const IngredientsPage: React.FC = () => {
   const [customNutritionHint, setCustomNutritionHint] = useState('');
   const [customAlsoAddFridge, setCustomAlsoAddFridge] = useState(true);
 
-  // 清理语音资源
   useEffect(() => {
     return () => {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
         } catch {
-          // 忽略停止异常
+          // 忽略
         }
       }
       if (simVoiceTimerRef.current) {
         window.clearTimeout(simVoiceTimerRef.current);
       }
+      if (basketBounceTimerRef.current) {
+        window.clearTimeout(basketBounceTimerRef.current);
+      }
     };
   }, []);
 
-  // 切换筛选条件时重置食材大全分批展示条数
   useEffect(() => {
     setVisibleLibraryCount(LIBRARY_PAGE_SIZE);
   }, [searchQuery, selectedCategory, activeSubTab]);
 
-  // 输入食材名称时，实时由系统自动归类 + 匹配默认保质期
   useEffect(() => {
     const clean = addName.trim();
     if (!clean) return;
@@ -435,7 +464,6 @@ export const IngredientsPage: React.FC = () => {
     }
   }, [addName, categoryManualOverride, daysManualOverride]);
 
-  // 自定义食材名称输入时自动归类
   useEffect(() => {
     const clean = customName.trim();
     if (!clean || customCategoryOverride) return;
@@ -443,6 +471,23 @@ export const IngredientsPage: React.FC = () => {
     setCustomCategory(inferred.category);
     setCustomEmoji(inferred.emoji);
   }, [customName, customCategoryOverride]);
+
+  const triggerBasketBounce = () => {
+    setBasketBouncing(true);
+    if (basketBounceTimerRef.current) {
+      window.clearTimeout(basketBounceTimerRef.current);
+    }
+    basketBounceTimerRef.current = window.setTimeout(() => setBasketBouncing(false), 380);
+  };
+
+  const handleToggleBasketWithFeedback = (name: string) => {
+    const alreadyIn = basketNames.includes(name);
+    toggleBasketItem(name);
+    if (!alreadyIn) {
+      triggerBasketBounce();
+    }
+    showToast(alreadyIn ? `已移出菜篮子：${name}` : `已加入菜篮子：${name}`, 'success');
+  };
 
   const expiringItems = useMemo(
     () => fridgeItems.filter((item) => item.remainingDays <= 2),
@@ -530,6 +575,35 @@ export const IngredientsPage: React.FC = () => {
     setSelectedCategory((prev) => (prev === cat ? '全部' : cat));
   };
 
+  // 底部 AI 对话式快捷录入提交（一键解析多食材与水果自动归类）
+  const handleQuickDialogSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = quickDialogText.trim();
+    if (!clean) return;
+    const drafts = parseVoiceTranscriptToDrafts(clean, ingredients);
+    if (drafts.length === 0) {
+      showToast('未识别到具体食材名，试试输入“苹果2个、番茄3个”', 'warning');
+      return;
+    }
+    drafts.forEach((draft) => {
+      const matchedCatalog = ingredients.find((i) => i.name === draft.name);
+      addFridgeItem({
+        ingredientId: matchedCatalog?.id,
+        name: draft.name,
+        category: draft.category,
+        emoji: matchedCatalog?.emoji ?? draft.emoji,
+        quantity: draft.unitTag,
+        remainingDays: Math.max(1, draft.remainingDays),
+        inputType: draft.inputType,
+        productionDate: draft.inputType === 'seasoning' ? getTodayIsoDate() : undefined,
+        shelfLifeDays: draft.inputType === 'seasoning' ? Math.max(30, draft.remainingDays) : undefined,
+      });
+    });
+    const summary = drafts.map((d) => `${d.emoji}${d.name}(${d.category})`).join('、');
+    showToast(`已智能归类录入：${summary}`, 'success');
+    setQuickDialogText('');
+  };
+
   // 打开编辑弹窗（保质期滑动条）
   const openEditModal = (item: FridgeItem) => {
     setEditingItem(item);
@@ -560,13 +634,12 @@ export const IngredientsPage: React.FC = () => {
     setEditingItem(null);
   };
 
-  // 停止语音监听
   const stopVoiceCapture = () => {
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
       } catch {
-        // 忽略停止异常
+        // 忽略
       }
       recognitionRef.current = null;
     }
@@ -582,7 +655,6 @@ export const IngredientsPage: React.FC = () => {
     setShowAddModal(false);
   };
 
-  // 打开语音/快速录入抽屉（默认聚焦语音录入）
   const openAddModal = (initialTab: 'voice' | 'photo' | 'scan' = 'voice') => {
     stopVoiceCapture();
     setEntryTab(initialTab);
@@ -641,13 +713,11 @@ export const IngredientsPage: React.FC = () => {
       return;
     }
 
-    // 多个食材 -> 展示批量预览确认清单
     setVoiceDrafts(parsed);
     setVoiceStatusText(`一次识别出 ${parsed.length} 样食材，已全部自动归类`);
     showToast(`已识别 ${parsed.length} 样食材，确认即可一键存入`, 'success');
   };
 
-  // 启动真实语音识别（不支持或未授权时无缝回退仿真）
   const handleStartVoiceCapture = () => {
     if (isListening) {
       stopVoiceCapture();
@@ -657,7 +727,6 @@ export const IngredientsPage: React.FC = () => {
 
     const SpeechCtor = getSpeechRecognitionCtor();
     if (!SpeechCtor) {
-      // 无原生语音能力时，平滑执行拟真语音波形 + 口语例句识别
       const phrase = VOICE_EXAMPLE_PHRASES[simCounter % VOICE_EXAMPLE_PHRASES.length];
       setSimCounter((c) => c + 1);
       setIsListening(true);
@@ -666,7 +735,7 @@ export const IngredientsPage: React.FC = () => {
       simVoiceTimerRef.current = window.setTimeout(() => {
         setIsListening(false);
         applyParsedVoiceTranscript(phrase);
-      }, 1100);
+      }, 950);
       return;
     }
 
@@ -679,7 +748,7 @@ export const IngredientsPage: React.FC = () => {
 
       recognition.onstart = () => {
         setIsListening(true);
-        setVoiceStatusText('正在聆听… 试试说「买了两根黄瓜和一盒鸡蛋」');
+        setVoiceStatusText('正在聆听… 试试说「买了两个苹果、一盒草莓和两根黄瓜」');
       };
 
       recognition.onresult = (event: SpeechRecognitionEventLike) => {
@@ -694,7 +763,7 @@ export const IngredientsPage: React.FC = () => {
       recognition.onerror = () => {
         setIsListening(false);
         recognitionRef.current = null;
-        setVoiceStatusText('麦克风未授权或环境静音，已为你切换至快捷口语演示（也可直接点下方例句）');
+        setVoiceStatusText('麦克风未授权或环境静音，可直接点击下方口语例句体验');
       };
 
       recognition.onend = () => {
@@ -721,7 +790,7 @@ export const IngredientsPage: React.FC = () => {
     simVoiceTimerRef.current = window.setTimeout(() => {
       setIsListening(false);
       applyParsedVoiceTranscript(phrase);
-    }, 450);
+    }, 420);
   };
 
   const handleConfirmVoiceBatch = () => {
@@ -779,7 +848,7 @@ export const IngredientsPage: React.FC = () => {
         setAddShelfLife(picked.shelfLifeDays);
       }
       showToast(customPhotoHint ? `${customPhotoHint} → ${picked.name}` : picked.label, 'success');
-    }, 550);
+    }, 520);
   };
 
   const computedSeasoningRemaining = useMemo(
@@ -824,10 +893,9 @@ export const IngredientsPage: React.FC = () => {
     closeAddModal();
   };
 
-  // 食材大全：一键加入「我的食材」
   const handleQuickAddCatalogToFridge = (ing: Ingredient) => {
     if (fridgeNameSet.has(ing.name)) {
-      showToast(`「${ing.name}」冰箱已有，可在「我的食材」中拖动调整保质期`, 'info');
+      showToast(`「${ing.name}」冰箱已有，可在「我的食材」中调整保质期`, 'info');
       return;
     }
     const isSeasoning = ing.category === '调料';
@@ -836,14 +904,15 @@ export const IngredientsPage: React.FC = () => {
       name: ing.name,
       category: ing.category,
       emoji: ing.emoji,
-      remainingDays: isSeasoning ? ing.defaultShelfDays : Math.min(30, Math.max(1, ing.defaultShelfDays || 7)),
+      remainingDays: isSeasoning
+        ? ing.defaultShelfDays
+        : Math.min(30, Math.max(1, ing.defaultShelfDays || 7)),
       inputType: isSeasoning ? 'seasoning' : 'fresh',
       productionDate: isSeasoning ? getTodayIsoDate() : undefined,
       shelfLifeDays: isSeasoning ? ing.defaultShelfDays : undefined,
     });
   };
 
-  // 打开自定义添加食材弹窗
   const openCustomIngredientModal = (prefillName = '') => {
     const clean = prefillName.trim();
     setCustomName(clean);
@@ -886,7 +955,9 @@ export const IngredientsPage: React.FC = () => {
         name: created.name,
         category: created.category,
         emoji: created.emoji,
-        remainingDays: isSeasoning ? created.defaultShelfDays : Math.min(30, Math.max(1, created.defaultShelfDays || 7)),
+        remainingDays: isSeasoning
+          ? created.defaultShelfDays
+          : Math.min(30, Math.max(1, created.defaultShelfDays || 7)),
         inputType: isSeasoning ? 'seasoning' : 'fresh',
         productionDate: isSeasoning ? getTodayIsoDate() : undefined,
         shelfLifeDays: isSeasoning ? created.defaultShelfDays : undefined,
@@ -898,191 +969,147 @@ export const IngredientsPage: React.FC = () => {
   const getExpiryMeta = (days: number) => {
     if (days <= 2) {
       return {
-        bg: 'var(--danger-soft)',
-        color: 'var(--danger)',
-        text: days <= 0 ? '今日到期 · 优先吃' : `剩 ${days} 天 · 优先消耗`,
+        cls: 'bg-[#FDF0EA] text-[#C8643B]',
+        text: days <= 0 ? '今日到期' : `剩 ${days} 天 · 优先消耗`,
       };
     }
     if (days <= 5) {
       return {
-        bg: 'var(--accent-soft)',
-        color: 'var(--brand-strong)',
+        cls: 'bg-[#F7EFE8] text-[#A45D41]',
         text: `剩 ${days} 天 · 趁新鲜`,
       };
     }
     return {
-      bg: 'var(--success-soft)',
-      color: 'var(--success)',
+      cls: 'bg-[#E8EFE3] text-[#5B7350]',
       text: `预计保鲜 ${days} 天`,
     };
   };
 
   const getSliderFreshnessHint = (days: number) => {
-    if (days <= 2) return { text: '临期提醒 · 建议尽快做掉', color: 'var(--danger)' };
-    if (days <= 6) return { text: '新鲜期 · 适合近几天吃', color: 'var(--brand-strong)' };
-    return { text: '状态良好 · 可安心存放', color: 'var(--success)' };
+    if (days <= 2) return { text: '临期提醒 · 建议尽快做掉', cls: 'text-[#C8643B]' };
+    if (days <= 6) return { text: '新鲜期 · 适合近几天吃', cls: 'text-[#A45D41]' };
+    return { text: '状态良好 · 可安心存放', cls: 'text-[#5B7350]' };
   };
 
   const remainingLibraryCount = Math.max(0, filteredLibraryItems.length - displayedLibraryItems.length);
 
   return (
-    <div className="relative flex flex-col h-full overflow-hidden" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* 顶部栏：清晰区分「我的食材（我的冰箱）」与「食材大全」 */}
-      <header
-        className="shrink-0 pt-safe px-4 pb-3 border-b"
-        style={
-          isModernStyle
-            ? {
-                backgroundColor: 'var(--glass-bg-strong, var(--bg-card))',
-                backdropFilter: 'blur(var(--glass-blur, 18px)) saturate(175%)',
-                WebkitBackdropFilter: 'blur(var(--glass-blur, 18px)) saturate(175%)',
-                borderColor: 'var(--glass-border, var(--border))',
-              }
-            : {
-                backgroundColor: 'var(--bg-card)',
-                borderColor: 'var(--border)',
-              }
-        }
-      >
-        <div className="pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="zf-eyebrow">MY FRIDGE & INGREDIENT ATLAS</div>
-            {activeSubTab === 'library' && (
-              <button
-                type="button"
-                onClick={() => openCustomIngredientModal(searchQuery)}
-                className="zf-chip px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
-                style={{ color: 'var(--brand-strong)', borderColor: 'var(--brand)' }}
-              >
-                <Plus className="w-3 h-3" />
-                自定义食材
-              </button>
-            )}
-          </div>
-
-          {/* 主切换 Tab */}
-          <div className="flex items-center gap-5 mt-1.5">
+    <div className="relative flex flex-col h-full overflow-hidden bg-[#FAFAF6]">
+      {/* 顶部栏：奶油鼠尾草胶囊切换「我的食材 | 食材大全」+ 搜索 + 含「水果」分类条 */}
+      <header className="shrink-0 pt-safe px-4 pb-3 bg-[#FAFAF6]/95 backdrop-blur-md border-b border-[#E8EFE3] space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex bg-[#E8EFE3] p-1 rounded-full">
             <button
               type="button"
               onClick={() => handleSwitchSubTab('fridge')}
-              className="relative pb-1.5 flex items-center gap-1.5 text-sm font-bold transition-colors cursor-pointer"
-              style={{
-                color: activeSubTab === 'fridge' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
+              className={`px-3.5 py-1.5 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeSubTab === 'fridge'
+                  ? 'bg-white text-[#42483F] shadow-xs'
+                  : 'text-[#687063] hover:text-[#42483F]'
+              }`}
             >
-              <Refrigerator className="w-3.5 h-3.5" strokeWidth={2} />
-              <span className="zf-display">我的食材</span>
-              <span
-                className="text-[10px] font-normal hidden sm:inline"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                我的冰箱
-              </span>
-              <span
-                className="zf-num text-[10px] font-semibold px-1.5 py-0.5 leading-none"
-                style={{
-                  backgroundColor: activeSubTab === 'fridge' ? 'var(--brand-soft)' : 'var(--bg-soft)',
-                  color: activeSubTab === 'fridge' ? 'var(--brand-strong)' : 'var(--text-muted)',
-                  borderRadius: 'var(--r-chip)',
-                }}
-              >
+              <span>我的食材</span>
+              <span className="zf-num text-[10.5px] px-1.5 py-0.2 rounded-full bg-[#E8EFE3]/85 text-[#5B7350]">
                 {fridgeItems.length}
               </span>
-              {activeSubTab === 'fridge' && (
-                <span
-                  className="absolute bottom-0 left-0 right-0 h-[2px]"
-                  style={{ backgroundColor: 'var(--brand)' }}
-                />
-              )}
             </button>
-
             <button
               type="button"
               onClick={() => handleSwitchSubTab('library')}
-              className="relative pb-1.5 flex items-center gap-1.5 text-sm font-bold transition-colors cursor-pointer"
-              style={{
-                color: activeSubTab === 'library' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
+              className={`px-3.5 py-1.5 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeSubTab === 'library'
+                  ? 'bg-white text-[#42483F] shadow-xs'
+                  : 'text-[#687063] hover:text-[#42483F]'
+              }`}
             >
-              <BookOpen className="w-3.5 h-3.5" strokeWidth={2} />
-              <span className="zf-display">食材大全</span>
-              <span
-                className="zf-num text-[10px] font-semibold px-1.5 py-0.5 leading-none"
-                style={{
-                  backgroundColor: activeSubTab === 'library' ? 'var(--brand-soft)' : 'var(--bg-soft)',
-                  color: activeSubTab === 'library' ? 'var(--brand-strong)' : 'var(--text-muted)',
-                  borderRadius: 'var(--r-chip)',
-                }}
-              >
+              <span>食材大全</span>
+              <span className="zf-num text-[10.5px] px-1.5 py-0.2 rounded-full bg-[#E8EFE3]/85 text-[#5B7350]">
                 {ingredients.length}
               </span>
-              {activeSubTab === 'library' && (
-                <span
-                  className="absolute bottom-0 left-0 right-0 h-[2px]"
-                  style={{ backgroundColor: 'var(--brand)' }}
-                />
-              )}
             </button>
           </div>
 
-          {/* 一行轻量三概念分工说明 */}
-          <p className="text-[10px] mt-1.5 truncate" style={{ color: 'var(--text-muted)' }}>
-            我的食材=家里现有 · 食材大全={ingredients.length}+图鉴 · 菜篮子=做菜待选
-          </p>
+          {activeSubTab === 'library' ? (
+            <button
+              type="button"
+              onClick={() => openCustomIngredientModal(searchQuery)}
+              className="px-3 py-1.5 rounded-full bg-white border border-[#91A982]/45 text-[#5B7350] text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#E8EFE3]/60"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>自定义</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAddModal('voice')}
+              className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>详录/扫码</span>
+            </button>
+          )}
         </div>
 
         {/* 搜索框 */}
-        <div className="relative mt-2.5 flex items-center">
-          <Search
-            className="w-3.5 h-3.5 absolute left-3 pointer-events-none"
-            style={{ color: 'var(--text-muted)' }}
-          />
+        <div className="relative flex items-center">
+          <Search className="w-4 h-4 text-[#8A9185] absolute left-3.5 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               activeSubTab === 'fridge'
-                ? '搜索我的冰箱食材，如：番茄、鸡胸肉…'
-                : `搜索 ${ingredients.length}+ 食材大全与营养，如：西兰花、高蛋白…`
+                ? '搜索我的冰箱食材，如：苹果、番茄、鸡胸肉…'
+                : `搜索 ${ingredients.length}+ 食材图鉴，如：雪梨、草莓、无花果…`
             }
-            className="zf-input w-full pl-8 pr-8 py-2 text-xs"
+            className="w-full bg-white border border-[#E8EFE3] rounded-full pl-9 pr-8 py-2 text-[12.5px] text-[#42483F] placeholder:text-[#8A9185] focus:outline-none focus:border-[#91A982]"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="清空搜索"
-              className="absolute right-2.5 p-0.5 cursor-pointer"
-              style={{ color: 'var(--text-muted)' }}
+              className="w-5 h-5 rounded-full bg-[#E8EFE3] text-[#5C6657] flex items-center justify-center absolute right-2.5 cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3 h-3" />
             </button>
           )}
         </div>
 
-        {/* 分类筛选条（支持再次点击取消回「全部」） */}
-        <div className="flex items-center gap-1.5 mt-2.5 overflow-x-auto no-scrollbar">
+        {/* 分类筛选条（含独立「水果」分类） */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {CATEGORIES.map((cat) => {
             const active = selectedCategory === cat;
+            const isFruitTab = cat === '水果';
             return (
               <button
                 key={cat}
                 type="button"
                 onClick={() => handleToggleCategory(cat)}
-                className={`shrink-0 px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                  active ? 'zf-chip-active' : 'zf-chip'
+                className={`shrink-0 px-3 py-1 rounded-full text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  active
+                    ? isFruitTab
+                      ? 'bg-[#E99A68] text-white shadow-xs'
+                      : 'bg-[#42483F] text-white shadow-xs'
+                    : isFruitTab
+                      ? 'bg-[#FDF1E8] text-[#A45D41] hover:bg-[#F7E3D2]'
+                      : 'bg-[#E8EFE3]/85 text-[#5C6657] hover:bg-[#DCE7D5]'
                 }`}
               >
-                {cat}
+                {cat !== '全部' && <span className="text-[11px] leading-none">{CATEGORY_EMOJI_MAP[cat]}</span>}
+                <span>{cat}</span>
               </button>
             );
           })}
         </div>
       </header>
 
-      {/* 主滚动区（底部预留双区单手操作栏空间） */}
-      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-24 space-y-3 no-scrollbar">
+      {/* 主滚动区 */}
+      <div
+        className={`flex-1 overflow-y-auto px-4 pt-3 space-y-3 no-scrollbar ${
+          activeSubTab === 'fridge' ? 'pb-36' : 'pb-28'
+        }`}
+      >
         {activeSubTab === 'fridge' ? (
           <>
             {/* 临期提醒横幅 */}
@@ -1090,34 +1117,24 @@ export const IngredientsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setOnlyExpiring((v) => !v)}
-                className="w-full text-left px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: onlyExpiring ? 'var(--danger)' : 'var(--danger-soft)',
-                  border: 'var(--border-w) solid var(--danger)',
-                  borderLeftWidth: '3px',
-                  borderRadius: 'var(--r-card)',
-                  color: onlyExpiring ? 'var(--text-on-brand, #FFFFFF)' : 'var(--danger)',
-                }}
+                className={`w-full text-left rounded-[16px] px-3.5 py-2.5 border flex items-center justify-between gap-2.5 cursor-pointer transition-colors ${
+                  onlyExpiring
+                    ? 'bg-[#FDF0EA] border-[#E99A68] text-[#A45D41]'
+                    : 'bg-[#F7EFE8] border-[#E99A68]/35 text-[#A45D41]'
+                }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.9} />
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-[#E99A68] shrink-0" />
                   <div className="min-w-0">
-                    <div className="zf-num text-xs font-bold">
-                      有 {expiringItems.length} 样食材临近保质期
+                    <div className="zf-num text-[12.5px] font-bold">
+                      注意：{expiringItems.length} 样食材临近保质期
                     </div>
-                    <div className="text-[11px] opacity-90 truncate">
+                    <div className="text-[11px] text-[#8A6955] truncate">
                       {expiringItems.map((i) => `${i.name}(剩${i.remainingDays}天)`).join(' · ')}
                     </div>
                   </div>
                 </div>
-                <span
-                  className="shrink-0 text-[10px] font-semibold px-2 py-1"
-                  style={{
-                    backgroundColor: onlyExpiring ? 'var(--bg-card)' : 'var(--danger)',
-                    color: onlyExpiring ? 'var(--danger)' : 'var(--text-on-brand, #FFFFFF)',
-                    borderRadius: 'var(--r-chip)',
-                  }}
-                >
+                <span className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-white text-[#C8643B] border border-[#E99A68]/30">
                   {onlyExpiring ? '显示全部' : '只看临期'}
                 </span>
               </button>
@@ -1125,20 +1142,20 @@ export const IngredientsPage: React.FC = () => {
 
             {/* 我的食材列表 */}
             {filteredFridgeItems.length === 0 ? (
-              <div className="zf-card p-6 text-center space-y-3">
-                <Refrigerator className="w-8 h-8 mx-auto" style={{ color: 'var(--text-muted)' }} strokeWidth={1.5} />
+              <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-6 text-center space-y-3">
+                <Refrigerator className="w-8 h-8 mx-auto text-[#91A982]" strokeWidth={1.6} />
                 <div>
-                  <div className="zf-display text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                  <div className="text-[14px] font-bold text-[#42483F]">
                     {onlyExpiring
                       ? '当前筛选暂无临期食材'
                       : hasActiveFilter
                         ? '没有找到匹配的冰箱食材'
                         : '我的冰箱还是空的'}
                   </div>
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                  <p className="text-[12px] text-[#8A9185] mt-1">
                     {hasActiveFilter
-                      ? '可以重置筛选条件，或直接语音快速录入新食材'
-                      : '点击底部「语音 / 快速录入」，动动嘴就能把刚买的菜放进冰箱'}
+                      ? '可以重置筛选条件，或在下方对话框直接语音/打字录入'
+                      : '试试在底部对话框输入“苹果2个、番茄3个”或点麦克风语音录入吧'}
                   </p>
                 </div>
                 <div className="flex items-center justify-center gap-2 pt-1">
@@ -1146,27 +1163,33 @@ export const IngredientsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleResetFilters}
-                      className="zf-btn-secondary inline-flex items-center gap-1 px-3 py-2 text-xs cursor-pointer"
+                      className="px-3.5 py-2 rounded-full bg-[#E8EFE3] text-[#42483F] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      重置筛选
+                      <span>重置筛选</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => openAddModal('voice')}
-                    className="zf-btn-primary inline-flex items-center gap-1 px-3.5 py-2 text-xs cursor-pointer"
+                    className="px-4 py-2 rounded-full bg-[#91A982] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Mic className="w-3.5 h-3.5" />
-                    立即录入
+                    <span>语音 / 快速录入</span>
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between px-0.5 text-[11px] text-[#8A9185]">
+                  <span>点食材卡片查看全部可做菜谱 · 点右侧加菜篮</span>
+                  <span className="zf-num">共 {filteredFridgeItems.length} 样</span>
+                </div>
+
                 {filteredFridgeItems.map((item) => {
                   const meta = getExpiryMeta(item.remainingDays);
                   const inBasket = basketNames.includes(item.name);
+                  const catBadge = CATEGORY_BADGE_STYLE[item.category] ?? 'bg-[#E8EFE3] text-[#5B7350]';
 
                   return (
                     <div
@@ -1178,48 +1201,28 @@ export const IngredientsPage: React.FC = () => {
                           category: item.category,
                         })
                       }
-                      className="zf-card zf-modern-hover p-3 flex items-center gap-3 cursor-pointer"
-                      style={
-                        item.remainingDays <= 2
-                          ? { borderLeftWidth: '3px', borderLeftColor: 'var(--danger)' }
-                          : undefined
-                      }
+                      className={`bg-white rounded-[18px] p-3 border flex items-center gap-3 cursor-pointer shadow-[0_2px_8px_rgba(66,72,63,0.03)] hover:border-[#91A982]/60 transition-all ${
+                        item.remainingDays <= 2 ? 'border-[#E99A68]/55' : 'border-[#E8EFE3]'
+                      }`}
                     >
                       <div
-                        className="w-11 h-11 flex items-center justify-center text-xl shrink-0"
-                        style={{
-                          backgroundColor: 'var(--bg-soft)',
-                          border: '1px solid var(--border)',
-                          borderRadius: 'var(--r-btn)',
-                        }}
+                        className={`w-11 h-11 rounded-[14px] flex items-center justify-center text-xl shrink-0 ${
+                          item.category === '水果' ? 'bg-[#FDF1E8]' : 'bg-[#E8EFE3]/65'
+                        }`}
                       >
                         {item.emoji}
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="zf-display text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[14px] font-bold text-[#42483F] truncate">
                             {item.name}
                           </span>
-                          <span
-                            className="text-[10px] px-1.5 py-0.5 font-medium shrink-0"
-                            style={{
-                              backgroundColor: 'var(--bg-soft)',
-                              color: 'var(--text-secondary)',
-                              borderRadius: 'var(--r-chip)',
-                            }}
-                          >
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${catBadge}`}>
                             {item.category}
                           </span>
                           {item.quantity?.trim() && (
-                            <span
-                              className="text-[10px] px-1.5 py-0.5 shrink-0"
-                              style={{
-                                backgroundColor: 'var(--bg-soft)',
-                                color: 'var(--text-muted)',
-                                borderRadius: 'var(--r-chip)',
-                              }}
-                            >
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063] shrink-0">
                               {item.quantity.trim()}
                             </span>
                           )}
@@ -1231,52 +1234,36 @@ export const IngredientsPage: React.FC = () => {
                               e.stopPropagation();
                               openEditModal(item);
                             }}
-                            title="点击拖动调整保质期"
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 cursor-pointer"
-                            style={{
-                              backgroundColor: meta.bg,
-                              color: meta.color,
-                              borderRadius: 'var(--r-chip)',
-                            }}
+                            title="点击调整保质期"
+                            className={`inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full cursor-pointer ${meta.cls}`}
                           >
                             {meta.text}
                           </button>
-                          <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            点卡片看可做菜谱
-                          </span>
+                          <span className="text-[10px] text-[#8A9185]">点卡片看可做菜谱</span>
                         </div>
                       </div>
 
-                      {/* 右侧操作：拖动调整保质期 + 加入菜篮子 */}
-                      <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      {/* 右侧操作：编辑保质期 + 加菜篮 */}
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           aria-label={`调整${item.name}保质期`}
                           onClick={() => openEditModal(item)}
-                          className="zf-btn-secondary w-8 h-8 flex items-center justify-center cursor-pointer"
-                          style={{ color: 'var(--text-secondary)' }}
+                          className="w-7 h-7 rounded-full bg-[#FAFAF6] hover:bg-[#E8EFE3] text-[#5C6657] flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Pencil className="w-3.5 h-3.5" strokeWidth={1.8} />
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           aria-label={`把${item.name}加入菜篮子`}
-                          onClick={() => {
-                            toggleBasketItem(item.name);
-                            showToast(
-                              inBasket ? `已移出菜篮子：${item.name}` : `已加入菜篮子：${item.name}`,
-                              'success'
-                            );
-                          }}
-                          className={`w-8 h-8 flex items-center justify-center cursor-pointer ${
-                            inBasket ? 'zf-btn-primary' : 'zf-btn-secondary'
+                          onClick={() => handleToggleBasketWithFeedback(item.name)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
+                            inBasket
+                              ? 'bg-[#91A982] text-white'
+                              : 'bg-[#E8EFE3] text-[#5B7350] hover:bg-[#DCE7D5]'
                           }`}
                         >
-                          {inBasket ? (
-                            <Check className="w-3.5 h-3.5" strokeWidth={2.2} />
-                          ) : (
-                            <ShoppingBasket className="w-3.5 h-3.5" strokeWidth={1.8} />
-                          )}
+                          {inBasket ? '已在篮' : '+菜篮'}
                         </button>
                       </div>
                     </div>
@@ -1286,38 +1273,24 @@ export const IngredientsPage: React.FC = () => {
             )}
           </>
         ) : (
-          /* Tab 2：食材大全（252+ 图鉴，彻底去除保质期天数展示） */
+          /* Tab 2：食材大全（含独立水果分类与全部食谱快查） */
           <>
-            <div className="flex items-center justify-between gap-2 pb-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
-              <div className="min-w-0">
-                <span className="zf-eyebrow">INGREDIENT ENCYCLOPEDIA</span>
-                <div className="zf-num text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  共 {filteredLibraryItems.length} 种食材
-                  {displayedLibraryItems.length < filteredLibraryItems.length
-                    ? ` · 当前显示 ${displayedLibraryItems.length} 种`
-                    : ''}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => openCustomIngredientModal(searchQuery)}
-                className="zf-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer shrink-0"
-                style={{ color: 'var(--brand-strong)', borderColor: 'var(--brand)' }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                自定义添加食材
-              </button>
+            <div className="flex items-center justify-between gap-2 pb-1 text-[11.5px] text-[#8A9185]">
+              <span>点击卡片查全部可做菜谱 · 右上角一键加菜篮</span>
+              <span className="zf-num font-semibold text-[#5B7350]">
+                共 {filteredLibraryItems.length} 种
+              </span>
             </div>
 
             {filteredLibraryItems.length === 0 ? (
-              <div className="zf-card p-6 text-center space-y-3">
-                <BookOpen className="w-8 h-8 mx-auto" style={{ color: 'var(--text-muted)' }} strokeWidth={1.5} />
+              <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-6 text-center space-y-3">
+                <BookOpen className="w-8 h-8 mx-auto text-[#91A982]" strokeWidth={1.6} />
                 <div>
-                  <div className="zf-display text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                  <div className="text-[14px] font-bold text-[#42483F]">
                     食材大全暂未找到「{searchQuery || selectedCategory}」
                   </div>
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                    可以重置筛选条件，或一键将该食材自定义收录进你的专属食材大全
+                  <p className="text-xs text-[#8A9185] mt-1">
+                    可以重置筛选条件，或一键将该食材自定义收录进专属图鉴
                   </p>
                 </div>
                 <div className="flex items-center justify-center flex-wrap gap-2 pt-1">
@@ -1325,19 +1298,19 @@ export const IngredientsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleResetFilters}
-                      className="zf-btn-secondary inline-flex items-center gap-1 px-3 py-2 text-xs cursor-pointer"
+                      className="px-3.5 py-2 rounded-full bg-[#E8EFE3] text-[#42483F] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      重置筛选
+                      <span>重置筛选</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => openCustomIngredientModal(searchQuery)}
-                    className="zf-btn-primary inline-flex items-center gap-1 px-3.5 py-2 text-xs cursor-pointer"
+                    className="px-4 py-2 rounded-full bg-[#91A982] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    {searchQuery.trim() ? `添加「${searchQuery.trim()}」` : '自定义添加食材'}
+                    <span>{searchQuery.trim() ? `添加「${searchQuery.trim()}」` : '自定义添加食材'}</span>
                   </button>
                 </div>
               </div>
@@ -1348,6 +1321,8 @@ export const IngredientsPage: React.FC = () => {
                     const inBasket = basketNames.includes(ing.name);
                     const inFridge = fridgeNameSet.has(ing.name);
                     const recipeCount = recipeCountMap.get(ing.id) ?? 0;
+                    const catBadge =
+                      CATEGORY_BADGE_STYLE[ing.category] ?? 'bg-[#E8EFE3] text-[#5B7350]';
 
                     return (
                       <div
@@ -1360,112 +1335,84 @@ export const IngredientsPage: React.FC = () => {
                             nutritionHint: ing.nutritionHint,
                           })
                         }
-                        className="zf-card zf-modern-hover p-3 flex flex-col justify-between gap-2.5 cursor-pointer"
+                        className={`bg-white rounded-[18px] p-3 border flex flex-col justify-between gap-2.5 cursor-pointer shadow-[0_2px_8px_rgba(66,72,63,0.03)] transition-all hover:border-[#91A982]/60 ${
+                          inBasket ? 'border-[#91A982] bg-[#F7FAF5]' : 'border-[#E8EFE3]'
+                        }`}
                       >
                         <div>
                           <div className="flex items-start justify-between gap-1">
                             <div
-                              className="w-10 h-10 flex items-center justify-center text-xl shrink-0"
-                              style={{
-                                backgroundColor: 'var(--bg-soft)',
-                                border: '1px solid var(--border)',
-                                borderRadius: 'var(--r-btn)',
-                              }}
+                              className={`w-10 h-10 rounded-[13px] flex items-center justify-center text-xl shrink-0 ${
+                                ing.category === '水果' ? 'bg-[#FDF1E8]' : 'bg-[#E8EFE3]/65'
+                              }`}
                             >
                               {ing.emoji}
                             </div>
                             <div className="flex flex-col items-end gap-1">
                               <span
-                                className="text-[10px] font-medium px-1.5 py-0.5"
-                                style={{
-                                  backgroundColor: 'var(--bg-soft)',
-                                  color: 'var(--text-secondary)',
-                                  borderRadius: 'var(--r-chip)',
-                                }}
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${catBadge}`}
                               >
                                 {ing.category}
                               </span>
                               {inFridge && (
-                                <span
-                                  className="text-[9px] font-semibold px-1.5 py-0.5"
-                                  style={{
-                                    backgroundColor: 'var(--success-soft)',
-                                    color: 'var(--success)',
-                                    borderRadius: 'var(--r-chip)',
-                                  }}
-                                >
+                                <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350]">
                                   冰箱已有
-                                </span>
-                              )}
-                              {!inFridge && ing.isCustom && (
-                                <span
-                                  className="text-[9px] font-semibold px-1.5 py-0.5"
-                                  style={{
-                                    backgroundColor: 'var(--brand-soft)',
-                                    color: 'var(--brand-strong)',
-                                    borderRadius: 'var(--r-chip)',
-                                  }}
-                                >
-                                  自定义
                                 </span>
                               )}
                             </div>
                           </div>
 
                           <div className="flex items-center justify-between gap-1 mt-2">
-                            <h3 className="zf-display text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                            <h3 className="text-[14px] font-bold text-[#42483F] truncate">
                               {ing.name}
                             </h3>
                             {recipeCount > 0 && (
-                              <span className="zf-num text-[10px] shrink-0" style={{ color: 'var(--brand-strong)' }}>
-                                {recipeCount}菜谱
+                              <span className="zf-num text-[10px] font-semibold text-[#5B7350] shrink-0">
+                                {recipeCount}道菜
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] line-clamp-2 mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                          <p className="text-[11px] text-[#8A9185] line-clamp-2 mt-0.5 leading-snug">
                             {ing.nutritionHint}
                           </p>
                         </div>
 
-                        {/* 双一键动作：加入我的食材 / 加入菜篮子（无保质期展示） */}
                         <div
-                          className="grid grid-cols-2 gap-1.5 pt-2 border-t"
-                          style={{ borderColor: 'var(--border)' }}
+                          className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#F2F5EF]"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button
                             type="button"
                             onClick={() => handleQuickAddCatalogToFridge(ing)}
-                            className="inline-flex items-center justify-center gap-0.5 px-1.5 py-1.5 text-[10px] font-semibold cursor-pointer zf-chip"
-                            style={
+                            className={`inline-flex items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
                               inFridge
-                                ? {
-                                    backgroundColor: 'var(--success-soft)',
-                                    color: 'var(--success)',
-                                    borderColor: 'transparent',
-                                  }
-                                : undefined
-                            }
+                                ? 'bg-[#E8EFE3] text-[#5B7350]'
+                                : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#5C6657] hover:bg-[#E8EFE3]/60'
+                            }`}
                           >
-                            {inFridge ? <Check className="w-3 h-3 shrink-0" /> : <Refrigerator className="w-3 h-3 shrink-0" />}
+                            {inFridge ? (
+                              <Check className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <Refrigerator className="w-3 h-3 shrink-0" />
+                            )}
                             <span className="truncate">{inFridge ? '冰箱已有' : '入我食材'}</span>
                           </button>
 
                           <button
                             type="button"
-                            onClick={() => {
-                              toggleBasketItem(ing.name);
-                              showToast(
-                                inBasket ? `已移出菜篮子：${ing.name}` : `已加入菜篮子：${ing.name}`,
-                                'success'
-                              );
-                            }}
-                            className={`inline-flex items-center justify-center gap-0.5 px-1.5 py-1.5 text-[10px] font-semibold cursor-pointer ${
-                              inBasket ? 'zf-chip-active' : 'zf-chip'
+                            onClick={() => handleToggleBasketWithFeedback(ing.name)}
+                            className={`inline-flex items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                              inBasket
+                                ? 'bg-[#91A982] text-white'
+                                : 'bg-[#E8EFE3] text-[#5B7350] hover:bg-[#DCE7D5]'
                             }`}
                           >
-                            {inBasket ? <Check className="w-3 h-3 shrink-0" /> : <ShoppingBasket className="w-3 h-3 shrink-0" />}
-                            <span className="truncate">{inBasket ? '已在篮' : '加菜篮'}</span>
+                            {inBasket ? (
+                              <Check className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <ShoppingBasket className="w-3 h-3 shrink-0" />
+                            )}
+                            <span className="truncate">{inBasket ? '已在篮' : '+菜篮'}</span>
                           </button>
                         </div>
                       </div>
@@ -1473,20 +1420,19 @@ export const IngredientsPage: React.FC = () => {
                   })}
                 </div>
 
-                {/* 平滑分批加载更多 */}
                 {remainingLibraryCount > 0 && (
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => setVisibleLibraryCount((c) => c + LIBRARY_PAGE_SIZE)}
-                      className="zf-btn-secondary flex-1 py-2.5 text-xs font-semibold cursor-pointer"
+                      className="flex-1 py-2.5 rounded-full bg-white border border-[#E8EFE3] text-[#42483F] text-xs font-semibold cursor-pointer"
                     >
                       加载更多食材（剩余 {remainingLibraryCount} 种）
                     </button>
                     <button
                       type="button"
                       onClick={() => setVisibleLibraryCount(filteredLibraryItems.length)}
-                      className="zf-chip px-3 py-2.5 text-xs font-semibold cursor-pointer"
+                      className="px-4 py-2.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-xs font-bold cursor-pointer"
                     >
                       全部展开
                     </button>
@@ -1498,118 +1444,128 @@ export const IngredientsPage: React.FC = () => {
         )}
       </div>
 
-      {/* 底部拇指热区单手双区操作栏（FloatingChef 在食材页已自动上移避让） */}
-      <div className="absolute bottom-2.5 inset-x-3 z-20 flex items-center gap-2">
-        {/* 左槽：菜篮子（已选 N 样） */}
-        <button
-          type="button"
-          onClick={() => setShowBasketDrawer(true)}
-          className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3.5 py-2.5 transition-transform active:scale-[0.98] cursor-pointer ${
-            isModernStyle ? 'zf-glass-float rounded-full' : ''
-          }`}
-          style={
-            isModernStyle
-              ? {
-                  backgroundColor: 'var(--glass-bg-strong, var(--bg-card))',
-                  color: 'var(--text-primary)',
-                  border: '1px solid var(--glass-border, var(--border))',
-                  borderRadius: '999px',
-                  boxShadow: 'var(--nav-float-shadow, var(--shadow-float))',
-                  backdropFilter: 'blur(var(--glass-blur, 18px)) saturate(175%)',
-                  WebkitBackdropFilter: 'blur(var(--glass-blur, 18px)) saturate(175%)',
-                }
-              : {
-                  backgroundColor: 'var(--bg-card)',
-                  color: 'var(--text-primary)',
-                  border: 'var(--border-w) solid var(--border-strong)',
-                  borderRadius: 'var(--r-btn)',
-                  boxShadow: 'var(--shadow-float)',
-                }
-          }
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <ShoppingBasket
-              className="w-4 h-4 shrink-0"
-              strokeWidth={2}
-              style={{ color: 'var(--brand)' }}
-            />
-            <div className="flex flex-col items-start leading-tight min-w-0">
-              <span className="text-xs font-bold truncate">
-                菜篮子（已选 {basketNames.length} 样）
-              </span>
-              <span className="text-[10px] truncate max-w-[140px]" style={{ color: 'var(--text-muted)' }}>
-                {basketNames.length > 0 ? basketNames.slice(0, 3).join(' · ') : '点此挑选做菜食材'}
-              </span>
-            </div>
-          </div>
-          <span
-            className="zf-num shrink-0 min-w-[20px] h-5 px-1.5 text-[10px] font-bold flex items-center justify-center"
+      {/* 悬浮菜篮子图标（源自 zhangfan-chef image_0077c50c.png，点击管理菜篮或直达烹饪实验台） */}
+      <button
+        type="button"
+        onClick={() => setShowBasketDrawer(true)}
+        aria-label={`悬浮菜篮子，已选 ${basketNames.length} 样食材`}
+        className={`absolute left-3.5 z-30 w-[68px] h-[62px] bg-transparent border-0 p-0 cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95 ${
+          activeSubTab === 'fridge' ? 'bottom-[74px]' : 'bottom-4'
+        } ${basketBouncing ? 'scale-115 -translate-y-1.5' : ''}`}
+      >
+        <div className="relative w-full h-full flex items-center justify-center">
+          <img
+            src={VEGETABLE_BASKET_IMG}
+            alt="悬浮菜篮子"
+            draggable={false}
             style={{
-              backgroundColor: 'var(--brand-soft)',
-              color: 'var(--brand-strong)',
-              borderRadius: '999px',
+              filter: 'drop-shadow(0 5px 11px rgba(66, 72, 63, 0.22))',
             }}
-          >
+            className="w-full h-full object-contain pointer-events-none select-none"
+          />
+          <span className="zf-num absolute -top-0.5 -right-0.5 min-w-[20px] h-[20px] px-1 rounded-full bg-[#E99A68] text-white text-[10.5px] font-bold flex items-center justify-center shadow-sm border border-white">
             {basketNames.length}
           </span>
-        </button>
+        </div>
+      </button>
 
-        {/* 右主槽：🎙 语音 / 快速录入（单手拇指高频入口） */}
-        <button
-          type="button"
-          onClick={() => openAddModal('voice')}
-          className={`zf-btn-primary shrink-0 flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-bold cursor-pointer ${
-            isModernStyle ? 'rounded-full' : ''
-          }`}
-          style={isModernStyle ? { borderRadius: '999px' } : undefined}
-        >
-          <Mic className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-          <span>语音 / 快速录入</span>
-        </button>
-      </div>
+      {/* 底部固定 AI 对话式食材录入栏（仅在「我的食材」展示：打字 / 拍照 / 语音一键解析） */}
+      {activeSubTab === 'fridge' && (
+        <div className="absolute bottom-2 inset-x-3 z-20">
+          <input
+            ref={quickPhotoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) {
+                openAddModal('photo');
+                handlePhotoOrScanSimulate('photo', `已识别照片「${file.name.slice(0, 10)}」`);
+              }
+            }}
+          />
+          <form
+            onSubmit={handleQuickDialogSubmit}
+            className="bg-white border border-[#DCE5D5] rounded-full shadow-[0_6px_22px_rgba(66,72,63,0.10)] px-2 py-1.5 flex items-center gap-1.5"
+          >
+            <button
+              type="button"
+              onClick={() => quickPhotoInputRef.current?.click()}
+              aria-label="拍照识别食材"
+              title="拍照识别食材"
+              className="w-9 h-9 rounded-full bg-[#FAFAF6] hover:bg-[#E8EFE3] text-[#5C6657] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+
+            <input
+              type="text"
+              value={quickDialogText}
+              onChange={(e) => setQuickDialogText(e.target.value)}
+              placeholder="说或输入食材，如：苹果2个、番茄3个…"
+              className="flex-1 min-w-0 bg-transparent px-1 py-1 text-[12.5px] text-[#42483F] placeholder:text-[#8A9185] focus:outline-none"
+            />
+
+            <button
+              type="button"
+              onClick={() => openAddModal('voice')}
+              aria-label="语音或扫码录入食材"
+              title="语音录入 / 条码扫描"
+              className="w-9 h-9 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#5B7350] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+
+            <button
+              type="submit"
+              disabled={!quickDialogText.trim()}
+              aria-label="发送录入食材"
+              className="w-9 h-9 rounded-full bg-[#91A982] hover:bg-[#829b72] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* 菜篮子快捷管理抽屉 */}
       {showBasketDrawer && (
         <div
-          className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade"
-          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
+          className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade bg-[#42483F]/35 backdrop-blur-[2px]"
           onClick={() => setShowBasketDrawer(false)}
         >
           <div
-            className="zf-modal w-full max-h-[78%] flex flex-col overflow-hidden animate-zf-pop"
-            style={{
-              borderBottom: 'none',
-              borderLeft: 'none',
-              borderRight: 'none',
-              borderBottomLeftRadius: 0,
-              borderBottomRightRadius: 0,
-            }}
+            className="w-full max-h-[78%] flex flex-col overflow-hidden animate-zf-pop bg-[#FAFAF6] rounded-t-[26px] border-t border-[#E8EFE3] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="shrink-0 flex justify-center pt-2.5 pb-1">
-              <span className="w-10 h-1 rounded-full" style={{ backgroundColor: 'var(--border-strong)' }} />
+            <div className="shrink-0 flex justify-center pt-2.5 pb-1 bg-white">
+              <span className="w-10 h-1 rounded-full bg-[#DCE5D5]" />
             </div>
 
-            <div className="px-4 pt-1 pb-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border)' }}>
-              <div>
-                <div className="zf-eyebrow">COOKING BASKET</div>
-                <h3 className="zf-display text-base font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                  菜篮子（已选 {basketNames.length} 样）
-                </h3>
-                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  做菜待选食材区，不会扣减你的冰箱记录
-                </p>
+            <div className="px-4 pt-1 pb-3 bg-white border-b border-[#E8EFE3] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={VEGETABLE_BASKET_IMG}
+                  alt=""
+                  className="w-9 h-8 object-contain shrink-0"
+                />
+                <div>
+                  <h3 className="text-[16px] font-bold text-[#42483F]">
+                    我的菜篮子（已选 {basketNames.length} 样）
+                  </h3>
+                  <p className="text-[11px] text-[#8A9185]">
+                    做菜待选区，点下方去实验厨房自由组合
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 aria-label="关闭菜篮子"
                 onClick={() => setShowBasketDrawer(false)}
-                className="w-8 h-8 flex items-center justify-center cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-soft)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1617,23 +1573,20 @@ export const IngredientsPage: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 no-scrollbar">
               {basketNames.length === 0 ? (
-                <div className="zf-surface p-4 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                <div className="bg-white rounded-[18px] border border-[#E8EFE3] p-4 text-center text-xs text-[#8A9185]">
                   菜篮子空空的，点下方「我的食材」快速放几样进去吧
                 </div>
               ) : (
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                      本顿准备下锅的食材
-                    </span>
+                    <span className="text-xs font-bold text-[#42483F]">本顿准备下锅的食材</span>
                     <button
                       type="button"
                       onClick={() => {
                         clearBasket();
                         showToast('已清空菜篮子', 'info');
                       }}
-                      className="text-[11px] font-medium cursor-pointer"
-                      style={{ color: 'var(--danger)' }}
+                      className="text-[11px] font-semibold text-[#C8643B] cursor-pointer"
                     >
                       清空菜篮
                     </button>
@@ -1646,11 +1599,11 @@ export const IngredientsPage: React.FC = () => {
                           key={name}
                           type="button"
                           onClick={() => toggleBasketItem(name)}
-                          className="zf-chip-active px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                          className="px-2.5 py-1 rounded-full bg-[#91A982] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <span>{matched?.emoji ?? '🥗'}</span>
                           <span>{name}</span>
-                          <X className="w-3 h-3 opacity-80" />
+                          <X className="w-3 h-3 opacity-85" />
                         </button>
                       );
                     })}
@@ -1658,10 +1611,9 @@ export const IngredientsPage: React.FC = () => {
                 </div>
               )}
 
-              {/* 从我的食材快速点选进菜篮子 */}
               {fridgeItems.length > 0 && (
                 <div>
-                  <div className="text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>
+                  <div className="text-xs font-bold text-[#42483F] mb-2">
                     从「我的食材」一键加减
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1672,8 +1624,10 @@ export const IngredientsPage: React.FC = () => {
                           key={item.id}
                           type="button"
                           onClick={() => toggleBasketItem(item.name)}
-                          className={`px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                            selected ? 'zf-chip-active' : 'zf-chip'
+                          className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer border transition-colors ${
+                            selected
+                              ? 'bg-[#91A982] text-white border-[#91A982]'
+                              : 'bg-white text-[#42483F] border-[#E8EFE3]'
                           }`}
                         >
                           <span>{item.emoji}</span>
@@ -1689,7 +1643,7 @@ export const IngredientsPage: React.FC = () => {
               )}
             </div>
 
-            <div className="shrink-0 px-4 py-3 pb-safe border-t grid grid-cols-2 gap-2" style={{ borderColor: 'var(--border)' }}>
+            <div className="shrink-0 px-4 py-3 pb-safe bg-white border-t border-[#E8EFE3] grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -1700,7 +1654,7 @@ export const IngredientsPage: React.FC = () => {
                     switchTab('recipes');
                   }
                 }}
-                className="zf-btn-secondary py-2.5 text-xs font-semibold cursor-pointer"
+                className="py-2.5 rounded-full bg-[#E8EFE3] text-[#42483F] text-xs font-bold cursor-pointer"
               >
                 匹配可做菜谱
               </button>
@@ -1713,7 +1667,7 @@ export const IngredientsPage: React.FC = () => {
                     initialIngredientNames: basketNames,
                   });
                 }}
-                className="zf-btn-primary py-2.5 text-xs font-semibold cursor-pointer"
+                className="py-2.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer shadow-xs"
               >
                 去实验厨房搭配
               </button>
@@ -1722,7 +1676,7 @@ export const IngredientsPage: React.FC = () => {
         </div>
       )}
 
-      {/* 半屏食材对应食谱快看弹窗 */}
+      {/* 半屏食材对应食谱快看弹窗（不限 3 道，展示全部可做菜谱） */}
       {recipeModalItem && (
         <IngredientRecipeModal
           ingredientName={recipeModalItem.name}
@@ -1736,63 +1690,46 @@ export const IngredientsPage: React.FC = () => {
       {/* 保质期滑动条编辑抽屉 */}
       {editingItem && (
         <div
-          className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade"
-          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
+          className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade bg-[#42483F]/35 backdrop-blur-[2px]"
           onClick={() => setEditingItem(null)}
         >
           <div
-            className="zf-modal w-full p-4 pt-2 pb-safe space-y-4 animate-zf-pop"
-            style={{
-              borderBottom: 'none',
-              borderLeft: 'none',
-              borderRight: 'none',
-              borderBottomLeftRadius: 0,
-              borderBottomRightRadius: 0,
-            }}
+            className="w-full bg-[#FAFAF6] rounded-t-[26px] border-t border-[#E8EFE3] shadow-2xl p-4 pt-2 pb-safe space-y-4 animate-zf-pop"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* 顶部拖拽条 */}
             <div className="flex justify-center pb-0.5">
-              <span className="w-10 h-1 rounded-full" style={{ backgroundColor: 'var(--border-strong)' }} />
+              <span className="w-10 h-1 rounded-full bg-[#DCE5D5]" />
             </div>
 
-            <div className="flex items-center justify-between pb-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#E8EFE3]">
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl">{editingItem.emoji}</span>
                 <div>
-                  <div className="zf-eyebrow">FRESHNESS SLIDER</div>
-                  <h3 className="zf-display text-base font-bold" style={{ color: 'var(--text-primary)' }}>
+                  <h3 className="text-[16px] font-bold text-[#42483F]">
                     调整「{editingItem.name}」保质期
                   </h3>
+                  <p className="text-[11px] text-[#8A9185]">拖动滑块或按生产日期动态推算</p>
                 </div>
               </div>
               <button
                 type="button"
                 aria-label="关闭编辑弹窗"
                 onClick={() => setEditingItem(null)}
-                className="w-8 h-8 flex items-center justify-center cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-soft)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-3">
-              {/* 生鲜滑块 vs 长效包装日期 */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                  保质期调整方式
-                </span>
-                <div className="flex gap-1">
+                <span className="text-xs font-bold text-[#42483F]">保质期调整方式</span>
+                <div className="flex gap-1 bg-[#E8EFE3] p-0.5 rounded-full">
                   <button
                     type="button"
                     onClick={() => setEditUseDateMode(false)}
-                    className={`px-2 py-1 text-[11px] font-semibold cursor-pointer ${
-                      !editUseDateMode ? 'zf-chip-active' : 'zf-chip'
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                      !editUseDateMode ? 'bg-white text-[#42483F] shadow-xs' : 'text-[#687063]'
                     }`}
                   >
                     拖动天数
@@ -1800,8 +1737,8 @@ export const IngredientsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setEditUseDateMode(true)}
-                    className={`px-2 py-1 text-[11px] font-semibold cursor-pointer ${
-                      editUseDateMode ? 'zf-chip-active' : 'zf-chip'
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                      editUseDateMode ? 'bg-white text-[#42483F] shadow-xs' : 'text-[#687063]'
                     }`}
                   >
                     包装日期
@@ -1810,15 +1747,12 @@ export const IngredientsPage: React.FC = () => {
               </div>
 
               {!editUseDateMode ? (
-                <div className="zf-surface p-3 space-y-2.5">
+                <div className="bg-white rounded-[18px] border border-[#E8EFE3] p-3.5 space-y-2.5">
                   <div className="flex items-end justify-between gap-2">
                     <div>
-                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        觉得不新鲜随时向左拖动
-                      </div>
+                      <div className="text-[11px] text-[#8A9185]">觉得不新鲜随时向左拖动</div>
                       <div
-                        className="text-[11px] font-semibold mt-0.5"
-                        style={{ color: getSliderFreshnessHint(editDays).color }}
+                        className={`text-[11.5px] font-bold mt-0.5 ${getSliderFreshnessHint(editDays).cls}`}
                       >
                         {getSliderFreshnessHint(editDays).text}
                       </div>
@@ -1828,13 +1762,14 @@ export const IngredientsPage: React.FC = () => {
                         type="button"
                         aria-label="减少一天"
                         onClick={() => setEditDays((d) => Math.max(1, d - 1))}
-                        className="zf-btn-secondary w-7 h-7 text-sm font-bold flex items-center justify-center cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#42483F] text-sm font-bold flex items-center justify-center cursor-pointer"
                       >
                         -
                       </button>
                       <span
-                        className="zf-num min-w-[54px] text-center text-lg font-bold"
-                        style={{ color: editDays <= 2 ? 'var(--danger)' : 'var(--brand-strong)' }}
+                        className={`zf-num min-w-[54px] text-center text-lg font-bold ${
+                          editDays <= 2 ? 'text-[#C8643B]' : 'text-[#5B7350]'
+                        }`}
                       >
                         {editDays} 天
                       </span>
@@ -1842,7 +1777,7 @@ export const IngredientsPage: React.FC = () => {
                         type="button"
                         aria-label="增加一天"
                         onClick={() => setEditDays((d) => Math.min(30, d + 1))}
-                        className="zf-btn-secondary w-7 h-7 text-sm font-bold flex items-center justify-center cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#42483F] text-sm font-bold flex items-center justify-center cursor-pointer"
                       >
                         +
                       </button>
@@ -1855,7 +1790,7 @@ export const IngredientsPage: React.FC = () => {
                     max={30}
                     value={Math.min(30, Math.max(1, editDays))}
                     onChange={(e) => setEditDays(Number(e.target.value))}
-                    className="w-full accent-[var(--brand)] cursor-pointer"
+                    className="w-full accent-[#91A982] cursor-pointer"
                   />
 
                   <div className="grid grid-cols-5 gap-1.5">
@@ -1864,8 +1799,10 @@ export const IngredientsPage: React.FC = () => {
                         key={preset}
                         type="button"
                         onClick={() => setEditDays(preset)}
-                        className={`zf-num py-1.5 text-[11px] font-semibold justify-center cursor-pointer ${
-                          editDays === preset ? 'zf-chip-active' : 'zf-chip'
+                        className={`zf-num py-1.5 rounded-full text-[11px] font-semibold cursor-pointer border ${
+                          editDays === preset
+                            ? 'bg-[#91A982] border-[#91A982] text-white'
+                            : 'bg-[#FAFAF6] border-[#E8EFE3] text-[#5C6657]'
                         }`}
                       >
                         {preset}天
@@ -1874,20 +1811,20 @@ export const IngredientsPage: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className="zf-surface p-3 grid grid-cols-2 gap-2.5">
+                <div className="bg-white rounded-[18px] border border-[#E8EFE3] p-3.5 grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-[11px] font-medium block mb-1" style={{ color: 'var(--text-secondary)' }}>
+                    <label className="text-[11px] font-semibold text-[#687063] block mb-1">
                       生产日期
                     </label>
                     <input
                       type="date"
                       value={editProdDate}
                       onChange={(e) => setEditProdDate(e.target.value)}
-                      className="zf-input w-full h-9 px-2 text-xs"
+                      className="w-full h-9 px-2.5 rounded-xl bg-[#FAFAF6] border border-[#E8EFE3] text-xs text-[#42483F] focus:outline-none focus:border-[#91A982]"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-medium block mb-1" style={{ color: 'var(--text-secondary)' }}>
+                    <label className="text-[11px] font-semibold text-[#687063] block mb-1">
                       保质期（天）
                     </label>
                     <input
@@ -1896,66 +1833,61 @@ export const IngredientsPage: React.FC = () => {
                       max={1095}
                       value={editShelfLife}
                       onChange={(e) => setEditShelfLife(Math.max(7, Number(e.target.value) || 30))}
-                      className="zf-input zf-num w-full h-9 px-2 text-xs"
+                      className="zf-num w-full h-9 px-2.5 rounded-xl bg-[#FAFAF6] border border-[#E8EFE3] text-xs text-[#42483F] focus:outline-none focus:border-[#91A982]"
                     />
                   </div>
-                  <div
-                    className="col-span-2 px-2.5 py-1.5 text-[11px] font-medium"
-                    style={{
-                      backgroundColor: 'var(--success-soft)',
-                      color: 'var(--success)',
-                      borderRadius: 'var(--r-chip)',
-                    }}
-                  >
-                    按今日日期自动推算：预计剩余 <strong className="zf-num">{computedEditSeasoningDays} 天</strong>
+                  <div className="col-span-2 px-3 py-1.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[11px] font-medium">
+                    按今日日期自动推算：预计剩余{' '}
+                    <strong className="zf-num">{computedEditSeasoningDays} 天</strong>
                   </div>
                 </div>
               )}
 
-              {/* 可选轻量份量备注（默认折叠，不鼓励维护库存数字） */}
-              <div className="zf-surface px-3 py-2">
+              <div className="bg-white rounded-[16px] border border-[#E8EFE3] px-3 py-2">
                 <button
                   type="button"
                   onClick={() => setShowEditUnitPicker((v) => !v)}
-                  className="w-full flex items-center justify-between text-xs cursor-pointer"
-                  style={{ color: 'var(--text-secondary)' }}
+                  className="w-full flex items-center justify-between text-xs text-[#5C6657] cursor-pointer"
                 >
                   <span>
                     轻量份量备注（选填）
                     {editUnitTag ? `：${editUnitTag}` : '：未标注'}
                   </span>
-                  {showEditUnitPicker ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  {showEditUnitPicker ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
                 </button>
                 {showEditUnitPicker && (
-                  <div className="mt-2 pt-2 border-t space-y-2" style={{ borderColor: 'var(--border)' }}>
-                    <div className="flex flex-wrap gap-1.5">
-                      {COMMON_UNIT_OPTIONS.slice(0, 8).map((opt) => {
-                        const tagValue = `1 ${opt.unit}`;
-                        const active = editUnitTag === tagValue;
-                        return (
-                          <button
-                            key={opt.unit}
-                            type="button"
-                            onClick={() => setEditUnitTag(active ? '' : tagValue)}
-                            className={`px-2 py-1 text-[10px] font-medium cursor-pointer ${
-                              active ? 'zf-chip-active' : 'zf-chip'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                      {editUnitTag && (
+                  <div className="mt-2 pt-2 border-t border-[#E8EFE3] flex flex-wrap gap-1.5">
+                    {COMMON_UNIT_OPTIONS.slice(0, 8).map((opt) => {
+                      const tagValue = `1 ${opt.unit}`;
+                      const active = editUnitTag === tagValue;
+                      return (
                         <button
+                          key={opt.unit}
                           type="button"
-                          onClick={() => setEditUnitTag('')}
-                          className="px-2 py-1 text-[10px] font-medium cursor-pointer zf-chip"
-                          style={{ color: 'var(--danger)' }}
+                          onClick={() => setEditUnitTag(active ? '' : tagValue)}
+                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold cursor-pointer border ${
+                            active
+                              ? 'bg-[#91A982] border-[#91A982] text-white'
+                              : 'bg-[#FAFAF6] border-[#E8EFE3] text-[#5C6657]'
+                          }`}
                         >
-                          清除标注
+                          {opt.label}
                         </button>
-                      )}
-                    </div>
+                      );
+                    })}
+                    {editUnitTag && (
+                      <button
+                        type="button"
+                        onClick={() => setEditUnitTag('')}
+                        className="px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-[#FCECE8] text-[#C8643B] cursor-pointer"
+                      >
+                        清除
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1968,21 +1900,15 @@ export const IngredientsPage: React.FC = () => {
                   removeFridgeItem(editingItem.id);
                   setEditingItem(null);
                 }}
-                className="flex items-center justify-center gap-1 px-4 py-2.5 text-xs font-semibold cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--danger-soft)',
-                  color: 'var(--danger)',
-                  border: '1px solid var(--danger)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                className="flex items-center justify-center gap-1 px-4 py-2.5 rounded-full bg-[#FCECE8] text-[#C8643B] text-xs font-bold cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                吃完了/移除
+                <span>吃完了/移除</span>
               </button>
               <button
                 type="button"
                 onClick={handleSaveEdit}
-                className="zf-btn-primary flex-1 py-2.5 text-xs font-semibold cursor-pointer"
+                className="flex-1 py-2.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer shadow-xs"
               >
                 保存保质期
               </button>
@@ -1991,65 +1917,41 @@ export const IngredientsPage: React.FC = () => {
         </div>
       )}
 
-      {/* 语音优先极简录入抽屉（单手场景重构） */}
+      {/* 语音 / 拍照 / 扫码高级录入抽屉 */}
       {showAddModal && (
         <div
-          className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade"
-          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
+          className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade bg-[#42483F]/35 backdrop-blur-[2px]"
           onClick={closeAddModal}
         >
           <div
-            className="zf-modal w-full max-h-[90%] flex flex-col overflow-hidden animate-zf-pop"
-            style={{
-              backgroundColor: 'var(--bg-page)',
-              borderBottom: 'none',
-              borderLeft: 'none',
-              borderRight: 'none',
-              borderBottomLeftRadius: 0,
-              borderBottomRightRadius: 0,
-            }}
+            className="w-full max-h-[90%] flex flex-col overflow-hidden animate-zf-pop bg-[#FAFAF6] rounded-t-[26px] border-t border-[#E8EFE3] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* 顶部拖拽条 */}
-            <div className="shrink-0 flex justify-center pt-2.5 pb-1" style={{ backgroundColor: 'var(--bg-card)' }}>
-              <span className="w-10 h-1 rounded-full" style={{ backgroundColor: 'var(--border-strong)' }} />
+            <div className="shrink-0 flex justify-center pt-2.5 pb-1 bg-white">
+              <span className="w-10 h-1 rounded-full bg-[#DCE5D5]" />
             </div>
 
-            <div
-              className="shrink-0 px-4 pt-1 pb-3 border-b flex items-center justify-between"
-              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
-            >
+            <div className="shrink-0 px-4 pt-1 pb-3 bg-white border-b border-[#E8EFE3] flex items-center justify-between">
               <div>
-                <div className="zf-eyebrow">VOICE-FIRST QUICK ENTRY</div>
-                <h3 className="zf-display text-base font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                  录入到「我的食材」
-                </h3>
+                <h3 className="text-[16px] font-bold text-[#42483F]">录入到「我的食材」</h3>
+                <p className="text-[11px] text-[#8A9185]">支持语音、拍照、扫码与自动归类</p>
               </div>
               <button
                 type="button"
                 aria-label="关闭录入抽屉"
                 onClick={closeAddModal}
-                className="w-8 h-8 flex items-center justify-center cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-soft)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* 录入方式切换：语音录入排第一位，拍照/扫码次级备选 */}
-            <div
-              className="shrink-0 px-4 py-2 border-b grid grid-cols-3 gap-1.5"
-              style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }}
-            >
+            <div className="shrink-0 px-4 py-2 bg-white border-b border-[#E8EFE3] grid grid-cols-3 gap-1.5">
               {[
-                { id: 'voice' as const, label: '语音录入', badge: '推荐', Icon: Mic },
-                { id: 'photo' as const, label: '拍照识别', badge: '', Icon: Camera },
-                { id: 'scan' as const, label: '扫码录入', badge: '', Icon: ScanBarcode },
-              ].map(({ id, label, badge, Icon }) => {
+                { id: 'voice' as const, label: '语音录入', Icon: Mic },
+                { id: 'photo' as const, label: '拍照识别', Icon: Camera },
+                { id: 'scan' as const, label: '扫码录入', Icon: ScanBarcode },
+              ].map(({ id, label, Icon }) => {
                 const active = entryTab === id;
                 return (
                   <button
@@ -2059,96 +1961,56 @@ export const IngredientsPage: React.FC = () => {
                       stopVoiceCapture();
                       setEntryTab(id);
                     }}
-                    className={`py-2 px-2 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                      active ? 'zf-chip-active' : 'zf-chip'
+                    className={`py-2 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer border transition-colors ${
+                      active
+                        ? 'bg-[#91A982] border-[#91A982] text-white'
+                        : 'bg-[#FAFAF6] border-[#E8EFE3] text-[#5C6657]'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span>{label}</span>
-                    {badge && !active && (
-                      <span
-                        className="text-[9px] px-1 rounded"
-                        style={{ backgroundColor: 'var(--brand-soft)', color: 'var(--brand-strong)' }}
-                      >
-                        {badge}
-                      </span>
-                    )}
                   </button>
                 );
               })}
             </div>
 
-            <form onSubmit={handleConfirmAdd} className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3 no-scrollbar">
-              {/* 顶部智能识别卡片（默认聚焦语音快速录入） */}
+            <form
+              onSubmit={handleConfirmAdd}
+              className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3 no-scrollbar"
+            >
               {entryTab === 'voice' && (
-                <div className="zf-card p-3.5 space-y-3">
+                <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-3.5 space-y-3">
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={handleStartVoiceCapture}
-                      className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer ${
-                        isListening ? 'animate-pulse' : ''
+                      className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer text-white ${
+                        isListening
+                          ? 'bg-[#D96B52] animate-pulse ring-4 ring-[#D96B52]/20'
+                          : 'bg-[#91A982] ring-4 ring-[#91A982]/20'
                       }`}
-                      style={{
-                        backgroundColor: isListening ? 'var(--danger)' : 'var(--brand)',
-                        color: 'var(--text-on-brand, #FFFFFF)',
-                        boxShadow: isListening
-                          ? '0 0 0 6px color-mix(in srgb, var(--danger) 20%, transparent)'
-                          : '0 0 0 5px color-mix(in srgb, var(--brand) 16%, transparent)',
-                      }}
                     >
                       {isListening ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
                     </button>
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                        <span className="text-xs font-bold text-[#42483F]">
                           {isListening ? '正在听你说食材…（点此停止）' : '一手拿菜，动嘴一键录入'}
                         </span>
-                        <span
-                          className="text-[9px] px-1.5 py-0.5 font-semibold"
-                          style={{
-                            backgroundColor: speechSupported ? 'var(--success-soft)' : 'var(--bg-soft)',
-                            color: speechSupported ? 'var(--success)' : 'var(--text-muted)',
-                            borderRadius: 'var(--r-chip)',
-                          }}
-                        >
+                        <span className="text-[9.5px] px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] font-semibold">
                           {speechSupported ? '支持真实语音' : '仿真语音'}
                         </span>
                       </div>
-                      <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
-                        {voiceStatusText || '试试说出“买了两根黄瓜和一盒鸡蛋”，系统会自动拆解、识别单位并归类'}
+                      <p className="text-[11px] text-[#8A9185] mt-0.5 leading-snug">
+                        {voiceStatusText ||
+                          '试试说出“买了两个苹果、一盒草莓和两根黄瓜”，系统会自动归类到水果与鲜蔬'}
                       </p>
-
-                      {/* 拟真语音波形条 */}
-                      {isListening && (
-                        <div className="flex items-end gap-1 h-4 mt-2">
-                          {[45, 90, 65, 100, 55, 85, 40, 75, 95, 50].map((h, idx) => (
-                            <span
-                              key={idx}
-                              className="w-1 rounded-full animate-pulse"
-                              style={{
-                                height: `${h}%`,
-                                backgroundColor: 'var(--brand)',
-                                animationDelay: `${idx * 70}ms`,
-                              }}
-                            />
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </div>
 
-                  {/* 语音转写结果回显 */}
                   {voiceTranscript && (
-                    <div
-                      className="px-3 py-2 text-xs flex items-center justify-between gap-2"
-                      style={{
-                        backgroundColor: 'var(--brand-soft)',
-                        color: 'var(--brand-strong)',
-                        borderRadius: 'var(--r-btn)',
-                      }}
-                    >
+                    <div className="px-3 py-2 rounded-[14px] bg-[#E8EFE3] text-[#42483F] text-xs flex items-center justify-between gap-2">
                       <span className="truncate">🎙 “{voiceTranscript}”</span>
                       <button
                         type="button"
@@ -2164,10 +2026,9 @@ export const IngredientsPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* 快捷口语例句（一键体验多食材自动解析） */}
                   <div>
-                    <div className="text-[10px] font-semibold mb-1.5" style={{ color: 'var(--text-muted)' }}>
-                      快捷口语例句（点一句立刻体验智能解析）
+                    <div className="text-[10.5px] font-semibold text-[#8A9185] mb-1.5">
+                      快捷口语例句（点一句立刻体验自动归类）
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {VOICE_EXAMPLE_PHRASES.map((phrase) => (
@@ -2175,7 +2036,7 @@ export const IngredientsPage: React.FC = () => {
                           key={phrase}
                           type="button"
                           onClick={() => handleVoiceExampleTap(phrase)}
-                          className="zf-chip px-2.5 py-1 text-[11px] font-medium cursor-pointer text-left"
+                          className="px-2.5 py-1 rounded-full bg-[#FAFAF6] hover:bg-[#E8EFE3] border border-[#E8EFE3] text-[11px] text-[#5C6657] font-medium cursor-pointer text-left"
                         >
                           “{phrase}”
                         </button>
@@ -2183,22 +2044,17 @@ export const IngredientsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* 语音多食材识别预览确认清单 */}
                   {voiceDrafts.length > 0 && (
-                    <div
-                      className="pt-3 border-t space-y-2"
-                      style={{ borderColor: 'var(--border)' }}
-                    >
+                    <div className="pt-3 border-t border-[#E8EFE3] space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold flex items-center gap-1" style={{ color: 'var(--text-primary)' }}>
-                          <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--brand)' }} />
+                        <span className="text-xs font-bold text-[#42483F] flex items-center gap-1">
+                          <Sparkles className="w-3.5 h-3.5 text-[#E99A68]" />
                           识别预览（{voiceDrafts.length} 样已自动归类）
                         </span>
                         <button
                           type="button"
                           onClick={() => setVoiceDrafts([])}
-                          className="text-[11px] cursor-pointer"
-                          style={{ color: 'var(--text-muted)' }}
+                          className="text-[11px] text-[#8A9185] cursor-pointer"
                         >
                           清空预览
                         </button>
@@ -2208,35 +2064,28 @@ export const IngredientsPage: React.FC = () => {
                         {voiceDrafts.map((draft) => (
                           <div
                             key={draft.id}
-                            className="zf-surface px-2.5 py-2 flex items-center justify-between gap-2"
+                            className="px-2.5 py-2 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] flex items-center justify-between gap-2"
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-lg shrink-0">{draft.emoji}</span>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                                  <span className="text-xs font-bold text-[#42483F]">
                                     {draft.name}
                                   </span>
                                   <span
-                                    className="text-[10px] px-1.5 py-0.5 font-medium"
-                                    style={{
-                                      backgroundColor: 'var(--brand-soft)',
-                                      color: 'var(--brand-strong)',
-                                      borderRadius: 'var(--r-chip)',
-                                    }}
+                                    className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                                      CATEGORY_BADGE_STYLE[draft.category]
+                                    }`}
                                   >
                                     {draft.category}
                                   </span>
                                   {draft.unitTag && (
-                                    <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                                      {draft.unitTag}
-                                    </span>
+                                    <span className="text-[10px] text-[#8A9185]">{draft.unitTag}</span>
                                   )}
                                 </div>
                                 <div className="flex items-center gap-1.5 mt-1">
-                                  <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                                    保质期：
-                                  </span>
+                                  <span className="text-[10px] text-[#8A9185]">保质期：</span>
                                   {[3, 7, 14].map((d) => (
                                     <button
                                       key={d}
@@ -2248,18 +2097,15 @@ export const IngredientsPage: React.FC = () => {
                                           )
                                         )
                                       }
-                                      className={`zf-num px-1.5 py-0.5 text-[10px] cursor-pointer ${
-                                        draft.remainingDays === d ? 'zf-chip-active' : 'zf-chip'
+                                      className={`zf-num px-2 py-0.5 rounded-full text-[10px] cursor-pointer border ${
+                                        draft.remainingDays === d
+                                          ? 'bg-[#91A982] border-[#91A982] text-white'
+                                          : 'bg-white border-[#E8EFE3] text-[#5C6657]'
                                       }`}
                                     >
                                       {d}天
                                     </button>
                                   ))}
-                                  {![3, 7, 14].includes(draft.remainingDays) && (
-                                    <span className="zf-num text-[10px] font-semibold" style={{ color: 'var(--brand-strong)' }}>
-                                      当前 {draft.remainingDays}天
-                                    </span>
-                                  )}
                                 </div>
                               </div>
                             </div>
@@ -2269,8 +2115,7 @@ export const IngredientsPage: React.FC = () => {
                               onClick={() =>
                                 setVoiceDrafts((prev) => prev.filter((it) => it.id !== draft.id))
                               }
-                              className="p-1 cursor-pointer shrink-0"
-                              style={{ color: 'var(--text-muted)' }}
+                              className="p-1 text-[#8A9185] cursor-pointer shrink-0"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
@@ -2281,7 +2126,7 @@ export const IngredientsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleConfirmVoiceBatch}
-                        className="zf-btn-primary w-full py-2.5 text-xs font-bold cursor-pointer"
+                        className="w-full py-2.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer"
                       >
                         一键存入全部（{voiceDrafts.length} 样）到我的食材
                       </button>
@@ -2291,19 +2136,17 @@ export const IngredientsPage: React.FC = () => {
               )}
 
               {entryTab === 'photo' && (
-                <div className="zf-card p-3.5 space-y-2.5">
+                <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                        拍照识食材（备选方式）
-                      </div>
-                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        对准刚买的蔬菜肉蛋拍一张，自动识别名称与保鲜天数
+                      <div className="text-xs font-bold text-[#42483F]">拍照识食材</div>
+                      <p className="text-[11px] text-[#8A9185]">
+                        对准刚买的水果、蔬菜或肉蛋拍一张，自动识别归类
                       </p>
                     </div>
-                    <label className="zf-btn-primary px-3 py-1.5 text-xs cursor-pointer shrink-0 inline-flex items-center gap-1">
+                    <label className="px-3.5 py-1.5 rounded-full bg-[#91A982] text-white text-xs font-semibold cursor-pointer shrink-0 inline-flex items-center gap-1">
                       <Camera className="w-3.5 h-3.5" />
-                      选图/拍照
+                      <span>选图/拍照</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -2312,7 +2155,10 @@ export const IngredientsPage: React.FC = () => {
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) {
-                            handlePhotoOrScanSimulate('photo', `已识别照片「${file.name.slice(0, 10)}」`);
+                            handlePhotoOrScanSimulate(
+                              'photo',
+                              `已识别照片「${file.name.slice(0, 10)}」`
+                            );
                           }
                         }}
                       />
@@ -2322,7 +2168,7 @@ export const IngredientsPage: React.FC = () => {
                     type="button"
                     disabled={simulatingMode !== null}
                     onClick={() => handlePhotoOrScanSimulate('photo')}
-                    className="zf-btn-secondary w-full py-2 text-xs font-semibold cursor-pointer"
+                    className="w-full py-2 rounded-full bg-[#E8EFE3] text-[#42483F] text-xs font-semibold cursor-pointer"
                   >
                     {simulatingMode === 'photo' ? '正在视觉识别中…' : '体验拍照识别示例（自动填表）'}
                   </button>
@@ -2330,12 +2176,10 @@ export const IngredientsPage: React.FC = () => {
               )}
 
               {entryTab === 'scan' && (
-                <div className="zf-card p-3.5 space-y-2.5">
+                <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-3.5 space-y-2.5">
                   <div>
-                    <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                      条码扫码录入（备选方式）
-                    </div>
-                    <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    <div className="text-xs font-bold text-[#42483F]">条码扫码录入</div>
+                    <p className="text-[11px] text-[#8A9185]">
                       适合生抽、燕麦片等带条码的预包装调料与干货
                     </p>
                   </div>
@@ -2343,29 +2187,24 @@ export const IngredientsPage: React.FC = () => {
                     type="button"
                     disabled={simulatingMode !== null}
                     onClick={() => handlePhotoOrScanSimulate('scan')}
-                    className="zf-btn-primary w-full py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full py-2.5 rounded-full bg-[#91A982] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <ScanBarcode className={`w-4 h-4 ${simulatingMode === 'scan' ? 'animate-pulse' : ''}`} />
-                    {simulatingMode === 'scan' ? '正在扫描条码…' : '模拟扫描商品条码'}
+                    <ScanBarcode
+                      className={`w-4 h-4 ${simulatingMode === 'scan' ? 'animate-pulse' : ''}`}
+                    />
+                    <span>{simulatingMode === 'scan' ? '正在扫描条码…' : '模拟扫描商品条码'}</span>
                   </button>
                 </div>
               )}
 
-              {/* 单项快速补全 / 手动微调区 */}
-              <div className="zf-card p-3.5 space-y-3">
+              {/* 单项补全与自动归类 */}
+              <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-3.5 space-y-3">
                 <div>
-                  <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  <label className="text-xs font-bold text-[#42483F] block mb-1.5">
                     食材名称（输入即自动归类）
                   </label>
                   <div className="flex items-center gap-2">
-                    <span
-                      className="w-10 h-10 flex items-center justify-center text-lg shrink-0"
-                      style={{
-                        backgroundColor: 'var(--bg-soft)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 'var(--r-btn)',
-                      }}
-                    >
+                    <span className="w-10 h-10 rounded-[14px] bg-[#E8EFE3]/70 flex items-center justify-center text-lg shrink-0">
                       {addEmoji}
                     </span>
                     <input
@@ -2375,43 +2214,18 @@ export const IngredientsPage: React.FC = () => {
                         setAddName(e.target.value);
                         setCategoryManualOverride(false);
                       }}
-                      placeholder="输入食材名，如：黄瓜、鸡胸肉、牛腩…"
-                      className="zf-input flex-1 h-10 px-3 text-sm"
+                      placeholder="输入食材名，如：苹果、草莓、黄瓜、鸡胸肉…"
+                      className="flex-1 h-10 px-3 rounded-xl bg-[#FAFAF6] border border-[#E8EFE3] text-sm text-[#42483F] focus:outline-none focus:border-[#91A982]"
                     />
-                  </div>
-
-                  {/* 常见快选食材 */}
-                  <div className="flex items-center gap-1.5 mt-2 overflow-x-auto no-scrollbar">
-                    {ingredients.slice(0, 8).map((quick) => (
-                      <button
-                        key={quick.id}
-                        type="button"
-                        onClick={() => {
-                          setAddName(quick.name);
-                          setCategoryManualOverride(false);
-                          setDaysManualOverride(false);
-                        }}
-                        className="zf-chip shrink-0 px-2 py-1 text-[11px] font-medium cursor-pointer"
-                      >
-                        {quick.emoji} {quick.name}
-                      </button>
-                    ))}
                   </div>
                 </div>
 
-                {/* 系统自动归类展示（无需手动选分类，仅保留极轻的折叠修改开关） */}
-                <div
-                  className="px-3 py-2 flex items-center justify-between gap-2"
-                  style={{
-                    backgroundColor: 'var(--bg-soft)',
-                    borderRadius: 'var(--r-btn)',
-                  }}
-                >
-                  <div className="flex items-center gap-1.5 text-xs min-w-0">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--brand)' }} />
-                    <span className="truncate" style={{ color: 'var(--text-secondary)' }}>
+                <div className="px-3 py-2 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs min-w-0 text-[#5C6657]">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#91A982]" />
+                    <span className="truncate">
                       系统已自动归类为：
-                      <strong className="ml-0.5" style={{ color: 'var(--text-primary)' }}>
+                      <strong className="ml-0.5 text-[#42483F]">
                         {addCategory} {addEmoji}
                       </strong>
                     </span>
@@ -2419,16 +2233,19 @@ export const IngredientsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowCategoryPicker((v) => !v)}
-                    className="text-[11px] font-semibold shrink-0 inline-flex items-center gap-0.5 cursor-pointer"
-                    style={{ color: 'var(--brand-strong)' }}
+                    className="text-[11px] font-bold text-[#5B7350] shrink-0 inline-flex items-center gap-0.5 cursor-pointer"
                   >
-                    修改分类
-                    {showCategoryPicker ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                    <span>修改分类</span>
+                    {showCategoryPicker ? (
+                      <ChevronUp className="w-3 h-3" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3" />
+                    )}
                   </button>
                 </div>
 
                 {showCategoryPicker && (
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="grid grid-cols-3 gap-1.5">
                     {ALL_INGREDIENT_CATEGORIES.map((cat) => (
                       <button
                         key={cat}
@@ -2437,35 +2254,31 @@ export const IngredientsPage: React.FC = () => {
                           setCategoryManualOverride(true);
                           setAddCategory(cat);
                           setAddEmoji(CATEGORY_EMOJI_MAP[cat]);
-                          if (cat === '调料') {
-                            setAddInputType('seasoning');
-                          } else {
-                            setAddInputType('fresh');
-                          }
+                          setAddInputType(cat === '调料' ? 'seasoning' : 'fresh');
                         }}
-                        className={`py-1.5 text-xs font-semibold justify-center cursor-pointer ${
-                          addCategory === cat ? 'zf-chip-active' : 'zf-chip'
+                        className={`py-1.5 rounded-full text-xs font-semibold cursor-pointer border ${
+                          addCategory === cat
+                            ? 'bg-[#91A982] border-[#91A982] text-white'
+                            : 'bg-[#FAFAF6] border-[#E8EFE3] text-[#5C6657]'
                         }`}
                       >
-                        {cat}
+                        {CATEGORY_EMOJI_MAP[cat]} {cat}
                       </button>
                     ))}
                   </div>
                 )}
               </div>
 
-              {/* 可拖动保质期滑动条 */}
-              <div className="zf-card p-3.5 space-y-2.5">
+              {/* 保质期滑动条 */}
+              <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    保质期（拖动滑块随手调）
-                  </span>
-                  <div className="flex gap-1">
+                  <span className="text-xs font-bold text-[#42483F]">保质期（拖动滑块随手调）</span>
+                  <div className="flex gap-1 bg-[#E8EFE3] p-0.5 rounded-full">
                     <button
                       type="button"
                       onClick={() => setAddInputType('fresh')}
-                      className={`px-2 py-1 text-[11px] font-semibold cursor-pointer ${
-                        addInputType === 'fresh' ? 'zf-chip-active' : 'zf-chip'
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                        addInputType === 'fresh' ? 'bg-white text-[#42483F]' : 'text-[#687063]'
                       }`}
                     >
                       生鲜滑块
@@ -2473,8 +2286,8 @@ export const IngredientsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setAddInputType('seasoning')}
-                      className={`px-2 py-1 text-[11px] font-semibold cursor-pointer ${
-                        addInputType === 'seasoning' ? 'zf-chip-active' : 'zf-chip'
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                        addInputType === 'seasoning' ? 'bg-white text-[#42483F]' : 'text-[#687063]'
                       }`}
                     >
                       包装日期
@@ -2485,12 +2298,13 @@ export const IngredientsPage: React.FC = () => {
                 {addInputType === 'fresh' ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span style={{ color: getSliderFreshnessHint(addRemainingDays).color }}>
+                      <span className={`font-semibold ${getSliderFreshnessHint(addRemainingDays).cls}`}>
                         {getSliderFreshnessHint(addRemainingDays).text}
                       </span>
                       <span
-                        className="zf-num text-base font-bold"
-                        style={{ color: addRemainingDays <= 2 ? 'var(--danger)' : 'var(--brand-strong)' }}
+                        className={`zf-num text-base font-bold ${
+                          addRemainingDays <= 2 ? 'text-[#C8643B]' : 'text-[#5B7350]'
+                        }`}
                       >
                         {addRemainingDays} 天
                       </span>
@@ -2504,7 +2318,7 @@ export const IngredientsPage: React.FC = () => {
                         setDaysManualOverride(true);
                         setAddRemainingDays(Number(e.target.value));
                       }}
-                      className="w-full accent-[var(--brand)] cursor-pointer"
+                      className="w-full accent-[#91A982] cursor-pointer"
                     />
                     <div className="grid grid-cols-5 gap-1.5">
                       {SHELF_QUICK_TICKS.map((d) => (
@@ -2515,8 +2329,10 @@ export const IngredientsPage: React.FC = () => {
                             setDaysManualOverride(true);
                             setAddRemainingDays(d);
                           }}
-                          className={`zf-num py-1 text-[11px] font-semibold justify-center cursor-pointer ${
-                            addRemainingDays === d ? 'zf-chip-active' : 'zf-chip'
+                          className={`zf-num py-1 rounded-full text-[11px] font-semibold cursor-pointer border ${
+                            addRemainingDays === d
+                              ? 'bg-[#91A982] border-[#91A982] text-white'
+                              : 'bg-[#FAFAF6] border-[#E8EFE3] text-[#5C6657]'
                           }`}
                         >
                           {d}天
@@ -2527,18 +2343,18 @@ export const IngredientsPage: React.FC = () => {
                 ) : (
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="text-[11px] font-medium block mb-1" style={{ color: 'var(--text-secondary)' }}>
+                      <label className="text-[11px] font-semibold text-[#687063] block mb-1">
                         生产日期
                       </label>
                       <input
                         type="date"
                         value={addProdDate}
                         onChange={(e) => setAddProdDate(e.target.value)}
-                        className="zf-input w-full h-9 px-2 text-xs"
+                        className="w-full h-9 px-2.5 rounded-xl bg-[#FAFAF6] border border-[#E8EFE3] text-xs"
                       />
                     </div>
                     <div>
-                      <label className="text-[11px] font-medium block mb-1" style={{ color: 'var(--text-secondary)' }}>
+                      <label className="text-[11px] font-semibold text-[#687063] block mb-1">
                         保质期（天）
                       </label>
                       <input
@@ -2547,47 +2363,36 @@ export const IngredientsPage: React.FC = () => {
                         max={1095}
                         value={addShelfLife}
                         onChange={(e) => setAddShelfLife(Math.max(7, Number(e.target.value) || 30))}
-                        className="zf-input zf-num w-full h-9 px-2 text-xs"
+                        className="zf-num w-full h-9 px-2.5 rounded-xl bg-[#FAFAF6] border border-[#E8EFE3] text-xs"
                       />
                     </div>
-                    <div
-                      className="col-span-2 px-2.5 py-1.5 text-[11px] font-medium"
-                      style={{
-                        backgroundColor: 'var(--success-soft)',
-                        color: 'var(--success)',
-                        borderRadius: 'var(--r-chip)',
-                      }}
-                    >
-                      按今日动态推算：预计剩余保质期约 <strong className="zf-num">{computedSeasoningRemaining} 天</strong>
+                    <div className="col-span-2 px-3 py-1.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[11px] font-medium">
+                      按今日动态推算：预计剩余保质期约{' '}
+                      <strong className="zf-num">{computedSeasoningRemaining} 天</strong>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* 快捷单位点选（可选轻量份量标签，接入 COMMON_UNIT_OPTIONS） */}
-              <div className="zf-card p-3.5 space-y-2.5">
+              {/* 快捷单位点选 */}
+              <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    份量参考（选填 · 点选即用）
-                  </span>
+                  <span className="text-xs font-bold text-[#42483F]">份量参考（选填）</span>
                   {addUnit ? (
                     <button
                       type="button"
                       onClick={() => setAddUnit('')}
-                      className="text-[11px] font-medium cursor-pointer"
-                      style={{ color: 'var(--text-muted)' }}
+                      className="text-[11px] font-semibold text-[#8A9185] cursor-pointer"
                     >
                       已选：{addUnitCount} {addUnit} · 清除
                     </button>
                   ) : (
-                    <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                      不维护库存可直接跳过
-                    </span>
+                    <span className="text-[10px] text-[#8A9185]">可跳过</span>
                   )}
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5">
-                  {COMMON_UNIT_OPTIONS.map((opt) => {
+                  {COMMON_UNIT_OPTIONS.slice(0, 9).map((opt) => {
                     const active = addUnit === opt.unit;
                     const subText = opt.label.includes('·') ? opt.label.split('·')[1].trim() : opt.hint;
                     return (
@@ -2595,8 +2400,10 @@ export const IngredientsPage: React.FC = () => {
                         key={opt.unit}
                         type="button"
                         onClick={() => setAddUnit(active ? '' : opt.unit)}
-                        className={`px-2 py-1.5 text-left flex flex-col items-start gap-0.5 cursor-pointer ${
-                          active ? 'zf-chip-active' : 'zf-chip'
+                        className={`px-2.5 py-1.5 rounded-[14px] text-left flex flex-col items-start gap-0.5 cursor-pointer border ${
+                          active
+                            ? 'bg-[#91A982] border-[#91A982] text-white'
+                            : 'bg-[#FAFAF6] border-[#E8EFE3] text-[#42483F]'
                         }`}
                       >
                         <span className="text-xs font-bold leading-none">{opt.unit}</span>
@@ -2609,17 +2416,17 @@ export const IngredientsPage: React.FC = () => {
                 </div>
 
                 {addUnit && (
-                  <div className="flex items-center gap-1.5 pt-1">
-                    <span className="text-[11px] shrink-0" style={{ color: 'var(--text-secondary)' }}>
-                      大概份量：
-                    </span>
+                  <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+                    <span className="text-[11px] text-[#687063] shrink-0">大概份量：</span>
                     {['半', '1', '2', '3', '5'].map((cnt) => (
                       <button
                         key={cnt}
                         type="button"
                         onClick={() => setAddUnitCount(cnt)}
-                        className={`zf-num px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                          addUnitCount === cnt ? 'zf-chip-active' : 'zf-chip'
+                        className={`zf-num px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer border ${
+                          addUnitCount === cnt
+                            ? 'bg-[#91A982] border-[#91A982] text-white'
+                            : 'bg-[#FAFAF6] border-[#E8EFE3] text-[#5C6657]'
                         }`}
                       >
                         {cnt} {addUnit}
@@ -2631,11 +2438,9 @@ export const IngredientsPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="zf-btn-primary w-full py-3 text-xs font-bold cursor-pointer mb-2"
+                className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer mb-2 shadow-xs"
               >
-                {addName.trim()
-                  ? `确认存入「${addName.trim()}」到我的食材`
-                  : '确认存入我的食材'}
+                {addName.trim() ? `确认存入「${addName.trim()}」到我的食材` : '确认存入我的食材'}
               </button>
             </form>
           </div>
@@ -2645,42 +2450,27 @@ export const IngredientsPage: React.FC = () => {
       {/* 食材大全：自定义添加食材抽屉 */}
       {showCustomModal && (
         <div
-          className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade"
-          style={{ backgroundColor: 'var(--backdrop-scrim, rgba(15, 23, 42, 0.45))' }}
+          className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade bg-[#42483F]/35 backdrop-blur-[2px]"
           onClick={() => setShowCustomModal(false)}
         >
           <div
-            className="zf-modal w-full p-4 pt-2 pb-safe space-y-3.5 animate-zf-pop"
-            style={{
-              borderBottom: 'none',
-              borderLeft: 'none',
-              borderRight: 'none',
-              borderBottomLeftRadius: 0,
-              borderBottomRightRadius: 0,
-            }}
+            className="w-full bg-[#FAFAF6] rounded-t-[26px] border-t border-[#E8EFE3] shadow-2xl p-4 pt-2 pb-safe space-y-3.5 animate-zf-pop"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-center pb-0.5">
-              <span className="w-10 h-1 rounded-full" style={{ backgroundColor: 'var(--border-strong)' }} />
+              <span className="w-10 h-1 rounded-full bg-[#DCE5D5]" />
             </div>
 
-            <div className="flex items-center justify-between pb-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#E8EFE3]">
               <div>
-                <div className="zf-eyebrow">CUSTOM INGREDIENT</div>
-                <h3 className="zf-display text-base font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                  自定义添加食材到图鉴
-                </h3>
+                <h3 className="text-[16px] font-bold text-[#42483F]">自定义添加食材到图鉴</h3>
+                <p className="text-[11px] text-[#8A9185]">支持鲜蔬、水果、肉蛋等全部分类</p>
               </div>
               <button
                 type="button"
                 aria-label="关闭自定义添加弹窗"
                 onClick={() => setShowCustomModal(false)}
-                className="w-8 h-8 flex items-center justify-center cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-soft)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 'var(--r-btn)',
-                }}
+                className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2688,18 +2478,9 @@ export const IngredientsPage: React.FC = () => {
 
             <form onSubmit={handleConfirmCustomIngredient} className="space-y-3">
               <div>
-                <label className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                  食材名称
-                </label>
+                <label className="text-xs font-bold text-[#42483F] block mb-1.5">食材名称</label>
                 <div className="flex items-center gap-2">
-                  <span
-                    className="w-10 h-10 flex items-center justify-center text-lg shrink-0"
-                    style={{
-                      backgroundColor: 'var(--bg-soft)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--r-btn)',
-                    }}
-                  >
+                  <span className="w-10 h-10 rounded-[14px] bg-[#E8EFE3]/70 flex items-center justify-center text-lg shrink-0">
                     {customEmoji}
                   </span>
                   <input
@@ -2709,37 +2490,30 @@ export const IngredientsPage: React.FC = () => {
                       setCustomName(e.target.value);
                       setCustomCategoryOverride(false);
                     }}
-                    placeholder="如：折耳根、黑松露、红心芭乐…"
-                    className="zf-input flex-1 h-10 px-3 text-sm"
+                    placeholder="如：红心芭乐、百香果、折耳根…"
+                    className="flex-1 h-10 px-3 rounded-xl bg-white border border-[#E8EFE3] text-sm text-[#42483F] focus:outline-none focus:border-[#91A982]"
                   />
                 </div>
               </div>
 
-              <div
-                className="px-3 py-2 flex items-center justify-between gap-2"
-                style={{
-                  backgroundColor: 'var(--bg-soft)',
-                  borderRadius: 'var(--r-btn)',
-                }}
-              >
-                <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              <div className="px-3 py-2 rounded-[14px] bg-white border border-[#E8EFE3] flex items-center justify-between gap-2">
+                <span className="text-xs text-[#5C6657]">
                   系统已自动归类为：
-                  <strong style={{ color: 'var(--text-primary)' }}>
+                  <strong className="text-[#42483F]">
                     {customCategory} {customEmoji}
                   </strong>
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowCustomCategoryPicker((v) => !v)}
-                  className="text-[11px] font-semibold cursor-pointer"
-                  style={{ color: 'var(--brand-strong)' }}
+                  className="text-[11px] font-bold text-[#5B7350] cursor-pointer"
                 >
                   修改分类
                 </button>
               </div>
 
               {showCustomCategoryPicker && (
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   {ALL_INGREDIENT_CATEGORIES.map((cat) => (
                     <button
                       key={cat}
@@ -2749,42 +2523,44 @@ export const IngredientsPage: React.FC = () => {
                         setCustomCategory(cat);
                         setCustomEmoji(CATEGORY_EMOJI_MAP[cat]);
                       }}
-                      className={`py-1.5 text-xs font-semibold justify-center cursor-pointer ${
-                        customCategory === cat ? 'zf-chip-active' : 'zf-chip'
+                      className={`py-1.5 rounded-full text-xs font-semibold cursor-pointer border ${
+                        customCategory === cat
+                          ? 'bg-[#91A982] border-[#91A982] text-white'
+                          : 'bg-white border-[#E8EFE3] text-[#5C6657]'
                       }`}
                     >
-                      {cat}
+                      {CATEGORY_EMOJI_MAP[cat]} {cat}
                     </button>
                   ))}
                 </div>
               )}
 
               <div>
-                <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
+                <label className="text-xs font-bold text-[#42483F] block mb-1">
                   风味 / 营养简述（选填）
                 </label>
                 <input
                   type="text"
                   value={customNutritionHint}
                   onChange={(e) => setCustomNutritionHint(e.target.value)}
-                  placeholder="例如：清脆爽口，凉拌小炒皆宜"
-                  className="zf-input w-full h-10 px-3 text-xs"
+                  placeholder="例如：香甜多汁，富含维 C，生吃甜品皆宜"
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#E8EFE3] text-xs text-[#42483F] focus:outline-none focus:border-[#91A982]"
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
+              <label className="flex items-center gap-2 text-xs text-[#5C6657] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={customAlsoAddFridge}
                   onChange={(e) => setCustomAlsoAddFridge(e.target.checked)}
-                  className="accent-[var(--brand)]"
+                  className="accent-[#91A982]"
                 />
                 <span>同时加入到「我的食材（我的冰箱）」</span>
               </label>
 
               <button
                 type="submit"
-                className="zf-btn-primary w-full py-3 text-xs font-bold cursor-pointer"
+                className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer shadow-xs"
               >
                 保存到食材大全
               </button>

@@ -18,6 +18,8 @@ import type {
   DailyMealPlan,
   Difficulty,
   DietGoal,
+  DirectMessage,
+  DirectMessageThread,
   DraftItem,
   FavoriteBucket,
   FavoriteCategory,
@@ -58,6 +60,7 @@ import type {
 import { buildInitialMealPlans, getSeedCatalog } from './seed.js';
 
 export const VALID_THEME_IDS = new Set<ThemeId>([
+  'chef-sage',
   'modern-glass-light',
   'modern-glass-dark',
   'warm-caramel',
@@ -67,11 +70,85 @@ export const VALID_THEME_IDS = new Set<ThemeId>([
 ]);
 
 export const VALID_UI_STYLE_IDS = new Set<UiStyleId>([
+  'chef',
   'modern',
   'editorial',
   'architectural',
   'swiss',
 ]);
+
+const CHECKIN_MOOD_PRESETS: Record<string, { id: string; label: string; emoji: string }> = {
+  happy: { id: 'happy', label: '开心', emoji: '😄' },
+  calm: { id: 'calm', label: '平静', emoji: '😌' },
+  tired: { id: 'tired', label: '疲惫', emoji: '😮‍💨' },
+  sad: { id: 'sad', label: '低落', emoji: '🥺' },
+  down: { id: 'sad', label: '低落', emoji: '🥺' },
+  anxious: { id: 'anxious', label: '烦躁', emoji: '😤' },
+  irritable: { id: 'anxious', label: '烦躁', emoji: '😤' },
+  excited: { id: 'excited', label: '超满足', emoji: '🎉' },
+};
+
+const EMOJI_TO_MOOD_ID: Record<string, string> = {
+  '😄': 'happy',
+  '😊': 'happy',
+  '🥳': 'happy',
+  '😌': 'calm',
+  '🙂': 'calm',
+  '😮‍💨': 'tired',
+  '😴': 'tired',
+  '🥺': 'sad',
+  '😢': 'sad',
+  '😤': 'anxious',
+  '😫': 'anxious',
+  '🎉': 'excited',
+  '✨': 'happy',
+};
+
+export function normalizeCheckInMood(input: {
+  moodId?: unknown;
+  moodLabel?: unknown;
+  moodEmoji?: unknown;
+}): { moodId: string; moodLabel: string; moodEmoji: string } {
+  const rawId = typeof input.moodId === 'string' ? input.moodId.trim().toLowerCase() : '';
+  const rawLabel = typeof input.moodLabel === 'string' ? input.moodLabel.trim() : '';
+  const rawEmoji = typeof input.moodEmoji === 'string' ? input.moodEmoji.trim() : '';
+
+  if (rawId && CHECKIN_MOOD_PRESETS[rawId]) {
+    const preset = CHECKIN_MOOD_PRESETS[rawId];
+    return {
+      moodId: rawId === 'down' ? 'sad' : rawId === 'irritable' ? 'anxious' : rawId,
+      moodLabel: rawLabel || preset.label,
+      moodEmoji: rawEmoji || preset.emoji,
+    };
+  }
+
+  if (rawEmoji && EMOJI_TO_MOOD_ID[rawEmoji]) {
+    const inferredId = EMOJI_TO_MOOD_ID[rawEmoji];
+    const preset = CHECKIN_MOOD_PRESETS[inferredId] ?? CHECKIN_MOOD_PRESETS.happy;
+    return {
+      moodId: rawId || preset.id,
+      moodLabel: rawLabel || preset.label,
+      moodEmoji: rawEmoji,
+    };
+  }
+
+  if (rawLabel) {
+    const byLabel = Object.values(CHECKIN_MOOD_PRESETS).find((p) => p.label === rawLabel);
+    if (byLabel) {
+      return {
+        moodId: rawId || byLabel.id,
+        moodLabel: rawLabel,
+        moodEmoji: rawEmoji || byLabel.emoji,
+      };
+    }
+  }
+
+  return {
+    moodId: rawId || 'happy',
+    moodLabel: rawLabel || '开心',
+    moodEmoji: rawEmoji || '😄',
+  };
+}
 
 type Row = Record<string, unknown>;
 
@@ -98,6 +175,28 @@ export function inferIngredientMeta(name: string): {
   }
   if (/米|面|粉|麦|吐司|面包|馒头|饺|年糕|薯|玉米|燕麦|藜麦|豆/.test(n)) {
     return { category: '主食', emoji: '🍚', defaultShelfDays: 30 };
+  }
+  if (/西瓜|哈密瓜|无花果|牛油果|苹果|雪梨|梨|香蕉|草莓|蓝莓|柠檬|芒果|红柚|蜜柚|柚|橙|青提|葡萄|猕猴桃|水蜜桃|桃|百香果|樱桃|车厘子|凤梨|菠萝|火龙果|山楂|荔枝|龙眼|榴莲|石榴|橘|桔|柑|桑葚|树莓/.test(n)) {
+    const emoji = /梨/.test(n)
+      ? '🍐'
+      : /蕉/.test(n)
+        ? '🍌'
+        : /草莓/.test(n)
+          ? '🍓'
+          : /蓝莓|无花果/.test(n)
+            ? '🫐'
+            : /柠/.test(n)
+              ? '🍋'
+              : /芒/.test(n)
+                ? '🥭'
+                : /牛油果/.test(n)
+                  ? '🥑'
+                  : /桃/.test(n)
+                    ? '🍑'
+                    : /橙|柚|橘/.test(n)
+                      ? '🍊'
+                      : '🍎';
+    return { category: '水果', emoji, defaultShelfDays: 5 };
   }
   if (/盐|糖|酱|醋|油|椒|蒜|姜|葱|料酒|淀粉|蚝油|生抽|老抽|芝士|奶酪|黄油|蜂蜜|桂花/.test(n)) {
     return { category: '调料', emoji: '🧂', defaultShelfDays: 180 };
@@ -264,6 +363,13 @@ export function readAllRecipes(db: SqlDb): Recipe[] {
       friendlyPerBase: Number(r.friendly_per_base ?? 1),
       isSeasoning: Number(r.is_seasoning ?? 0) === 1,
       note: r.note ? String(r.note) : undefined,
+      spoonCount:
+        r.spoon_count !== null && r.spoon_count !== undefined ? Number(r.spoon_count) : undefined,
+      spoonType:
+        r.spoon_type === 'tsp' || r.spoon_type === 'tbsp'
+          ? (r.spoon_type as 'tsp' | 'tbsp')
+          : undefined,
+      gramHint: r.gram_hint ? String(r.gram_hint) : undefined,
     });
     ingMap.set(rid, list);
   }
@@ -365,6 +471,72 @@ export function readUserChatMessages(db: SqlDb, userId: string): ChatMessage[] {
       : undefined,
     imageLabel: row.image_label ? String(row.image_label) : undefined,
   }));
+}
+
+export function readUserDirectMessages(
+  db: SqlDb,
+  userId: string
+): {
+  threads: DirectMessageThread[];
+  messages: DirectMessage[];
+  totalUnread: number;
+} {
+  const rows = db
+    .prepare('SELECT * FROM direct_messages WHERE user_id = ? ORDER BY sort_order ASC;')
+    .all(userId) as Row[];
+
+  const threadMap = new Map<string, DirectMessageThread & { _lastOrder: number }>();
+  const allMessages: DirectMessage[] = [];
+
+  for (const row of rows) {
+    const peerName = String(row.peer_name);
+    const peerAvatar = String(row.peer_avatar ?? '🧑‍🍳');
+    const peerColor = String(row.peer_color ?? '#E8EFE3');
+    const sender: 'me' | 'peer' = String(row.sender) === 'me' ? 'me' : 'peer';
+    const read = Number(row.read ?? 0) === 1;
+    const msg: DirectMessage = {
+      id: String(row.id),
+      peerName,
+      peerAvatar,
+      sender,
+      content: String(row.content),
+      createdAt: String(row.created_at),
+      read,
+    };
+    allMessages.push(msg);
+
+    const order = Number(row.sort_order ?? 0);
+    let thread = threadMap.get(peerName);
+    if (!thread) {
+      thread = {
+        peerName,
+        peerAvatar,
+        peerColor,
+        lastMessage: msg.content,
+        lastTime: msg.createdAt,
+        unreadCount: 0,
+        messages: [],
+        _lastOrder: order,
+      };
+      threadMap.set(peerName, thread);
+    }
+    thread.messages.push(msg);
+    thread.lastMessage = msg.content;
+    thread.lastTime = msg.createdAt;
+    if (order >= thread._lastOrder) {
+      thread._lastOrder = order;
+    }
+    if (sender === 'peer' && !read) {
+      thread.unreadCount += 1;
+    }
+  }
+
+  const threads = Array.from(threadMap.values())
+    .sort((a, b) => b._lastOrder - a._lastOrder)
+    .map(({ _lastOrder: _ignored, ...rest }) => rest);
+
+  const totalUnread = threads.reduce((sum, t) => sum + t.unreadCount, 0);
+  return { threads, messages: allMessages, totalUnread };
 }
 
 export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
@@ -531,6 +703,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
       learners: Number(row.learners ?? 0),
       tags: safeJsonParse<string[]>(row.tags_json, []),
       recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
+      videoUrl: row.video_url ? String(row.video_url) : undefined,
     };
   });
 
@@ -647,16 +820,28 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
   // Check-ins
   const checkIns: CheckInRecord[] = (
     db.prepare('SELECT * FROM check_ins WHERE user_id = ? ORDER BY sort_order ASC;').all(userId) as Row[]
-  ).map((row) => ({
-    id: String(row.id),
-    recipeId: String(row.recipe_id),
-    recipeName: String(row.recipe_name),
-    art: String(row.art) as FoodArtKind,
-    imageUrl: row.image_url ? String(row.image_url) : undefined,
-    note: String(row.note),
-    moodEmoji: String(row.mood_emoji ?? '🎉'),
-    createdAt: String(row.created_at),
-  }));
+  ).map((row) => {
+    const mood = normalizeCheckInMood({
+      moodId: row.mood_id,
+      moodLabel: row.mood_label,
+      moodEmoji: row.mood_emoji,
+    });
+    return {
+      id: String(row.id),
+      recipeId: String(row.recipe_id),
+      recipeName: String(row.recipe_name),
+      art: String(row.art) as FoodArtKind,
+      imageUrl: row.image_url ? String(row.image_url) : undefined,
+      note: String(row.note),
+      moodEmoji: mood.moodEmoji,
+      moodId: mood.moodId,
+      moodLabel: mood.moodLabel,
+      createdAt: String(row.created_at),
+    };
+  });
+
+  // Direct messages (私信)
+  const { threads: dmThreads } = readUserDirectMessages(db, userId);
 
   // Chat messages
   const chatMessages = readUserChatMessages(db, userId);
@@ -698,6 +883,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     restaurants,
     posts,
     notifications,
+    dmThreads,
     cart,
     orders,
     drafts,
@@ -737,6 +923,7 @@ export function getDbStatsForUser(db: SqlDb, userId: string) {
     { table: 'drafts', label: '笔记草稿', count: countQuery('SELECT COUNT(*) AS c FROM drafts WHERE user_id = ?;', userId) },
     { table: 'favorites_likes', label: '收藏点赞', count: countQuery('SELECT COUNT(*) AS c FROM favorites_likes WHERE user_id = ?;', userId) },
     { table: 'chat_messages', label: '小厨对话', count: countQuery('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = ?;', userId) },
+    { table: 'direct_messages', label: '饭搭子私信', count: countQuery('SELECT COUNT(*) AS c FROM direct_messages WHERE user_id = ?;', userId) },
   ];
 
   return {

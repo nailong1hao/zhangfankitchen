@@ -7,7 +7,10 @@ import type {
   CommunityPost,
   CreativeItem,
   DailyMealPlan,
+  DirectMessage,
+  DirectMessageThread,
   DraftItem,
+  FavoriteBucket,
   FavoriteCategory,
   FitnessGoalType,
   FoodArtKind,
@@ -306,8 +309,26 @@ export const apiClient = {
     category: FavoriteCategory | 'seasonal';
     targetId: string;
     extraPlan?: DailyMealPlan;
-  }): Promise<{ active?: boolean; likes?: number; likesCount?: number }> {
-    return request<{ active?: boolean; likes?: number; likesCount?: number }>('/api/favorites/toggle', {
+  }): Promise<{
+    active?: boolean;
+    kind?: 'favorite' | 'like';
+    category?: FavoriteCategory | 'seasonal';
+    targetId?: string;
+    favorites?: FavoriteBucket;
+    likes?: FavoriteBucket;
+    likesCount?: number;
+    likedSeasonalIds?: string[];
+  }> {
+    return request<{
+      active?: boolean;
+      kind?: 'favorite' | 'like';
+      category?: FavoriteCategory | 'seasonal';
+      targetId?: string;
+      favorites?: FavoriteBucket;
+      likes?: FavoriteBucket;
+      likesCount?: number;
+      likedSeasonalIds?: string[];
+    }>('/api/favorites/toggle', {
       method: 'POST',
       body: payload,
     });
@@ -321,22 +342,27 @@ export const apiClient = {
     });
   },
 
-  joinChallenge(id: string): Promise<{ joined?: boolean; participants?: number }> {
-    return request<{ joined?: boolean; participants?: number }>(`/api/challenges/${encodeURIComponent(id)}/join`, {
+  joinChallenge(id: string): Promise<{ challenge?: Challenge }> {
+    return request<{ challenge?: Challenge }>(`/api/challenges/${encodeURIComponent(id)}/join`, {
       method: 'POST',
       body: {},
     });
   },
 
-  addCreative(payload: CreativeItem): Promise<{ creative?: CreativeItem }> {
+  addCreative(
+    payload: Omit<CreativeItem, 'ingredients' | 'steps'> & {
+      ingredients: string[] | string;
+      steps: string[] | string;
+    }
+  ): Promise<{ creative?: CreativeItem }> {
     return request<{ creative?: CreativeItem }>('/api/creatives', {
       method: 'POST',
       body: payload,
     });
   },
 
-  unlockCreative(id: string): Promise<{ unlocked?: boolean; learners?: number }> {
-    return request<{ unlocked?: boolean; learners?: number }>(`/api/creatives/${encodeURIComponent(id)}/unlock`, {
+  unlockCreative(id: string): Promise<{ creative?: CreativeItem }> {
+    return request<{ creative?: CreativeItem }>(`/api/creatives/${encodeURIComponent(id)}/unlock`, {
       method: 'POST',
       body: {},
     });
@@ -397,6 +423,61 @@ export const apiClient = {
     return request<{ ok?: boolean }>('/api/notifications/read-all', {
       method: 'POST',
       body: {},
+    });
+  },
+
+  // 私信 (Direct Messages)
+  getDirectMessages(): Promise<{
+    threads: DirectMessageThread[];
+    messages: DirectMessage[];
+    totalUnread: number;
+  }> {
+    return request<{
+      threads: DirectMessageThread[];
+      messages: DirectMessage[];
+      totalUnread: number;
+    }>('/api/app/messages');
+  },
+
+  sendDirectMessage(payload: {
+    peerName: string;
+    content: string;
+    peerAvatar?: string;
+    peerColor?: string;
+    autoReply?: boolean;
+  }): Promise<{
+    message?: DirectMessage;
+    reply?: DirectMessage;
+    thread?: DirectMessageThread;
+    threads?: DirectMessageThread[];
+    totalUnread?: number;
+  }> {
+    return request<{
+      message?: DirectMessage;
+      reply?: DirectMessage;
+      thread?: DirectMessageThread;
+      threads?: DirectMessageThread[];
+      totalUnread?: number;
+    }>('/api/app/messages', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  markDirectMessageRead(peerName: string): Promise<{
+    ok?: boolean;
+    peerName?: string;
+    threads?: DirectMessageThread[];
+    totalUnread?: number;
+  }> {
+    return request<{
+      ok?: boolean;
+      peerName?: string;
+      threads?: DirectMessageThread[];
+      totalUnread?: number;
+    }>('/api/app/messages/read', {
+      method: 'POST',
+      body: { peerName },
     });
   },
 

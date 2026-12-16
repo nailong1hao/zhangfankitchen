@@ -1,22 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
-  ChevronLeft,
   ChevronRight,
   Clock,
   Flame,
+  Image as ImageIcon,
   Mic,
   MicOff,
+  Plus,
+  RefreshCw,
   RotateCcw,
   Send,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ChefMascot, FoodArt } from '../components/FoodArt';
+import { SubPageHeader } from '../components/common/SubPageHeader';
+import { FoodArt } from '../components/FoodArt';
 
 export interface AssistantPageProps {
   initialPrompt?: string;
 }
+
+const CHEF_HAT_IMG = '/assets/chef/chef_hat_13dc4ac8.png';
+const CHEF_HUMAN_IMG = '/assets/chef/chef_character1_49b4b221.png';
 
 const QUICK_PROMPTS = [
   '用我冰箱里的食材推荐一道菜',
@@ -72,9 +79,10 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
   } = useApp();
 
   const [input, setInput] = useState('');
+  const [chefForm, setChefForm] = useState<'hat' | 'human'>('hat');
   const [isThinking, setIsThinking] = useState(false);
-  const [mascotMood, setMascotMood] = useState<'happy' | 'thinking' | 'cheer'>('happy');
   const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
+  const [showQuickBar, setShowQuickBar] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [voiceFallbackOpen, setVoiceFallbackOpen] = useState(false);
 
@@ -88,6 +96,8 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
     [fridgeItems]
   );
 
+  const avatarImg = chefForm === 'hat' ? CHEF_HAT_IMG : CHEF_HUMAN_IMG;
+
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages, isThinking]);
@@ -99,14 +109,11 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
     setInput('');
     setPhotoSheetOpen(false);
     setVoiceFallbackOpen(false);
+    setShowQuickBar(false);
 
     setIsThinking(true);
-    setMascotMood('thinking');
-
     try {
       await sendAssistantMessage(text, imageLabel);
-      setMascotMood('cheer');
-      window.setTimeout(() => setMascotMood('happy'), 2200);
     } finally {
       setIsThinking(false);
     }
@@ -142,6 +149,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
 
     if (!SpeechRec) {
+      setPhotoSheetOpen(false);
       setVoiceFallbackOpen((v) => !v);
       showToast('当前环境未开启麦克风识别，可点选下方语音演示句', 'info');
       return;
@@ -177,93 +185,77 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden" style={{ backgroundColor: 'var(--bg-page)' }}>
-      {/* 顶栏 */}
-      <header
-        className="shrink-0 pt-safe px-3.5 pb-3 border-b flex items-center justify-between gap-2"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border)',
-          borderBottomWidth: 'var(--border-w)',
-        }}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={goBack}
-            aria-label="返回上一页"
-            className="w-8 h-8 flex items-center justify-center cursor-pointer shrink-0 zf-btn-secondary"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-
-          <ChefMascot mood={mascotMood} size={34} />
-
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
-              小厨 · AI 做饭搭子
-            </h2>
-            <div className="flex items-center gap-1.5 text-[10.5px] mt-0.5">
-              <span
-                className="w-1.5 h-1.5 rounded-full inline-block"
-                style={{ backgroundColor: 'var(--success)' }}
-              />
-              <span style={{ color: 'var(--success)' }}>
-                内置小厨 AI 路由已就绪
-              </span>
-            </div>
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#FAFAF6]">
+      {/* 统一二级页顶栏（单一标准返回箭头） */}
+      <SubPageHeader
+        title="小厨助手"
+        subtitle={`${profile.city || '本地'}时令 · 冰箱 ${fridgeItems.length} 样食材随时陪伴`}
+        onBack={goBack}
+        className="bg-[#E8EFE3]/80 border-[#DCE6D5]"
+        rightSlot={
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setChefForm((prev) => (prev === 'hat' ? 'human' : 'hat'))}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/90 hover:bg-white text-[#5B7350] text-[11px] font-semibold border border-[#91A982]/20 transition-colors cursor-pointer"
+              aria-label="切换助手形象"
+              title="切换厨师帽 / 人形小厨"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>{chefForm === 'hat' ? '变人形' : '变厨帽'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void clearChat()}
+              aria-label="重置对话"
+              title="重置对话"
+              className="w-8 h-8 rounded-full bg-white/85 hover:bg-white text-[#5D6659] flex items-center justify-center border border-[#91A982]/20 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
           </div>
-        </div>
+        }
+      />
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => void clearChat()}
-            aria-label="重置对话"
-            title="重置对话"
-            className="w-8 h-8 flex items-center justify-center cursor-pointer zf-btn-secondary"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </header>
-
-      {/* 上下文感知细线栏 */}
-      <div
-        className="shrink-0 px-3.5 py-2 border-b flex items-center gap-2 overflow-x-auto no-scrollbar text-[11px] zf-num"
-        style={{ backgroundColor: 'var(--bg-page)', borderColor: 'var(--border)' }}
-      >
-        <span className="zf-chip px-2 py-0.5 font-semibold shrink-0" style={{ color: 'var(--brand-strong)' }}>
+      {/* 上下文感知柔绿胶囊栏 */}
+      <div className="shrink-0 px-3.5 py-2 bg-[#FAFAF6] border-b border-[#E8EFE3] flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px] zf-num">
+        <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#556B49] font-semibold shrink-0">
           冰箱 {fridgeItems.length} 样{expiringCount > 0 ? ` · ${expiringCount} 临期` : ''}
         </span>
-        <span className="zf-chip px-2 py-0.5 shrink-0">
+        <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E8ECE4] text-[#687063] shrink-0">
           {profile.spiceLevel} / {profile.saltLevel}
         </span>
-        <span className="zf-chip px-2 py-0.5 shrink-0">
+        <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E8ECE4] text-[#687063] shrink-0">
           {profile.defaultServings}人份 · {profile.dietGoal}
         </span>
       </div>
 
-      {/* 对话消息流 */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-4 no-scrollbar">
-        {/* 快捷提问卡片 */}
-        <div className="zf-card p-3.5 space-y-2.5">
-          <div className="zf-eyebrow">QUICK PROMPTS · 快捷提问</div>
-          <div className="flex flex-wrap gap-1.5">
-            {QUICK_PROMPTS.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => void sendMessage(q)}
-                className="zf-chip px-2.5 py-1.5 text-[11.5px] font-medium cursor-pointer text-left"
-              >
-                {q}
-              </button>
-            ))}
+      {/* 对话消息滚动画布 */}
+      <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-3.5 no-scrollbar">
+        {/* 小厨形象欢迎头 */}
+        <div className="flex flex-col items-center justify-center py-2 text-center">
+          <button
+            type="button"
+            onClick={() => setChefForm((prev) => (prev === 'hat' ? 'human' : 'hat'))}
+            className="w-16 h-16 bg-transparent flex items-center justify-center cursor-pointer hover:scale-105 transition-transform"
+            title="点击切换小厨形态"
+          >
+            <img
+              src={avatarImg}
+              alt="小厨助手形象"
+              draggable={false}
+              className="w-full h-full object-contain drop-shadow-[0_4px_10px_rgba(66,72,63,0.16)]"
+            />
+          </button>
+          <div className="text-[14.5px] font-bold text-[#42483F] mt-1">
+            快来问问小厨吧！
           </div>
+          <p className="text-[11px] text-[#8A9185] mt-0.5">
+            点击上方小厨头像可切换厨师帽 / 人形形态
+          </p>
         </div>
 
-        {/* 聊天消息列表（高对比编辑感对话块，去肥胖气泡） */}
+        {/* 聊天消息列表 */}
         {chatMessages.map((msg) => {
           const isUser = msg.role === 'user';
           const recRecipes = (msg.recommendedRecipeIds ?? [])
@@ -273,61 +265,38 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
           return (
             <div
               key={msg.id}
-              className={`flex gap-2.5 ${isUser ? 'justify-end' : 'justify-start'} animate-zf-pop`}
+              className={`flex items-end gap-2 ${isUser ? 'justify-end' : 'justify-start'} animate-zf-pop`}
             >
-              {!isUser && <ChefMascot mood="happy" size={30} className="mt-0.5" />}
+              {!isUser && (
+                <div className="w-8 h-8 flex items-center justify-center shrink-0 mb-0.5">
+                  <img
+                    src={avatarImg}
+                    alt="小厨"
+                    draggable={false}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              )}
 
-              <div className={`max-w-[85%] space-y-2 ${isUser ? 'items-end flex flex-col' : ''}`}>
+              <div className={`max-w-[80%] space-y-2 ${isUser ? 'items-end flex flex-col' : ''}`}>
                 {msg.imageLabel && (
-                  <div
-                    className="px-2.5 py-1 text-[11px] font-medium flex items-center gap-1.5"
-                    style={{
-                      borderRadius: 'var(--r-chip)',
-                      backgroundColor: 'var(--bg-soft)',
-                      color: 'var(--brand-strong)',
-                      border: '1px solid var(--border-strong)',
-                    }}
-                  >
+                  <div className="px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 bg-[#E8EFE3] text-[#556B49] border border-[#91A982]/25">
                     <Camera className="w-3.5 h-3.5 shrink-0" />
                     <span>{msg.imageLabel}</span>
                   </div>
                 )}
 
-                {isUser ? (
-                  <div
-                    className="px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-line"
-                    style={{
-                      backgroundColor: 'var(--surface-contrast)',
-                      color: 'var(--surface-contrast-text)',
-                      borderRadius: 'var(--r-card)',
-                      border: 'var(--border-w) solid var(--surface-contrast)',
-                    }}
-                  >
-                    {msg.content}
-                  </div>
-                ) : (
-                  <div
-                    className="zf-card px-3.5 py-3 space-y-1.5"
-                    style={{ borderLeft: '2.5px solid var(--brand)' }}
-                  >
-                    <div className="flex items-center justify-between gap-4">
-                      <span className="zf-eyebrow" style={{ color: 'var(--brand)' }}>
-                        CHEF ASSISTANT
-                      </span>
-                      <span className="text-[10px] zf-num" style={{ color: 'var(--text-muted)' }}>
-                        {msg.timestamp}
-                      </span>
-                    </div>
-                    <div
-                      className="text-[13px] leading-relaxed whitespace-pre-line"
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {msg.content}
-                    </div>
-                  </div>
-                )}
+                <div
+                  className={`rounded-[18px] px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap ${
+                    isUser
+                      ? 'bg-[#91A982] text-white rounded-br-md shadow-[0_3px_12px_rgba(145,169,130,0.28)]'
+                      : 'bg-white text-[#42483F] border border-[#E8EFE3] rounded-bl-md shadow-[0_2px_10px_rgba(66,72,63,0.04)]'
+                  }`}
+                >
+                  {msg.content}
+                </div>
 
-                {/* 内嵌细线食谱索引推荐卡 */}
+                {/* 内嵌食谱推荐卡 */}
                 {!isUser && recRecipes.length > 0 && (
                   <div className="space-y-2 w-full">
                     {recRecipes.map((rec) => {
@@ -343,82 +312,97 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
                               servings: profile.defaultServings,
                             })
                           }
-                          className="w-full zf-card p-2.5 flex items-center gap-2.5 text-left cursor-pointer"
+                          className="w-full bg-white rounded-[18px] border border-[#E8EFE3] hover:border-[#91A982]/50 shadow-[0_3px_12px_rgba(66,72,63,0.05)] p-2.5 flex items-center gap-2.5 text-left transition-all cursor-pointer"
                         >
-                          <FoodArt kind={rec.art} className="w-14 h-14 shrink-0" />
+                          <FoodArt kind={rec.art} className="w-14 h-14 shrink-0" rounded="rounded-xl" />
                           <div className="flex-1 min-w-0">
-                            <div className="text-[13px] font-bold truncate zf-display" style={{ color: 'var(--text-primary)' }}>
+                            <div className="text-[13.5px] font-bold text-[#42483F] truncate">
                               {rec.name}
                             </div>
-                            <div className="flex items-center gap-2 text-[10.5px] mt-0.5 zf-num" style={{ color: 'var(--text-muted)' }}>
+                            <div className="flex items-center gap-2 text-[10.5px] text-[#8A9185] mt-0.5 zf-num">
                               <span className="inline-flex items-center gap-0.5">
                                 <Clock className="w-3 h-3" />
                                 {rec.cookTime}分
                               </span>
                               <span className="inline-flex items-center gap-0.5">
-                                <Flame className="w-3 h-3" />
+                                <Flame className="w-3 h-3 text-[#E99A68]" />
                                 {rec.calories} kcal
                               </span>
                             </div>
                             <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                               {match.matched.length > 0 && (
-                                <span
-                                  className="text-[9.5px] px-1.5 py-0.5 font-semibold"
-                                  style={{
-                                    borderRadius: 'var(--r-chip)',
-                                    backgroundColor: 'var(--success-soft)',
-                                    color: 'var(--success)',
-                                  }}
-                                >
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#556B49] font-medium">
                                   冰箱已有 {match.matched.join('、')}
                                 </span>
                               )}
-                              <span className="text-[10.5px] font-semibold" style={{ color: 'var(--brand)' }}>
-                                开始学做 →
+                              <span className="text-[11px] font-semibold text-[#6E8760]">
+                                去学做 →
                               </span>
                             </div>
                           </div>
-                          <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                          <ChevronRight className="w-4 h-4 shrink-0 text-[#8A9185]" />
                         </button>
                       );
                     })}
                   </div>
                 )}
 
-                {isUser && (
-                  <span className="text-[10px] px-0.5 zf-num" style={{ color: 'var(--text-muted)' }}>
-                    {msg.timestamp}
-                  </span>
-                )}
+                <span className="text-[10px] px-1 zf-num text-[#9AA195] block">
+                  {msg.timestamp}
+                </span>
               </div>
             </div>
           );
         })}
 
-        {/* 思考状态块 */}
+        {/* 思考中三点气泡 */}
         {isThinking && (
-          <div className="flex items-center gap-2.5 animate-zf-fade">
-            <ChefMascot mood="thinking" size={30} />
-            <div className="zf-card px-3.5 py-2.5 text-[12px] flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-              <span>正在检索你的冰箱食材与食谱本…</span>
+          <div className="flex items-end gap-2 justify-start animate-zf-fade">
+            <div className="w-8 h-8 flex items-center justify-center shrink-0">
+              <img src={avatarImg} alt="小厨思考中" className="w-full h-full object-contain" />
+            </div>
+            <div className="bg-white border border-[#E8EFE3] rounded-[18px] rounded-bl-md px-4 py-3 flex items-center gap-1.5 shadow-2xs">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#91A982] animate-bounce" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#91A982] animate-bounce [animation-delay:0.15s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#91A982] animate-bounce [animation-delay:0.3s]" />
             </div>
           </div>
         )}
+
+        {/* 快捷提问推荐 */}
+        {(chatMessages.length <= 2 || showQuickBar) && !isThinking && (
+          <div className="pt-1">
+            <div className="flex items-center gap-1 text-[11.5px] text-[#8A9185] mb-2">
+              <Sparkles className="w-3.5 h-3.5 text-[#E99A68]" />
+              <span>试试这样问小厨：</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_PROMPTS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => void sendMessage(q)}
+                  className="text-left text-[12px] bg-[#E8EFE3]/85 hover:bg-[#DCE7D5] text-[#42483F] px-3 py-1.5 rounded-2xl transition-colors cursor-pointer"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div ref={listEndRef} />
       </div>
 
       {/* 识图面板 */}
       {photoSheetOpen && (
-        <div className="shrink-0 mx-3.5 mb-2 p-3 zf-card space-y-2 animate-zf-pop">
+        <div className="shrink-0 mx-3.5 mb-2 p-3.5 bg-white rounded-[20px] border border-[#E8EFE3] shadow-[0_8px_24px_rgba(66,72,63,0.08)] space-y-2.5 animate-zf-pop">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold" style={{ color: 'var(--text-primary)' }}>
-              拍图 / 传图识别食材
-            </span>
+            <span className="text-[12.5px] font-bold text-[#42483F]">拍图 / 传图识别食材</span>
             <button
               type="button"
               onClick={() => setPhotoSheetOpen(false)}
-              className="cursor-pointer"
-              style={{ color: 'var(--text-muted)' }}
+              className="w-6 h-6 rounded-full hover:bg-[#E8EFE3] flex items-center justify-center text-[#8A9185] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -427,7 +411,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-1.5 text-[11.5px] zf-btn-primary cursor-pointer"
+              className="px-3 py-1.5 text-[11.5px] zf-btn-primary rounded-full cursor-pointer"
             >
               从相册选择
             </button>
@@ -436,9 +420,9 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
                 key={preset.label}
                 type="button"
                 onClick={() => void sendMessage(preset.prompt, preset.label)}
-                className="px-2.5 py-1.5 text-[11px] font-medium cursor-pointer zf-chip"
+                className="px-2.5 py-1.5 text-[11.5px] font-medium rounded-full bg-[#E8EFE3]/80 hover:bg-[#DCE7D5] text-[#42483F] cursor-pointer"
               >
-                演示：{preset.label}
+                {preset.label}
               </button>
             ))}
           </div>
@@ -447,16 +431,13 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
 
       {/* 语音输入降级面板 */}
       {voiceFallbackOpen && (
-        <div className="shrink-0 mx-3.5 mb-2 p-3 zf-card space-y-2 animate-zf-pop">
+        <div className="shrink-0 mx-3.5 mb-2 p-3.5 bg-[#FDF1E8] rounded-[20px] border border-[#E99A68]/30 space-y-2 animate-zf-pop">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold" style={{ color: 'var(--text-primary)' }}>
-              一键语音转写演示
-            </span>
+            <span className="text-[12px] font-bold text-[#A45D41]">快捷语音提问预设</span>
             <button
               type="button"
               onClick={() => setVoiceFallbackOpen(false)}
-              className="cursor-pointer"
-              style={{ color: 'var(--text-muted)' }}
+              className="w-6 h-6 rounded-full hover:bg-white/70 flex items-center justify-center text-[#A45D41] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -467,7 +448,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
                 key={phrase}
                 type="button"
                 onClick={() => void sendMessage(phrase)}
-                className="px-2.5 py-1.5 text-[11.5px] font-medium cursor-pointer zf-chip"
+                className="px-3 py-1.5 text-[11.5px] font-medium rounded-full bg-white hover:bg-[#FAFAF6] text-[#42483F] border border-[#E99A68]/25 cursor-pointer"
               >
                 “{phrase}”
               </button>
@@ -485,18 +466,13 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
         onChange={handleUploadFile}
       />
 
-      {/* 底部输入栏 */}
+      {/* 底部输入栏（贴合 zhangfan-chef ChefChatPanel 风格） */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void sendMessage(input);
         }}
-        className="shrink-0 px-3 py-2.5 pb-safe border-t flex items-center gap-2"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border)',
-          borderTopWidth: 'var(--border-w)',
-        }}
+        className="shrink-0 px-3 py-2.5 pb-safe bg-white border-t border-[#E8EFE3] flex items-center gap-1.5"
       >
         <button
           type="button"
@@ -504,47 +480,61 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
             setVoiceFallbackOpen(false);
             setPhotoSheetOpen((v) => !v);
           }}
-          aria-label="上传图片识食材"
-          className="w-9 h-9 flex items-center justify-center shrink-0 cursor-pointer zf-btn-secondary"
-          style={
+          aria-label="拍照或传图识食材"
+          title="拍照识食材"
+          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
             photoSheetOpen
-              ? { borderColor: 'var(--brand)', color: 'var(--brand)', backgroundColor: 'var(--brand-soft)' }
-              : undefined
-          }
+              ? 'bg-[#E8EFE3] text-[#556B49]'
+              : 'bg-[#FAFAF6] hover:bg-[#E8EFE3] text-[#5C6657]'
+          }`}
         >
-          <Camera className="w-[17px] h-[17px]" />
+          <ImageIcon className="w-[18px] h-[18px]" />
         </button>
 
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="问小厨：今天吃什么 / 冰箱余料搭配…"
-          className="flex-1 px-3 py-2 text-[13px] min-w-0 zf-input"
+          placeholder="问做菜技巧、冰箱余料搭配…"
+          className="flex-1 min-w-0 bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] rounded-full px-3.5 py-2 text-[13px] text-[#42483F] placeholder:text-[#8A9185] focus:outline-none transition-colors"
         />
 
         <button
           type="button"
           onClick={handleVoiceToggle}
           aria-label={isListening ? '停止语音输入' : '语音输入'}
-          className="w-9 h-9 flex items-center justify-center shrink-0 cursor-pointer zf-btn-secondary"
-          style={
-            isListening
-              ? { borderColor: 'var(--danger)', color: 'var(--danger)', backgroundColor: 'var(--danger-soft)' }
-              : undefined
-          }
+          title="语音提问"
+          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+            isListening || voiceFallbackOpen
+              ? 'bg-[#FDF1E8] text-[#E99A68]'
+              : 'bg-[#FAFAF6] hover:bg-[#E8EFE3] text-[#5C6657]'
+          }`}
         >
-          {isListening ? <MicOff className="w-[17px] h-[17px]" /> : <Mic className="w-[17px] h-[17px]" />}
+          {isListening ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
         </button>
 
-        <button
-          type="submit"
-          disabled={!input.trim() || isThinking}
-          aria-label="发送消息"
-          className="w-9 h-9 flex items-center justify-center shrink-0 zf-btn-primary cursor-pointer disabled:opacity-40"
-        >
-          <Send className="w-4 h-4" />
-        </button>
+        {input.trim() ? (
+          <button
+            type="submit"
+            disabled={isThinking}
+            aria-label="发送消息"
+            className="w-9 h-9 rounded-full bg-[#E99A68] hover:bg-[#E08D58] disabled:opacity-45 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowQuickBar((v) => !v)}
+            aria-label="展开快捷问题"
+            title="快捷问题"
+            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+              showQuickBar ? 'bg-[#91A982] text-white' : 'bg-[#E8EFE3] text-[#42483F]'
+            }`}
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        )}
       </form>
     </div>
   );

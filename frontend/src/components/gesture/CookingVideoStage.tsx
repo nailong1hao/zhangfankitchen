@@ -446,22 +446,22 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         phase += 0.045;
       }
 
-      // 1. 深邃厨房剧场背景 + 顶部暖色聚光灯
+      // 1. 温暖柔和厨房剧场背景 + 顶部暖色聚光灯
       const bgGrad = ctx.createLinearGradient(0, 0, cssW, cssH);
-      bgGrad.addColorStop(0, '#0F172A');
-      bgGrad.addColorStop(0.52, '#182338');
-      bgGrad.addColorStop(1, '#1E1B24');
+      bgGrad.addColorStop(0, '#262C24');
+      bgGrad.addColorStop(0.52, '#2F382D');
+      bgGrad.addColorStop(1, '#36322B');
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, cssW, cssH);
 
       const spotColor =
         visualProfile.heat === 'high'
-          ? 'rgba(249, 115, 22, 0.24)'
+          ? 'rgba(233, 154, 104, 0.28)'
           : visualProfile.heat === 'medium'
-            ? 'rgba(245, 158, 11, 0.19)'
+            ? 'rgba(245, 184, 92, 0.22)'
             : visualProfile.heat === 'low'
-              ? 'rgba(56, 189, 248, 0.16)'
-              : 'rgba(45, 212, 159, 0.15)';
+              ? 'rgba(145, 169, 130, 0.22)'
+              : 'rgba(145, 169, 130, 0.18)';
       const spot = ctx.createRadialGradient(
         cssW * 0.5,
         cssH * 0.48,
@@ -471,7 +471,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         cssW * 0.48
       );
       spot.addColorStop(0, spotColor);
-      spot.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      spot.addColorStop(1, 'rgba(38, 44, 36, 0)');
       ctx.fillStyle = spot;
       ctx.fillRect(0, 0, cssW, cssH);
 
@@ -1005,13 +1005,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
 
   // 顶部 4 模式切换栏（窄屏竖屏下 4 列等分完整展示不被裁切）
   const renderSourceModeBar = () => (
-    <div
-      className="px-2 py-2 border-b space-y-1.5"
-      style={{
-        backgroundColor: 'var(--bg-elevated)',
-        borderColor: 'var(--border)',
-      }}
-    >
+    <div className="px-2.5 py-2 border-b border-[#E8EFE3] bg-[#FAFAF6] space-y-1.5">
       <div
         className="grid grid-cols-4 gap-1"
         role="tablist"
@@ -1028,13 +1022,11 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
               title={tab.hint}
               disabled={!tab.available}
               onClick={() => handleModeSelect(tab.id)}
-              className="px-1.5 py-1 text-[10px] font-semibold inline-flex items-center justify-center gap-1 min-w-0 whitespace-nowrap cursor-pointer transition-all disabled:opacity-40"
-              style={{
-                backgroundColor: active ? 'var(--brand)' : 'var(--bg-soft)',
-                color: active ? 'var(--text-on-brand, #FFFFFF)' : 'var(--text-primary)',
-                border: `1px solid ${active ? 'var(--brand)' : 'var(--border)'}`,
-                borderRadius: 'var(--r-chip)',
-              }}
+              className={`px-1.5 py-1.5 rounded-full text-[10px] font-semibold inline-flex items-center justify-center gap-1 min-w-0 whitespace-nowrap cursor-pointer transition-all disabled:opacity-40 border ${
+                active
+                  ? 'bg-[#91A982] text-white border-[#91A982] shadow-xs'
+                  : 'bg-white text-[#42483F] border-[#E8EFE3] hover:bg-[#E8EFE3]/60'
+              }`}
             >
               {tab.icon}
               <span className="truncate">{tab.label}</span>
@@ -1137,8 +1129,8 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         isLandscape ? 'flex-1 min-h-[210px]' : 'w-full aspect-video'
       }`}
       style={{
-        backgroundColor: '#0F172A',
-        borderRadius: isLandscape ? 'var(--r-media)' : undefined,
+        backgroundColor: '#262C24',
+        borderRadius: isLandscape ? '16px' : undefined,
       }}
     >
       {/* 隐藏本地视频文件选择器 */}
@@ -1179,24 +1171,20 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
 
       {/* 模式 D 未选文件时的上传引导卡 */}
       {sourceMode === 'local-mp4' && !localVideoUrl && (
-        <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 text-center bg-slate-900">
-          <Upload className="w-7 h-7 text-sky-400" />
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 text-center bg-[#262C24]">
+          <Upload className="w-7 h-7 text-[#B8D1A7]" />
           <div className="space-y-1">
             <div className="text-xs font-bold text-white">
               导入手机或电脑本地 MP4 教学视频
             </div>
-            <div className="text-[10px] text-slate-300">
+            <div className="text-[10px] text-[#D7E0D1]">
               导入后支持 MediaPipe 隔空手势真控播放、暂停、快进 ±10 秒与音量
             </div>
           </div>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
-            style={{
-              backgroundColor: 'var(--brand)',
-              borderRadius: 'var(--r-btn)',
-            }}
+            className="px-4 py-1.5 rounded-full text-xs font-semibold text-white bg-[#91A982] hover:bg-[#829b72] cursor-pointer"
           >
             选择视频文件
           </button>
@@ -1216,13 +1204,13 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
             className="w-full h-full border-0 bg-black"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 text-center bg-slate-900">
-            <Tv className="w-7 h-7 text-sky-400" />
+          <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 text-center bg-[#262C24]">
+            <Tv className="w-7 h-7 text-[#E99A68]" />
             <div className="space-y-1 max-w-[280px]">
               <div className="text-xs font-bold text-white">
                 GitHub 精选库暂无「{recipeName}」专属 BV 号
               </div>
-              <div className="text-[10px] text-slate-300">
+              <div className="text-[10px] text-[#D7E0D1]">
                 可切回「实拍 MP4」体验手势全控跟做，或直接去 B 站搜索相关教程
               </div>
             </div>
@@ -1231,11 +1219,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 <button
                   type="button"
                   onClick={() => setSourceMode('builtin-mp4')}
-                  className="px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--brand)',
-                    borderRadius: 'var(--r-btn)',
-                  }}
+                  className="px-3.5 py-1.5 rounded-full text-[11px] font-semibold text-white bg-[#91A982] cursor-pointer"
                 >
                   切到实拍 MP4
                 </button>
@@ -1244,8 +1228,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 href={`https://search.bilibili.com/all?keyword=${encodeURIComponent(recipeName)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3 py-1.5 text-[11px] font-semibold text-slate-100 bg-slate-800 border border-slate-600 inline-flex items-center gap-1"
-                style={{ borderRadius: 'var(--r-btn)' }}
+                className="px-3.5 py-1.5 rounded-full text-[11px] font-semibold text-[#FAFAF6] bg-white/12 border border-white/20 inline-flex items-center gap-1"
               >
                 <span>B 站搜索</span>
                 <ExternalLink className="w-3 h-3" />
@@ -1527,12 +1510,12 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           <div
             className="animate-zf-pop px-3.5 py-2 flex items-center gap-2.5 text-left"
             style={{
-              backgroundColor: 'rgba(15, 23, 42, 0.86)',
-              color: '#F8FAFC',
-              border: '1px solid rgba(56, 189, 248, 0.45)',
-              borderRadius: 'var(--r-card)',
+              backgroundColor: 'rgba(38, 44, 36, 0.9)',
+              color: '#FAFAF6',
+              border: '1px solid rgba(145, 169, 130, 0.55)',
+              borderRadius: '20px',
               backdropFilter: 'blur(12px)',
-              boxShadow: '0 12px 30px rgba(0, 0, 0, 0.45)',
+              boxShadow: '0 12px 30px rgba(38, 44, 36, 0.42)',
             }}
           >
             <span className="text-xl leading-none">{stageToast.emoji}</span>
@@ -1554,14 +1537,14 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           className="absolute bottom-0 inset-x-0 z-10 px-2.5 pb-2 pt-6 space-y-1.5"
           style={{
             background:
-              'linear-gradient(180deg, rgba(15,23,42,0) 0%, rgba(15,23,42,0.78) 45%, rgba(15,23,42,0.95) 100%)',
+              'linear-gradient(180deg, rgba(38,44,36,0) 0%, rgba(38,44,36,0.78) 45%, rgba(38,44,36,0.95) 100%)',
           }}
         >
           {!isLandscape && currentStep && (
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="zf-num px-1.5 py-0.5 text-[10px] font-bold bg-sky-500/25 text-sky-200 rounded">
+                  <span className="zf-num px-1.5 py-0.5 text-[10px] font-bold bg-[#91A982]/35 text-[#E8EFE3] rounded-full">
                     STEP {String(currentStep.stepNumber).padStart(2, '0')}/
                     {String(steps.length).padStart(2, '0')}
                   </span>
@@ -1572,7 +1555,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 <button
                   type="button"
                   onClick={speakCurrentStep}
-                  className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200 bg-white/10 rounded cursor-pointer"
+                  className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-[#E8EFE3] bg-white/12 rounded-full cursor-pointer"
                 >
                   <Volume2 className="w-3 h-3" />
                   {isSpeaking ? '朗读中' : '语音朗读'}
@@ -1606,7 +1589,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 step={0.5}
                 value={Math.min(activeElapsed, activeDuration)}
                 onChange={handleProgressScrub}
-                className="w-full h-1.5 accent-sky-400 cursor-pointer"
+                className="w-full h-1.5 accent-[#E99A68] cursor-pointer"
               />
             </div>
             <span className="zf-num text-[10px] text-slate-300 shrink-0">
@@ -1696,7 +1679,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 }}
                 onMouseUp={() => playAudioCue('volume')}
                 onTouchEnd={() => playAudioCue('volume')}
-                className="w-16 sm:w-20 h-1 accent-sky-400 cursor-pointer"
+                className="w-16 sm:w-20 h-1 accent-[#91A982] cursor-pointer"
               />
               <span className="zf-num text-[10px] font-semibold text-slate-200 w-7 text-right shrink-0">
                 {volume}%
@@ -1718,13 +1701,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
             key={kind}
             type="button"
             onClick={() => triggerSimulatedGesture(kind)}
-            className="px-1.5 py-1.5 flex items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer transition-transform active:scale-95"
-            style={{
-              backgroundColor: 'var(--bg-soft)',
-              color: 'var(--text-primary)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--r-btn)',
-            }}
+            className="px-2 py-1.5 rounded-[12px] bg-[#FAFAF6] hover:bg-[#E8EFE3] border border-[#E8EFE3] text-[#42483F] flex items-center justify-center gap-1 text-[10px] font-semibold cursor-pointer transition-all active:scale-95"
             title={`${meta.name} → ${meta.cookingActionLabel}`}
           >
             <span className="text-xs leading-none">{meta.emoji}</span>

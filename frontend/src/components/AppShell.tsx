@@ -31,16 +31,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     goBack,
     switchTab,
     isLandscapeMode,
-    uiStyleId,
     gestureEnabled,
     setGestureEnabled,
     reportGestureFeedback,
     showToast,
   } = useApp();
 
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const showBottomNav = Boolean(authUser) && !authLoading && currentRoute.name === 'tab';
-  const isModern = uiStyleId === 'modern';
   const showGlobalGesture =
     Boolean(authUser) &&
     !authLoading &&
@@ -157,60 +156,31 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
           const label = (picked.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 14);
           picked.click();
-          showToast(label ? `✊ 握拳确认：${label}` : '✊ 握拳确认：已触发当前焦点项', 'success');
+          showToast(label ? `握拳确认：${label}` : '握拳确认：已触发当前焦点项', 'success');
         } else {
-          showToast('✊ 握拳确认已识别', 'info');
+          showToast('握拳确认已识别', 'info');
         }
       }
     },
     [reportGestureFeedback, showToast]
   );
 
-  // 桌面宽屏预览时呈现移动端画框；横屏烹饪视频/游戏自动适配手机横屏与桌面宽屏
-  const stagePaddingClass = isLandscapeMode
-    ? isModern
-      ? 'p-0 lg:p-5'
-      : 'p-0 lg:p-4'
-    : isModern
-      ? 'sm:p-5'
-      : 'sm:p-4';
+  // 桌面宽屏预览采用 zhangfan-chef 同款 #EEF2EB 柔绿底舞台 + #FAFAF6 奶油移动画框；
+  // 手机 / Capacitor 原生端小屏下自动满屏铺满，横屏模式适配烹饪视频与趣味做菜。
+  const stagePaddingClass = isLandscapeMode ? 'p-0 lg:p-5' : 'p-0 sm:p-4';
 
   const desktopFrameClass = isLandscapeMode
-    ? isModern
-      ? 'pl-safe pr-safe sm:max-w-[844px] sm:h-[min(460px,100%)] lg:max-w-[920px] lg:h-[min(520px,92vh)] lg:rounded-[var(--r-frame)] lg:border'
-      : 'pl-safe pr-safe sm:max-w-[844px] sm:h-[min(460px,100%)] lg:max-w-[920px] lg:h-[min(520px,92vh)] lg:rounded-[var(--r-frame)] lg:border lg:shadow-xl'
-    : isModern
-      ? 'sm:max-w-[412px] sm:h-[min(860px,94vh)] sm:rounded-[var(--r-frame)] sm:border'
-      : 'sm:max-w-[412px] sm:h-[min(860px,94vh)] sm:rounded-[var(--r-frame)] sm:border sm:shadow-xl';
-
-  const frameStyle: React.CSSProperties = isModern
-    ? {
-        borderColor: 'var(--glass-border, var(--border-strong))',
-        boxShadow:
-          '0 24px 60px -18px rgba(15, 23, 42, 0.22), var(--nav-float-shadow, 0 8px 24px rgba(15, 23, 42, 0.10)), 0 0 0 1px var(--glass-border, rgba(255, 255, 255, 0.35)), inset 0 1px 0 var(--glass-highlight, rgba(255, 255, 255, 0.4))',
-      }
-    : {
-        borderColor: 'var(--border-strong)',
-      };
+    ? 'pl-safe pr-safe sm:max-w-[844px] sm:h-[min(460px,100%)] lg:max-w-[920px] lg:h-[min(520px,92vh)] lg:rounded-[34px] lg:border-[6px] lg:border-white'
+    : 'sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white';
 
   return (
     <div
-      className={`desktop-stage flex items-center justify-center ${stagePaddingClass} h-full w-full overflow-hidden`}
+      className={`desktop-stage flex items-center justify-center ${stagePaddingClass} h-full w-full overflow-hidden bg-[#EEF2EB]`}
     >
       <div
-        className={`app-frame relative flex flex-col w-full h-full ${desktopFrameClass} overflow-hidden transition-all duration-200`}
-        style={frameStyle}
+        ref={frameRef}
+        className={`app-frame relative flex flex-col w-full h-full bg-[#FAFAF6] text-[#42483F] ${desktopFrameClass} overflow-hidden transition-[width,height] duration-300 sm:shadow-[0_24px_64px_rgba(66,72,63,0.14)]`}
       >
-        {isModern && !isLandscapeMode && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-36 z-0 overflow-hidden"
-            style={{
-              background:
-                'radial-gradient(85% 90% at 18% -12%, color-mix(in srgb, var(--brand) 14%, transparent) 0%, transparent 70%), radial-gradient(75% 85% at 86% -16%, color-mix(in srgb, var(--accent) 12%, transparent) 0%, transparent 68%)',
-            }}
-          />
-        )}
         <main
           ref={mainRef}
           className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden"
@@ -218,7 +188,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           {children}
         </main>
         {showBottomNav && <BottomNav />}
-        <FloatingChef />
+        <FloatingChef containerRef={frameRef} />
         {showGlobalGesture && (
           <GestureControlOverlay
             enabled={showGlobalGesture}

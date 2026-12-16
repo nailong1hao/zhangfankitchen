@@ -1,13 +1,6 @@
-export type ThemeId =
-  | 'chef-sage'
-  | 'modern-glass-light'
-  | 'modern-glass-dark'
-  | 'warm-caramel'
-  | 'warm-apricot'
-  | 'warm-butter'
-  | 'cool-seasalt';
+export type ThemeId = 'chef-sage';
 
-export type UiStyleId = 'chef' | 'modern' | 'editorial' | 'architectural' | 'swiss';
+export type UiStyleId = 'chef';
 
 export type CookingPersona =
   | 'novice'

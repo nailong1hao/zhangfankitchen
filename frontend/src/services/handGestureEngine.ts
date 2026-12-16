@@ -1112,9 +1112,3 @@ export class HandGestureEngine {
     return null;
   }
 }
-
-export function createHandGestureEngine(
-  options?: HandGestureEngineOptions
-): HandGestureEngine {
-  return new HandGestureEngine(options);
-}

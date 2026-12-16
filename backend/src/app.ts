@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
@@ -6,20 +8,23 @@ import { getDatabaseEngineLabel } from './db/database.js';
 import { appRouter } from './routes/app.js';
 import { authRouter } from './routes/auth.js';
 
+function resolveFrontendDistDir(): string | null {
+  const candidates = [config.frontendDistDir];
+  for (const dir of candidates) {
+    if (dir && fs.existsSync(path.join(dir, 'index.html'))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
 export function createApp(): express.Express {
   const app = express();
+  const frontendDistDir = resolveFrontendDistDir();
 
   app.use(compression());
   app.use(cors({ origin: true, credentials: true }));
   app.use(express.json({ limit: '10mb' }));
-
-  // 兼容 Netlify Functions 代理路径前缀
-  app.use((req, _res, next) => {
-    if (req.url.startsWith('/.netlify/functions/api')) {
-      req.url = req.url.slice('/.netlify/functions/api'.length) || '/';
-    }
-    next();
-  });
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -27,11 +32,55 @@ export function createApp(): express.Express {
       engine: getDatabaseEngineLabel(),
       aiConfigured: Boolean(config.aiBaseUrl && config.aiApiKey),
       aiModel: config.aiModel,
+      frontendServed: Boolean(frontendDistDir),
     });
   });
 
   app.use('/api/auth', authRouter);
   app.use('/api', appRouter);
+
+  // 未匹配的 API 路由一律返回 JSON 404，避免落入前端 HTML 回退
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: '接口不存在' });
+  });
+
+  // 同源静态托管已构建的 frontend/dist
+  if (frontendDistDir) {
+    const indexHtmlPath = path.join(frontendDistDir, 'index.html');
+    app.use(
+      express.static(frontendDistDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, '/');
+          const baseName = path.basename(normalized);
+          if (baseName === 'index.html' || baseName === 'sw.js' || baseName === 'version.json') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (
+            normalized.includes('/assets/') ||
+            normalized.includes('/mediapipe/') ||
+            normalized.includes('/videos/')
+          ) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          }
+        },
+      })
+    );
+
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next();
+        return;
+      }
+      if (req.path === '/api' || req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.sendFile(indexHtmlPath);
+    });
+  }
 
   app.use(
     (

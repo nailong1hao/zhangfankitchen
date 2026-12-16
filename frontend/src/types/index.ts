@@ -1,45 +1,8 @@
 // 掌饭小厨全局 TypeScript 类型契约
 
-export type ThemeTone = 'modern' | 'warm' | 'cool';
+export type ThemeId = 'chef-sage';
 
-export type ThemeId =
-  | 'chef-sage'
-  | 'modern-glass-light'
-  | 'modern-glass-dark'
-  | 'warm-caramel'
-  | 'warm-apricot'
-  | 'warm-butter'
-  | 'cool-seasalt';
-
-export type UiStyleId = 'chef' | 'modern' | 'editorial' | 'architectural' | 'swiss';
-
-export interface UiStyleMeta {
-  id: UiStyleId;
-  name: string;
-  enName: string;
-  desc: string;
-  radiusPreview: string;
-}
-
-export interface ThemeConfig {
-  id: ThemeId;
-  tone: ThemeTone;
-  toneLabel: string;
-  isDark?: boolean;
-  name: string;
-  subtitle: string;
-  description: string;
-  themeColor: string;
-  preview: {
-    bg: string;
-    card: string;
-    soft: string;
-    brand: string;
-    strong: string;
-    accent: string;
-    border: string;
-  };
-}
+export type UiStyleId = 'chef';
 
 export type CookingPersona =
   | 'novice'
@@ -236,18 +199,6 @@ export interface HomeFilterTag {
   keywords: string[];
   routeTarget?: HomeFilterRouteTarget;
   isCustom?: boolean;
-}
-
-export interface OperationBanner {
-  id: string;
-  badge: string;
-  title: string;
-  subtitle: string;
-  ctaText: string;
-  period: string;
-  art: FoodArtKind;
-  route: RouteView;
-  accentColor?: string;
 }
 
 export type MeasureVisualType =
@@ -535,8 +486,6 @@ export type RouteView =
   | { name: 'messages'; peerName?: string }
   | { name: 'city-picker' };
 
-export type AppRoute = RouteView;
-
 export interface ToastMessage {
   id: string;
   text: string;
@@ -578,8 +527,6 @@ export interface SqliteDbStatus {
   tables: SqliteTableStat[];
   errorMessage?: string;
 }
-
-export type BackendDbStatus = SqliteDbStatus;
 
 export interface HydratedAppState {
   themeId?: ThemeId;

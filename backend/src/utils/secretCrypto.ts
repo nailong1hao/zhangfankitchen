@@ -14,24 +14,6 @@ export function isEncryptedSecret(value: string): boolean {
   return value.startsWith(ENC_PREFIX);
 }
 
-export function encryptSecret(plainText: string, explicitSecret?: string): string {
-  const clean = plainText.trim();
-  if (!clean) return '';
-  if (isEncryptedSecret(clean)) return clean;
-
-  const secret = getEncryptionSecret(explicitSecret);
-  if (!secret) {
-    throw new Error('[secretCrypto] 缺少加密密钥（请配置 AI_KEY_SECRET 或 JWT_SECRET）');
-  }
-  const key = deriveKey(secret);
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([cipher.update(clean, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-
-  return `${ENC_PREFIX}${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
-}
-
 export function decryptSecret(stored: string, explicitSecret?: string): string {
   const clean = stored.trim();
   if (!clean) return '';
@@ -65,11 +47,4 @@ export function decryptSecret(stored: string, explicitSecret?: string): string {
     console.warn('[secretCrypto] 密钥解密失败，请检查 AI_KEY_SECRET 与密文是否匹配');
     return '';
   }
-}
-
-export function maskSecret(plainOrEncrypted: string, explicitSecret?: string): string {
-  const plain = decryptSecret(plainOrEncrypted, explicitSecret);
-  if (!plain) return '';
-  if (plain.length <= 8) return '****';
-  return `${plain.slice(0, 4)}****${plain.slice(-4)}`;
 }

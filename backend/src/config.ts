@@ -26,18 +26,14 @@ const resolvedDbPath = path.isAbsolute(rawDbPath)
   ? rawDbPath
   : path.resolve(BACKEND_ROOT, rawDbPath);
 
-const isProductionOrNetlify =
-  process.env.NETLIFY === 'true' ||
-  Boolean(process.env.NETLIFY) ||
-  Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME) ||
-  process.env.NODE_ENV === 'production';
+const isProduction = process.env.NODE_ENV === 'production';
 
 const envJwtSecret = process.env.JWT_SECRET?.trim() || '';
 let jwtSecret = envJwtSecret;
 if (!jwtSecret) {
-  if (isProductionOrNetlify) {
+  if (isProduction) {
     throw new Error(
-      '[zhangfan-backend] 生产/Netlify 环境必须配置环境变量 JWT_SECRET，拒绝使用默认密钥启动。'
+      '[zhangfan-backend] 生产环境必须配置环境变量 JWT_SECRET，拒绝使用默认密钥启动。'
     );
   }
   jwtSecret = crypto.randomBytes(32).toString('hex');
@@ -49,8 +45,32 @@ if (!jwtSecret) {
 const encryptionSecret = process.env.AI_KEY_SECRET?.trim() || jwtSecret;
 const rawAiApiKey = process.env.AI_API_KEY_ENC || process.env.AI_API_KEY || '';
 
+const rawFrontendDistDir = process.env.FRONTEND_DIST_DIR?.trim() || '';
+const resolvedFrontendDistDir = rawFrontendDistDir
+  ? path.isAbsolute(rawFrontendDistDir)
+    ? rawFrontendDistDir
+    : path.resolve(BACKEND_ROOT, rawFrontendDistDir)
+  : path.resolve(BACKEND_ROOT, '../frontend/dist');
+
+const rawTlsCertPath = process.env.TLS_CERT_PATH?.trim() || '';
+const rawTlsKeyPath = process.env.TLS_KEY_PATH?.trim() || '';
+const resolvedTlsCertPath = rawTlsCertPath
+  ? path.isAbsolute(rawTlsCertPath)
+    ? rawTlsCertPath
+    : path.resolve(BACKEND_ROOT, rawTlsCertPath)
+  : '';
+const resolvedTlsKeyPath = rawTlsKeyPath
+  ? path.isAbsolute(rawTlsKeyPath)
+    ? rawTlsKeyPath
+    : path.resolve(BACKEND_ROOT, rawTlsKeyPath)
+  : '';
+
 export const config = {
+  host: process.env.HOST?.trim() || '0.0.0.0',
   port: Number(process.env.PORT || 3001),
+  frontendDistDir: resolvedFrontendDistDir,
+  tlsCertPath: resolvedTlsCertPath,
+  tlsKeyPath: resolvedTlsKeyPath,
   jwtSecret,
   encryptionSecret,
   dbPath: resolvedDbPath,

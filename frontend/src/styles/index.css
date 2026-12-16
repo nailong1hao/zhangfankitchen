@@ -85,13 +85,6 @@
   border-radius: 20px;
 }
 
-.zf-surface {
-  background-color: #F4F7F1;
-  border: 1px solid var(--border);
-  border-radius: var(--r-btn);
-  transition: background-color 0.2s ease, border-color 0.2s ease;
-}
-
 .zf-btn-primary {
   background-color: var(--brand);
   background-image: var(--gradient-btn);
@@ -112,25 +105,6 @@
   transform: scale(0.98);
 }
 
-.zf-btn-accent {
-  background-color: var(--accent);
-  background-image: var(--gradient-accent);
-  color: #FFFFFF;
-  border: 1px solid rgba(216, 130, 70, 0.26);
-  border-radius: var(--r-btn);
-  box-shadow: 0 6px 16px rgba(233, 154, 104, 0.28);
-  font-weight: 600;
-  transition: transform 0.16s ease, filter 0.16s ease, opacity 0.16s ease;
-}
-
-.zf-btn-accent:hover {
-  filter: brightness(0.97);
-}
-
-.zf-btn-accent:active {
-  transform: scale(0.98);
-}
-
 .zf-btn-soft {
   background-color: var(--bg-sage-light);
   color: var(--text-primary);
@@ -145,25 +119,6 @@
 }
 
 .zf-btn-soft:active {
-  transform: scale(0.98);
-}
-
-.zf-btn-secondary {
-  background-color: var(--bg-card);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--r-btn);
-  font-weight: 500;
-  box-shadow: 0 2px 8px rgba(66, 72, 63, 0.04);
-  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.15s ease;
-}
-
-.zf-btn-secondary:hover {
-  background-color: #F4F7F1;
-  border-color: var(--border-strong);
-}
-
-.zf-btn-secondary:active {
   transform: scale(0.98);
 }
 
@@ -195,27 +150,6 @@
   transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.15s ease;
 }
 
-.zf-pill {
-  background-color: var(--bg-sage-light);
-  color: var(--brand-strong);
-  border: 1px solid rgba(145, 169, 130, 0.22);
-  border-radius: var(--r-chip);
-}
-
-.zf-pill-warm {
-  background-color: var(--accent-soft);
-  color: #A45D41;
-  border: 1px solid rgba(233, 154, 104, 0.24);
-  border-radius: var(--r-chip);
-}
-
-.zf-modal {
-  background-color: var(--bg-page);
-  border: 1px solid var(--border);
-  border-radius: var(--r-modal);
-  box-shadow: var(--shadow-float);
-}
-
 .zf-input {
   background-color: var(--bg-input);
   color: var(--text-primary);
@@ -235,60 +169,9 @@
   box-shadow: 0 0 0 3px rgba(145, 169, 130, 0.18);
 }
 
-.zf-display {
-  font-family: var(--font-display);
-  letter-spacing: var(--heading-tracking);
-}
-
 .zf-num {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
-}
-
-.zf-eyebrow {
-  font-size: 10.5px;
-  line-height: 1.25;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-
-/* 柔和半透明浮层类（兼容已有页面引用） */
-.zf-glass-nav {
-  background-color: var(--nav-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border-sage);
-  box-shadow: var(--nav-float-shadow);
-}
-
-.zf-glass-float {
-  background-color: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border-sage);
-  box-shadow: var(--shadow-float);
-}
-
-.zf-glass-pill {
-  background-color: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid var(--border-sage);
-  border-radius: 999px;
-}
-
-.zf-modern-hover {
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease,
-    border-color 0.2s ease, background-color 0.2s ease;
-}
-
-.zf-modern-hover:hover {
-  transform: translateY(-1px);
-}
-
-.zf-modern-hover:active {
-  transform: scale(0.985);
 }
 
 /* 隐藏滚动条但保留流畅滚动 */

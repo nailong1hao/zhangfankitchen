@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getStore } from '@netlify/blobs';
 import type { BindParams, Database, SqlJsStatic, SqlValue } from 'sql.js';
 import { config } from '../config.js';
 import { formatChinaTimeHHMMSS } from '../utils/timeFormat.js';
@@ -20,22 +19,14 @@ export interface SqlDb {
   prepare: (sql: string) => SqlStatement;
 }
 
-const BLOB_STORE_NAME = 'zhangfan-db';
-const BLOB_KEY = 'main.sqlite';
-
 let sqlStatic: SqlJsStatic | null = null;
 let rawDb: Database | null = null;
 let compatDb: SqlDb | null = null;
 let lastSyncedAt = formatChinaTimeHHMMSS();
-let currentBlobEtag: string | null = null;
 let dirty = false;
 
-export function isServerlessRuntime(): boolean {
-  return Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
-}
-
-export function getDatabaseEngineLabel(): 'sqlite-blobs' | 'sqlite-wasm' {
-  return isServerlessRuntime() ? 'sqlite-blobs' : 'sqlite-wasm';
+export function getDatabaseEngineLabel(): 'sqlite-wasm' {
+  return 'sqlite-wasm';
 }
 
 function sanitizeParams(params: SQLInputValue[]): BindParams {
@@ -157,7 +148,7 @@ function loadFromBytes(SQL: SqlJsStatic, bytes?: Uint8Array | null): SqlDb {
 }
 
 function flushToLocalFile(): void {
-  if (!rawDb || isServerlessRuntime()) return;
+  if (!rawDb) return;
   const dbDir = path.dirname(config.dbPath);
   fs.mkdirSync(dbDir, { recursive: true });
   const bytes = rawDb.export();
@@ -168,30 +159,6 @@ function flushToLocalFile(): void {
 
 export async function initDatabase(): Promise<SqlDb> {
   const SQL = await ensureSqlJs();
-
-  if (isServerlessRuntime()) {
-    const store = getStore({ name: BLOB_STORE_NAME, consistency: 'strong' });
-    const existing = await store.getWithMetadata(BLOB_KEY, {
-      type: 'arrayBuffer',
-      consistency: 'strong',
-    });
-    if (existing && existing.data) {
-      if (compatDb && existing.etag && existing.etag === currentBlobEtag && !dirty) {
-        return compatDb;
-      }
-      const wrapped = loadFromBytes(SQL, new Uint8Array(existing.data));
-      currentBlobEtag = existing.etag ?? null;
-      if (dirty) {
-        await flushDatabaseToPersistence();
-      }
-      return wrapped;
-    }
-
-    const wrapped = loadFromBytes(SQL, null);
-    await flushDatabaseToPersistence();
-    return wrapped;
-  }
-
   if (compatDb) return compatDb;
   const walPath = `${config.dbPath}-wal`;
   if (fs.existsSync(walPath)) {
@@ -214,24 +181,6 @@ export async function initDatabase(): Promise<SqlDb> {
   return wrapped;
 }
 
-export async function flushDatabaseToPersistence(): Promise<void> {
-  if (!rawDb) return;
-  if (!dirty) return;
-
-  if (isServerlessRuntime()) {
-    const store = getStore({ name: BLOB_STORE_NAME, consistency: 'strong' });
-    const bytes = rawDb.export();
-    const arrayBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    const result = await store.set(BLOB_KEY, arrayBuf);
-    currentBlobEtag = result.etag ?? currentBlobEtag;
-    dirty = false;
-    touchSyncedAt();
-    return;
-  }
-
-  flushToLocalFile();
-}
-
 export function getDb(): SqlDb {
   if (!compatDb) {
     throw new Error('Database has not been initialized yet. Call await initDatabase() first.');
@@ -246,11 +195,7 @@ export function runTx<T>(fn: (db: SqlDb) => T): T {
     const result = fn(db);
     db.exec('COMMIT;');
     dirty = true;
-    if (!isServerlessRuntime()) {
-      flushToLocalFile();
-    } else {
-      touchSyncedAt();
-    }
+    flushToLocalFile();
     return result;
   } catch (err) {
     try {
@@ -260,13 +205,6 @@ export function runTx<T>(fn: (db: SqlDb) => T): T {
     }
     throw err;
   }
-}
-
-export function getDatabaseFileBytes(): Buffer {
-  if (!rawDb) {
-    throw new Error('Database not initialized');
-  }
-  return Buffer.from(rawDb.export());
 }
 
 const USER_SCOPED_EXPORT_TABLES = [

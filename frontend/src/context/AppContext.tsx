@@ -22,8 +22,6 @@ import {
   INITIAL_SEASONAL_DISHES,
   MOOD_OPTIONS,
   parseNaturalList,
-  THEMES,
-  UI_STYLES,
 } from '../data/mockData';
 import { RECIPE_VIDEO_CATALOG } from '../data/videoCatalog';
 import type {
@@ -65,33 +63,9 @@ import type {
   ShowcaseItem,
   SqliteDbStatus,
   TabId,
-  ThemeConfig,
-  ThemeId,
   ToastMessage,
-  UiStyleId,
-  UiStyleMeta,
   UserProfile,
 } from '../types';
-
-const STORAGE_PREFIX = 'zhangfan_v1_';
-
-function readStorage<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(STORAGE_PREFIX + key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeStorage<T>(key: string, value: T): void {
-  try {
-    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
-  } catch {
-    // 忽略隐私模式或配额异常
-  }
-}
 
 function makeClientId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -235,16 +209,6 @@ export interface AppContextValue {
   loginDemo: () => Promise<void>;
   logout: () => void;
 
-  // 主题与界面风格（4 种风格 × 6 套现代及低饱和冷暖色盘）
-  themeId: ThemeId;
-  currentTheme: ThemeConfig;
-  themes: ThemeConfig[];
-  setThemeId: (id: ThemeId) => void;
-  uiStyleId: UiStyleId;
-  currentUiStyle: UiStyleMeta;
-  uiStyles: UiStyleMeta[];
-  setUiStyleId: (id: UiStyleId) => void;
-
   // 路由与导航
   currentRoute: RouteView;
   activeTab: TabId;
@@ -290,7 +254,6 @@ export interface AppContextValue {
   updateFridgeItem: (id: string, patch: Partial<FridgeItem>) => void;
   removeFridgeItem: (id: string) => void;
   toggleBasketItem: (name: string) => void;
-  setBasketNames: (names: string[]) => void;
   clearBasket: () => void;
 
   // 首页标签化筛选与心情标签
@@ -298,17 +261,12 @@ export interface AppContextValue {
   setSelectedMoodId: (moodId: MoodType) => void;
   moodTags: MoodTagItem[];
   addMoodTag: (label: string, hint?: string) => MoodTagItem | null;
-  removeMoodTag: (id: string) => void;
   homeFilterTags: HomeFilterTag[];
-  addHomeFilterTag: (label: string) => HomeFilterTag | null;
-  removeHomeFilterTag: (id: string) => void;
 
   // 全局手势控屏状态
   gestureEnabled: boolean;
   setGestureEnabled: (enabled: boolean) => void;
-  gestureMode: GestureMode;
   setGestureMode: (mode: GestureMode) => void;
-  lastGestureFeedback: GestureFeedback | null;
   reportGestureFeedback: (action: string, label: string) => void;
 
   // 健身一日食谱
@@ -320,7 +278,6 @@ export interface AppContextValue {
 
   // 挑战 / 创意 / 时令
   challenges: Challenge[];
-  toggleJoinChallenge: (id: string) => void;
   addChallenge: (data: {
     title: string;
     subtitle: string;
@@ -415,10 +372,9 @@ export interface AppContextValue {
   clearChat: () => Promise<void>;
   buildOfflineAssistantReply: (userText: string) => { content: string; recommendedRecipeIds: string[] };
 
-  // Toast 与缓存
+  // Toast
   toasts: ToastMessage[];
   showToast: (text: string, type?: ToastMessage['type']) => void;
-  clearLocalCache: () => void;
 
   // 后端 SQLite 数据库（node:sqlite）
   sqliteStatus: SqliteDbStatus;
@@ -434,10 +390,6 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getAuthToken()));
-
-  // 统一采用掌饭奶油鼠尾草主题，保留 setter 签名以兼容历史调用
-  const themeId: ThemeId = 'chef-sage';
-  const uiStyleId: UiStyleId = 'chef';
 
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
   const [routeStack, setRouteStack] = useState<RouteView[]>([{ name: 'tab', tab: 'home' }]);
@@ -464,8 +416,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [homeFilterTags, setHomeFilterTags] = useState<HomeFilterTag[]>(DEFAULT_HOME_FILTER_TAGS);
 
   const [gestureEnabled, setGestureEnabledState] = useState<boolean>(false);
-  const [gestureMode, setGestureModeState] = useState<GestureMode>('global');
-  const [lastGestureFeedback, setLastGestureFeedback] = useState<GestureFeedback | null>(null);
+  const gestureModeRef = useRef<GestureMode>('global');
+  const lastGestureFeedbackRef = useRef<GestureFeedback | null>(null);
 
   const [activeMealPlans, setActiveMealPlans] = useState<Record<FitnessGoalType, DailyMealPlan>>(() =>
     buildInitialMealPlans()
@@ -660,37 +612,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('已退出登录', 'info');
   }, [showToast]);
 
-  const currentTheme = useMemo(
-    () => THEMES.find((t) => t.id === themeId) ?? THEMES[0],
-    [themeId]
-  );
-
-  const currentUiStyle = useMemo(
-    () => UI_STYLES.find((s) => s.id === uiStyleId) ?? UI_STYLES[0],
-    [uiStyleId]
-  );
-
   // 同步 HTML 统一奶油鼠尾草主题属性与状态栏颜色
   useEffect(() => {
-    document.documentElement.dataset.theme = themeId;
-    document.documentElement.dataset.style = uiStyleId;
+    document.documentElement.dataset.theme = 'chef-sage';
+    document.documentElement.dataset.style = 'chef';
     document.documentElement.dataset.colorScheme = 'light';
     document.documentElement.style.colorScheme = 'light';
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', currentTheme.themeColor);
+      meta.setAttribute('content', '#FAFAF6');
     }
-    writeStorage('theme_v2', themeId);
-    writeStorage('style_v2', uiStyleId);
-  }, [themeId, uiStyleId, currentTheme]);
-
-  // 保留主题与风格 setter 签名作为安全空操作，确保旧调用方不报错
-  const setThemeId = useCallback((_id: ThemeId) => {
-    // 主题已统一为掌饭奶油鼠尾草色系
-  }, []);
-
-  const setUiStyleId = useCallback((_id: UiStyleId) => {
-    // 界面风格已统一为掌饭柔暖风
   }, []);
 
   const currentRoute = routeStack[routeStack.length - 1] ?? { name: 'tab', tab: 'home' };
@@ -755,8 +686,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const prevRouteStack = routeStack;
       const nextPatch: Partial<UserProfile> = {
         ...patch,
-        themeId,
-        uiStyleId,
+        themeId: 'chef-sage',
+        uiStyleId: 'chef',
         onboarded: true,
       };
       setProfile((prev) => ({ ...prev, ...nextPatch }));
@@ -773,7 +704,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '引导信息同步失败，请稍后重试'), 'warning');
         });
     },
-    [profile, routeStack, showToast, themeId, uiStyleId]
+    [profile, routeStack, showToast]
   );
 
   const resetOnboarding = useCallback(() => {
@@ -1071,84 +1002,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [moodTags, showToast]
   );
 
-  const removeMoodTag = useCallback(
-    (id: string) => {
-      const prevMoods = moodTags;
-      setMoodTags((prev) => prev.filter((t) => t.id !== id));
-      void apiClient
-        .deleteMoodTag(id)
-        .then(() => {
-          showToast('已移除该心情标签', 'info');
-        })
-        .catch((err) => {
-          setMoodTags(prevMoods);
-          showToast(getApiErrorMessage(err, '移除心情标签失败，已恢复'), 'warning');
-        });
-    },
-    [moodTags, showToast]
-  );
-
-  const addHomeFilterTag = useCallback(
-    (label: string): HomeFilterTag | null => {
-      const cleanLabel = label.trim();
-      if (!cleanLabel) return null;
-      if (homeFilterTags.some((t) => t.label === cleanLabel)) {
-        showToast(`筛选标签「${cleanLabel}」已存在`, 'info');
-        return null;
-      }
-      const prevTags = homeFilterTags;
-      const created: HomeFilterTag = {
-        id: makeClientId('hf-custom'),
-        label: cleanLabel,
-        group: 'custom',
-        keywords: [cleanLabel],
-        isCustom: true,
-      };
-      setHomeFilterTags((prev) => [...prev, created]);
-      void apiClient
-        .addFilterTag(created)
-        .then((res) => {
-          if (res.tag && res.tag.id !== created.id) {
-            setHomeFilterTags((prev) => prev.map((t) => (t.id === created.id ? res.tag! : t)));
-          }
-          showToast(`已添加首页标签「${cleanLabel}」`, 'success');
-        })
-        .catch((err) => {
-          setHomeFilterTags(prevTags);
-          showToast(getApiErrorMessage(err, `添加筛选标签「${cleanLabel}」失败`), 'warning');
-        });
-      return created;
-    },
-    [homeFilterTags, showToast]
-  );
-
-  const removeHomeFilterTag = useCallback(
-    (id: string) => {
-      const prevTags = homeFilterTags;
-      setHomeFilterTags((prev) => prev.filter((t) => t.id !== id));
-      void apiClient
-        .deleteFilterTag(id)
-        .then(() => {
-          showToast('已移除该筛选标签', 'info');
-        })
-        .catch((err) => {
-          setHomeFilterTags(prevTags);
-          showToast(getApiErrorMessage(err, '移除筛选标签失败，已恢复'), 'warning');
-        });
-    },
-    [homeFilterTags, showToast]
-  );
-
   const setGestureEnabled = useCallback((enabled: boolean) => {
     setGestureEnabledState(enabled);
   }, []);
 
   const setGestureMode = useCallback((mode: GestureMode) => {
-    setGestureModeState(mode);
+    gestureModeRef.current = mode;
   }, []);
 
   const reportGestureFeedback = useCallback((action: string, label: string) => {
-    setLastGestureFeedback({ action, label, ts: Date.now() });
+    lastGestureFeedbackRef.current = { action, label, ts: Date.now() };
   }, []);
 
   const toggleBasketItem = useCallback(
@@ -1157,19 +1020,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const next = prevBasket.includes(name)
         ? prevBasket.filter((n) => n !== name)
         : [...prevBasket, name];
-      setBasketNamesState(next);
-      void apiClient.putBasket(next).catch((err) => {
-        setBasketNamesState(prevBasket);
-        showToast(getApiErrorMessage(err, '菜篮子同步失败，已恢复'), 'warning');
-      });
-    },
-    [basketNames, showToast]
-  );
-
-  const setBasketNames = useCallback(
-    (names: string[]) => {
-      const prevBasket = basketNames;
-      const next = Array.from(new Set(names));
       setBasketNamesState(next);
       void apiClient.putBasket(next).catch((err) => {
         setBasketNamesState(prevBasket);
@@ -1272,51 +1122,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return nextPlan;
     },
     [activeMealPlans, savedMealPlanRecords, showToast]
-  );
-
-  const toggleJoinChallenge = useCallback(
-    (id: string) => {
-      const prevChallenges = challenges;
-      const target = prevChallenges.find((ch) => ch.id === id);
-      if (!target) return;
-      const nextJoined = !target.joined;
-      setChallenges((prev) =>
-        prev.map((ch) =>
-          ch.id === id
-            ? {
-                ...ch,
-                joined: nextJoined,
-                participants: Math.max(0, ch.participants + (nextJoined ? 1 : -1)),
-              }
-            : ch
-        )
-      );
-      void apiClient
-        .joinChallenge(id)
-        .then((res) => {
-          const updated = res.challenge;
-          if (updated) {
-            setChallenges((prev) =>
-              prev.map((ch) =>
-                ch.id === id
-                  ? {
-                      ...ch,
-                      joined: updated.joined,
-                      participants: updated.participants,
-                    }
-                  : ch
-              )
-            );
-          }
-          const joinedNow = updated ? updated.joined : nextJoined;
-          showToast(joinedNow ? `已参加「${target.title}」` : '已退出该挑战', 'success');
-        })
-        .catch((err) => {
-          setChallenges(prevChallenges);
-          showToast(getApiErrorMessage(err, '挑战状态更新失败，已恢复'), 'warning');
-        });
-    },
-    [challenges, showToast]
   );
 
   const addChallenge = useCallback(
@@ -2415,13 +2220,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [applyHydratedState, refreshSqliteStats, showToast]);
 
-  const clearLocalCache = useCallback(() => {
-    setGestureEnabledState(false);
-    setGestureModeState('global');
-    setLastGestureFeedback(null);
-    void resetSqliteDatabase();
-  }, [resetSqliteDatabase]);
-
   const value: AppContextValue = {
     authUser,
     authLoading,
@@ -2429,14 +2227,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     register,
     loginDemo,
     logout,
-    themeId,
-    currentTheme,
-    themes: THEMES,
-    setThemeId,
-    uiStyleId,
-    currentUiStyle,
-    uiStyles: UI_STYLES,
-    setUiStyleId,
     currentRoute,
     activeTab,
     canGoBack: routeStack.length > 1,
@@ -2469,21 +2259,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateFridgeItem,
     removeFridgeItem,
     toggleBasketItem,
-    setBasketNames,
     clearBasket,
     selectedMoodId,
     setSelectedMoodId,
     moodTags,
     addMoodTag,
-    removeMoodTag,
     homeFilterTags,
-    addHomeFilterTag,
-    removeHomeFilterTag,
     gestureEnabled,
     setGestureEnabled,
-    gestureMode,
     setGestureMode,
-    lastGestureFeedback,
     reportGestureFeedback,
     activeMealPlans,
     savedMealPlanRecords,
@@ -2491,7 +2275,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     swapSingleMeal,
     regenerateDailyMealPlan,
     challenges,
-    toggleJoinChallenge,
     addChallenge,
     creatives,
     unlockCreative,
@@ -2544,7 +2327,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     buildOfflineAssistantReply,
     toasts,
     showToast,
-    clearLocalCache,
     sqliteStatus,
     recipeVideos,
     getVideosForRecipe,

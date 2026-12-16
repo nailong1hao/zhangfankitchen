@@ -59,23 +59,9 @@ import type {
 } from '../types.js';
 import { buildInitialMealPlans, getSeedCatalog } from './seed.js';
 
-export const VALID_THEME_IDS = new Set<ThemeId>([
-  'chef-sage',
-  'modern-glass-light',
-  'modern-glass-dark',
-  'warm-caramel',
-  'warm-apricot',
-  'warm-butter',
-  'cool-seasalt',
-]);
+export const VALID_THEME_IDS = new Set<ThemeId>(['chef-sage']);
 
-export const VALID_UI_STYLE_IDS = new Set<UiStyleId>([
-  'chef',
-  'modern',
-  'editorial',
-  'architectural',
-  'swiss',
-]);
+export const VALID_UI_STYLE_IDS = new Set<UiStyleId>(['chef']);
 
 const CHECKIN_MOOD_PRESETS: Record<string, { id: string; label: string; emoji: string }> = {
   happy: { id: 'happy', label: '开心', emoji: '😄' },
@@ -247,11 +233,10 @@ export function readUserThemePrefs(
     .prepare('SELECT theme_id, ui_style_id FROM user_profiles WHERE user_id = ? LIMIT 1;')
     .get(userId) as Row | undefined;
 
-  const rawTheme = row?.theme_id ? String(row.theme_id) : '';
-  const rawStyle = row?.ui_style_id ? String(row.ui_style_id) : '';
+  // 历史 SQLite 行若保留旧多主题值，统一归一化为单一奶油鼠尾草主题
   return {
-    themeId: VALID_THEME_IDS.has(rawTheme as ThemeId) ? (rawTheme as ThemeId) : undefined,
-    uiStyleId: VALID_UI_STYLE_IDS.has(rawStyle as UiStyleId) ? (rawStyle as UiStyleId) : undefined,
+    themeId: row ? 'chef-sage' : undefined,
+    uiStyleId: row ? 'chef' : undefined,
   };
 }
 

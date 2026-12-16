@@ -8,6 +8,7 @@ import {
   Dessert,
   Film,
   Heart,
+  ImagePlus,
   Lock,
   Play,
   Plus,
@@ -24,6 +25,8 @@ import { useApp } from '../context/AppContext';
 import { CREATIVE_SUBCATEGORIES } from '../data/mockData';
 import { FoodArt } from '../components/FoodArt';
 import { SubPageHeader } from '../components/common/SubPageHeader';
+import { SeasoningSpoonGuideCard } from '../components/kitchen/MeasureVisual';
+import { readAndCompressImage } from '../utils/imageUpload';
 import type { CreativeCategory, CreativeItem, FoodArtKind } from '../types';
 
 export interface CreativePageProps {
@@ -116,8 +119,12 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
   const [pubIsPaid, setPubIsPaid] = useState(false);
   const [pubPriceInput, setPubPriceInput] = useState<string>('');
   const [pubArt, setPubArt] = useState<FoodArtKind>(ART_OPTIONS_BY_CAT[initialCategory][0].kind);
+  const [pubCoverUrl, setPubCoverUrl] = useState('');
+  const [pubCoverUploading, setPubCoverUploading] = useState(false);
+  const [customCoversByTitle, setCustomCoversByTitle] = useState<Record<string, string>>({});
   const [pubVideoUrl, setPubVideoUrl] = useState('');
   const [pubVideoName, setPubVideoName] = useState('');
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
 
   const currentSubCategories = CREATIVE_SUBCATEGORIES[category];
@@ -158,6 +165,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       subCategory !== '全部' ? subCategory : CREATIVE_SUBCATEGORIES[category][0]
     );
     setPubArt(ART_OPTIONS_BY_CAT[category][0].kind);
+    setPubCoverUrl('');
     setPubPriceInput('');
     setPubVideoUrl('');
     setPubVideoName('');
@@ -167,6 +175,22 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
   const handleToggleLike = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setLikedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handlePickCoverImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPubCoverUploading(true);
+    try {
+      const dataUrl = await readAndCompressImage(file, 840, 0.78);
+      setPubCoverUrl(dataUrl);
+      showToast('已选好相册封面图', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '封面图读取失败，请重试', 'warning');
+    } finally {
+      setPubCoverUploading(false);
+    }
   };
 
   const handlePickVideo = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -207,6 +231,10 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       parsedPrice = Number(val.toFixed(2));
     }
 
+    if (pubCoverUrl) {
+      setCustomCoversByTitle((prev) => ({ ...prev, [cleanTitle]: pubCoverUrl }));
+    }
+
     addCreative({
       category: pubCategory,
       subCategory: pubSubCategory,
@@ -229,6 +257,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
     setPubStepsText('');
     setPubIsPaid(false);
     setPubPriceInput('');
+    setPubCoverUrl('');
     setPubVideoUrl('');
     setPubVideoName('');
     setShowPublishPage(false);
@@ -344,7 +373,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                 value={pubIngredientsText}
                 onChange={(e) => setPubIngredientsText(e.target.value)}
                 rows={2}
-                placeholder="直接输入即可，如：雪梨1个 银耳半朵 冰糖20g，无需手动打逗号或换行"
+                placeholder="例如：雪梨1个 银耳半朵 冰糖15g 桂花1小勺"
                 className="zf-input w-full px-3.5 py-2.5 text-[13px] resize-none"
               />
             </div>
@@ -431,36 +460,86 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
               />
             </div>
 
-            {/* 配图风格 */}
-            <div>
-              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1.5">
-                卡片插画配图
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {ART_OPTIONS_BY_CAT[pubCategory].map((opt) => {
-                  const active = pubArt === opt.kind;
-                  return (
-                    <button
-                      key={opt.kind}
-                      type="button"
-                      onClick={() => setPubArt(opt.kind)}
-                      className={`flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-[#E8EFE3] border-[#91A982]'
-                          : 'bg-[#FAFAF6] border-[#E8EFE3]'
-                      }`}
-                    >
-                      <FoodArt
-                        kind={opt.kind}
-                        className="w-9 h-9 shrink-0"
-                        rounded="rounded-lg"
-                      />
-                      <span className="text-[12px] font-semibold text-[#42483F]">
-                        {opt.name}
-                      </span>
-                    </button>
-                  );
-                })}
+            {/* 相册封面图上传 + 快捷插画风格 */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[12.5px] font-bold text-[#42483F] inline-flex items-center gap-1.5">
+                  <ImagePlus className="w-4 h-4 text-[#91A982]" />
+                  <span>作品封面图（从相册上传）</span>
+                </label>
+                {pubCoverUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPubCoverUrl('')}
+                    className="text-[11px] text-[#C8643B] inline-flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" /> 移除封面
+                  </button>
+                )}
+              </div>
+
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePickCoverImage}
+                className="hidden"
+              />
+
+              {pubCoverUrl ? (
+                <img
+                  src={pubCoverUrl}
+                  alt="自创封面预览"
+                  onClick={() => coverInputRef.current?.click()}
+                  className="w-full h-40 object-cover rounded-[16px] border border-[#E8EFE3] cursor-pointer"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => coverInputRef.current?.click()}
+                  disabled={pubCoverUploading}
+                  className="w-full py-4 rounded-[14px] border border-dashed border-[#C7D4BF] bg-[#FAFAF6] hover:bg-[#E8EFE3]/40 flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors"
+                >
+                  <ImagePlus className="w-4 h-4 text-[#91A982]" />
+                  <span className="text-[12px] font-semibold text-[#5B7350]">
+                    {pubCoverUploading ? '正在读取封面图…' : '点击从相册选择封面实拍图'}
+                  </span>
+                </button>
+              )}
+
+              <div>
+                <div className="text-[11px] font-semibold text-[#8A9185] mb-1.5">
+                  或选一个默认插画配图
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {ART_OPTIONS_BY_CAT[pubCategory].map((opt) => {
+                    const active = !pubCoverUrl && pubArt === opt.kind;
+                    return (
+                      <button
+                        key={opt.kind}
+                        type="button"
+                        onClick={() => {
+                          setPubCoverUrl('');
+                          setPubArt(opt.kind);
+                        }}
+                        className={`flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#E8EFE3] border-[#91A982]'
+                            : 'bg-[#FAFAF6] border-[#E8EFE3]'
+                        }`}
+                      >
+                        <FoodArt
+                          kind={opt.kind}
+                          className="w-9 h-9 shrink-0"
+                          rounded="rounded-lg"
+                        />
+                        <span className="text-[12px] font-semibold text-[#42483F]">
+                          {opt.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -533,7 +612,8 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       0,
       creatives.findIndex((c) => c.id === activeItem.id)
     );
-    const heroImg = getCreativeCardImage(activeItem, itemIdx);
+    const heroImg =
+      customCoversByTitle[activeItem.title] ?? getCreativeCardImage(activeItem, itemIdx);
     const liked = likedIds.includes(activeItem.id);
 
     return (
@@ -679,8 +759,8 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                 </section>
               )}
 
-              {/* 精准双单位食材清单 */}
-              <section className="bg-[#E8EFE3]/65 rounded-[20px] p-4 border border-[#91A982]/20 space-y-2.5">
+              {/* 精准双单位食材清单 + 量具参考图示 */}
+              <section className="bg-[#E8EFE3]/65 rounded-[20px] p-4 border border-[#91A982]/20 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-[14px] font-bold text-[#42483F]">
                     食材清单（精准双标注）
@@ -699,6 +779,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                     </span>
                   ))}
                 </div>
+                <SeasoningSpoonGuideCard defaultExpanded={false} />
               </section>
 
               {/* 完整分步做法 */}
@@ -893,7 +974,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
           filteredItems.map((item, idx) => {
             const isLocked = item.isPaid && !item.unlocked;
             const liked = likedIds.includes(item.id);
-            const cover = getCreativeCardImage(item, idx);
+            const cover = customCoversByTitle[item.title] ?? getCreativeCardImage(item, idx);
 
             return (
               <article

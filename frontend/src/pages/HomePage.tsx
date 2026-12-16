@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bell,
-  ChefHat,
   ChevronRight,
   Clock,
   CloudSun,
@@ -10,8 +9,9 @@ import {
   Flame,
   Hand,
   MapPin,
+  Pause,
+  Play,
   RefreshCw,
-  Refrigerator,
   Sparkles,
   Sun,
   X,
@@ -81,12 +81,12 @@ export const HomePage: React.FC = () => {
     gestureEnabled,
     setGestureEnabled,
     navigate,
-    switchTab,
     showToast,
   } = useApp();
 
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselPaused, setCarouselPaused] = useState(false);
+  const [manualPaused, setManualPaused] = useState(false);
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [showNotifSheet, setShowNotifSheet] = useState(false);
 
@@ -156,14 +156,15 @@ export const HomePage: React.FC = () => {
     [cityWeather.seasonNote, profile.city]
   );
 
-  // 自动轮播（每 4 秒切换，交互时暂停）
+  // 自动轮播（每 4 秒切换，悬停或手动点击暂停时停止）
+  const isCarouselStopped = carouselPaused || manualPaused;
   useEffect(() => {
-    if (carouselPaused || carouselSlides.length <= 1) return;
+    if (isCarouselStopped || carouselSlides.length <= 1) return;
     const timer = window.setInterval(() => {
       setCarouselIndex((prev) => (prev + 1) % carouselSlides.length);
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [carouselPaused, carouselSlides.length]);
+  }, [isCarouselStopped, carouselSlides.length]);
 
   const activeMoodOption = useMemo(
     () => MOOD_OPTIONS.find((m) => m.id === selectedMoodId) ?? MOOD_OPTIONS[0],
@@ -178,11 +179,6 @@ export const HomePage: React.FC = () => {
     if (preferred) return preferred;
     return recipes.find((r) => r.moods.includes(selectedMoodId)) ?? recipes[0] ?? null;
   }, [activeMoodOption, recipes, selectedMoodId]);
-
-  const expiringCount = useMemo(
-    () => fridgeItems.filter((item) => item.remainingDays <= 2).length,
-    [fridgeItems]
-  );
 
   // 个性化每日推荐（综合口味偏好、饮食目标、历史做菜/浏览、冰箱食材与今日心情）
   const personalizedDishes = useMemo(() => {
@@ -306,32 +302,32 @@ export const HomePage: React.FC = () => {
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#FAFAF6]">
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pb-24">
-        <div className="px-4 pt-safe space-y-4">
+        <div className="px-4 pt-safe space-y-3">
           {/* 1. 顶部栏：品牌问候 + 城市切换胶囊 + 隔空手势状态 + 通知铃铛 */}
-          <header className="pt-1 flex items-center justify-between gap-2">
+          <header className="pt-0.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-[22px] font-bold tracking-tight text-[#42483F] leading-tight">
+                <h1 className="text-[20px] font-bold tracking-tight text-[#42483F] leading-tight">
                   掌饭小厨
                 </h1>
                 <button
                   type="button"
                   onClick={() => navigate({ name: 'city-picker' })}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#5B7350] text-[11.5px] font-semibold transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#5B7350] text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
                   aria-label="切换城市"
                 >
                   <MapPin className="w-3 h-3 text-[#E99A68] shrink-0" strokeWidth={2.2} />
-                  <span className="max-w-[64px] truncate">{profile.city}</span>
+                  <span className="max-w-[60px] truncate">{profile.city}</span>
                   <span className="text-[#8A9185] font-normal">·</span>
                   {cityWeather.icon === 'sun' ? (
                     <Sun className="w-3 h-3 text-[#D88246] shrink-0" />
                   ) : (
                     <CloudSun className="w-3 h-3 text-[#6E8760] shrink-0" />
                   )}
-                  <span className="zf-num text-[11px]">{cityWeather.temp}</span>
+                  <span className="zf-num text-[10.5px]">{cityWeather.temp}</span>
                 </button>
               </div>
-              <p className="text-[12px] text-[#8A9185] mt-0.5 truncate">{getTimeGreeting()}</p>
+              <p className="text-[11.5px] text-[#8A9185] mt-0.5 truncate">{getTimeGreeting()}</p>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -341,7 +337,7 @@ export const HomePage: React.FC = () => {
                 aria-pressed={gestureEnabled}
                 aria-label="切换隔空手势控屏"
                 title={gestureEnabled ? '隔空手势已开启' : '开启隔空手势'}
-                className={`h-9 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                className={`h-8 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer ${
                   gestureEnabled
                     ? 'bg-[#91A982] text-white shadow-xs'
                     : 'bg-white border border-[#E8EFE3] text-[#687063] hover:bg-[#E8EFE3]/60'
@@ -354,13 +350,13 @@ export const HomePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowNotifSheet((v) => !v)}
-                className="relative w-9 h-9 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] flex items-center justify-center text-[#42483F] transition-colors cursor-pointer active:scale-95"
+                className="relative w-8 h-8 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] flex items-center justify-center text-[#42483F] transition-colors cursor-pointer active:scale-95"
                 aria-label="消息通知"
               >
-                <Bell className="w-[17px] h-[17px]" strokeWidth={2} />
+                <Bell className="w-4 h-4" strokeWidth={2} />
                 {unreadNotificationCount > 0 && (
                   <span
-                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#E99A68] ring-2 ring-[#E8EFE3]"
+                    className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E99A68] ring-2 ring-[#E8EFE3]"
                     aria-hidden="true"
                   />
                 )}
@@ -368,22 +364,22 @@ export const HomePage: React.FC = () => {
             </div>
           </header>
 
-          {/* 2. 今日心情（置顶展示：手绘表情选择 + 温暖食谱直达） */}
+          {/* 2. 今日心情（置顶紧凑展示：手绘表情选择 + 温暖食谱直达） */}
           <section
             aria-label="今日心情"
-            className="bg-[#E8EFE3] rounded-[22px] px-3.5 py-3.5 border border-[#91A982]/15 space-y-3"
+            className="bg-[#E8EFE3] rounded-[20px] px-3 py-2.5 border border-[#91A982]/15 space-y-2"
           >
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-[15.5px] font-bold text-[#42483F]">今日心情</h2>
-                <span className="text-[11px] font-semibold text-[#5B7350] bg-white/75 px-2 py-0.5 rounded-full">
+                <h2 className="text-[14.5px] font-bold text-[#42483F]">今日心情</h2>
+                <span className="text-[10.5px] font-semibold text-[#5B7350] bg-white/80 px-2 py-0.5 rounded-full">
                   {activeMoodOption.label}
                 </span>
               </div>
-              <span className="text-[11px] text-[#788274]">点一点，挑一道应景好菜</span>
+              <span className="text-[10.5px] text-[#788274]">点一点，挑一道应景好菜</span>
             </div>
 
-            <div className="grid grid-cols-5 gap-1.5">
+            <div className="grid grid-cols-5 gap-1">
               {MOOD_OPTIONS.map((mood) => {
                 const isSelected = selectedMoodId === mood.id;
                 const meta = getMoodVisualMeta(mood.id);
@@ -396,17 +392,17 @@ export const HomePage: React.FC = () => {
                     aria-pressed={isSelected}
                   >
                     <div
-                      className={`w-11 h-11 rounded-full flex items-center justify-center transition-all duration-200 ${
+                      className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 ${
                         isSelected
                           ? 'scale-105 shadow-sm ring-2 ring-[#91A982] ring-offset-2 ring-offset-[#E8EFE3]'
                           : 'group-hover:scale-105 opacity-90'
                       }`}
                       style={{ backgroundColor: meta.circleBg }}
                     >
-                      <MoodFaceIcon mood={mood.id} className="w-6 h-6" />
+                      <MoodFaceIcon mood={mood.id} className="w-5.5 h-5.5" />
                     </div>
                     <span
-                      className={`text-[11.5px] mt-1.5 transition-colors ${
+                      className={`text-[11px] mt-1 transition-colors ${
                         isSelected
                           ? 'font-bold text-[#42483F]'
                           : 'font-medium text-[#687063]'
@@ -421,38 +417,33 @@ export const HomePage: React.FC = () => {
 
             {/* 心情食谱轻推荐条 */}
             {moodQuickRecipe && (
-              <div className="bg-white/90 rounded-[16px] px-3 py-2.5 flex items-center justify-between gap-2.5 border border-white">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11.5px] text-[#5C6657] leading-snug line-clamp-1">
-                    {activeMoodOption.comfortText}
-                  </p>
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <span className="text-[10.5px] font-semibold text-[#A45D41] bg-[#F7EFE8] px-1.5 py-0.5 rounded-md shrink-0">
-                      应景推荐
-                    </span>
-                    <span className="text-[12.5px] font-bold text-[#42483F] truncate">
-                      {moodQuickRecipe.name}
-                    </span>
-                  </div>
+              <div className="bg-white/90 rounded-[14px] px-2.5 py-2 flex items-center justify-between gap-2 border border-white">
+                <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                  <span className="text-[10px] font-semibold text-[#A45D41] bg-[#F7EFE8] px-1.5 py-0.5 rounded-md shrink-0">
+                    应景推荐
+                  </span>
+                  <span className="text-[12px] font-bold text-[#42483F] truncate">
+                    {moodQuickRecipe.name}
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() =>
                     navigate({ name: 'recipe-learn', recipeId: moodQuickRecipe.id })
                   }
-                  className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[11.5px] font-semibold inline-flex items-center gap-0.5 shrink-0 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[11px] font-semibold inline-flex items-center gap-0.5 shrink-0 cursor-pointer transition-colors"
                 >
                   <span>去学做</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-3 h-3" />
                 </button>
               </div>
             )}
           </section>
 
-          {/* 3. 三大特色板块自动轮播（美食大赛/挑战 · 城市时令 · 创意厨房） */}
+          {/* 3. 三大特色板块自动轮播（美食大赛/挑战 · 城市时令 · 创意厨房，支持一键暂停/继续） */}
           <section
             aria-label="精选活动与特色板块"
-            className="space-y-2"
+            className="space-y-1.5"
             onMouseEnter={() => setCarouselPaused(true)}
             onMouseLeave={() => setCarouselPaused(false)}
           >
@@ -472,7 +463,7 @@ export const HomePage: React.FC = () => {
                   navigate(currentSlide.route);
                 }
               }}
-              className="relative rounded-[22px] overflow-hidden h-[164px] shadow-[0_6px_20px_rgba(66,72,63,0.08)] cursor-pointer group select-none transition-colors duration-300"
+              className="relative rounded-[20px] overflow-hidden h-[142px] shadow-[0_6px_18px_rgba(66,72,63,0.08)] cursor-pointer group select-none transition-colors duration-300"
               style={{ backgroundColor: currentSlide.bgTone }}
             >
               <img
@@ -490,9 +481,34 @@ export const HomePage: React.FC = () => {
                 aria-hidden="true"
               />
 
-              <div className="relative z-10 h-full flex flex-col justify-center items-start px-4 py-3.5 max-w-[66%]">
+              {/* 右上角点击暂停/继续轮播按钮（触屏友好） */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setManualPaused((prev) => !prev);
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                aria-pressed={manualPaused}
+                aria-label={manualPaused ? '继续自动轮播' : '暂停自动轮播'}
+                className="absolute top-2.5 right-2.5 z-20 px-2 py-1 rounded-full bg-[#42483F]/65 hover:bg-[#42483F]/80 text-white text-[10.5px] font-medium backdrop-blur-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                {manualPaused ? (
+                  <>
+                    <Play className="w-2.5 h-2.5 fill-current" />
+                    <span>已暂停</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-2.5 h-2.5 fill-current" />
+                    <span>轮播中</span>
+                  </>
+                )}
+              </button>
+
+              <div className="relative z-10 h-full flex flex-col justify-center items-start px-3.5 py-3 max-w-[66%]">
                 <span
-                  className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
+                  className="inline-block text-[10.5px] font-semibold px-2 py-0.5 rounded-full"
                   style={{
                     backgroundColor: currentSlide.badgeBg,
                     color: currentSlide.badgeText,
@@ -500,21 +516,21 @@ export const HomePage: React.FC = () => {
                 >
                   {currentSlide.badge}
                 </span>
-                <h2 className="text-[20px] font-bold text-[#42483F] mt-1.5 leading-tight tracking-tight">
+                <h2 className="text-[18.5px] font-bold text-[#42483F] mt-1 leading-tight tracking-tight">
                   {currentSlide.title}
                 </h2>
-                <p className="text-[11.5px] text-[#5C584F] mt-1 line-clamp-2 leading-snug">
+                <p className="text-[11px] text-[#5C584F] mt-0.5 line-clamp-2 leading-snug">
                   {currentSlide.subtitle}
                 </p>
                 <span
-                  className="mt-3 inline-flex items-center gap-1 text-[12px] font-semibold px-3.5 py-1.5 rounded-full shadow-xs transition-transform group-hover:translate-x-0.5"
+                  className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-semibold px-3 py-1 rounded-full shadow-xs transition-transform group-hover:translate-x-0.5"
                   style={{
                     backgroundColor: currentSlide.ctaBg,
                     color: currentSlide.ctaText,
                   }}
                 >
                   <span>{currentSlide.ctaLabel}</span>
-                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={2.3} />
+                  <ArrowRight className="w-3 h-3" strokeWidth={2.3} />
                 </span>
               </div>
             </div>
@@ -537,7 +553,7 @@ export const HomePage: React.FC = () => {
                   );
                 })}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px]">
+              <div className="flex items-center gap-1 text-[10.5px]">
                 {[
                   { idx: 0, label: '美食大赛' },
                   { idx: 1, label: '时令推荐' },
@@ -563,115 +579,76 @@ export const HomePage: React.FC = () => {
             </div>
           </section>
 
-          {/* 4. 个性化每日推荐 */}
-          <section aria-label="个性化每日推荐" className="space-y-2.5">
+          {/* 4. 个性化每日推荐（紧凑一屏呈现） */}
+          <section aria-label="个性化每日推荐" className="space-y-2 pb-1">
             <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-[17px] font-bold text-[#42483F] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#E99A68]" />
-                  <span>为你精选 · 每日推荐</span>
-                </h2>
-                <p className="text-[11px] text-[#8A9185] mt-0.5">
-                  按你的「{profile.dietGoal} · {profile.spiceLevel}」与冰箱食材定制
-                </p>
+              <h2 className="text-[15.5px] font-bold text-[#42483F] flex items-center gap-1.5 min-w-0 truncate">
+                <Sparkles className="w-4 h-4 text-[#E99A68] shrink-0" />
+                <span className="truncate">为你精选 · 每日推荐</span>
+              </h2>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigate({ name: 'fitness-plan', goal: fitnessGoal })}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#F7EFE8] hover:bg-[#F1E4D8] text-[10.5px] font-semibold text-[#A45D41] cursor-pointer transition-colors"
+                >
+                  <Dumbbell className="w-3 h-3" />
+                  <span>健身食谱</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShuffleSeed((s) => s + 1);
+                    showToast('已为你换一批今日精选菜品', 'success');
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-[#E8EFE3] hover:bg-[#E8EFE3]/60 text-[10.5px] font-semibold text-[#5B7350] cursor-pointer transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>换一批</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShuffleSeed((s) => s + 1);
-                  showToast('已为你换一批今日精选菜品', 'success');
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white border border-[#E8EFE3] hover:bg-[#E8EFE3]/60 text-[11.5px] font-semibold text-[#5B7350] cursor-pointer transition-colors shrink-0"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>换一批</span>
-              </button>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {personalizedDishes.map(({ recipe, reason }) => (
                 <button
                   key={recipe.id}
                   type="button"
                   onClick={() => navigate({ name: 'recipe-learn', recipeId: recipe.id })}
-                  className="w-full text-left bg-white rounded-[20px] p-2.5 border border-[#E8EFE3] hover:border-[#91A982]/60 shadow-[0_2px_12px_rgba(66,72,63,0.04)] flex items-center gap-3 cursor-pointer group transition-all"
+                  className="w-full text-left bg-white rounded-[18px] p-2 border border-[#E8EFE3] hover:border-[#91A982]/60 shadow-[0_2px_10px_rgba(66,72,63,0.04)] flex items-center gap-2.5 cursor-pointer group transition-all"
                 >
-                  <div className="w-[82px] h-[82px] rounded-[14px] overflow-hidden shrink-0 bg-[#F4F7F1]">
+                  <div className="w-[60px] h-[60px] rounded-[12px] overflow-hidden shrink-0 bg-[#F4F7F1]">
                     <FoodArt
                       kind={recipe.art}
                       className="w-full h-full transition-transform duration-300 group-hover:scale-105"
-                      rounded="rounded-[14px]"
+                      rounded="rounded-[12px]"
                     />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] truncate max-w-[130px]">
+                      <h3 className="text-[14px] font-bold text-[#42483F] truncate">
+                        {recipe.name}
+                      </h3>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] truncate max-w-[110px] shrink-0">
                         {reason}
                       </span>
-                      <span className="text-[10.5px] text-[#8A9185] shrink-0">
-                        {recipe.difficulty}
-                      </span>
                     </div>
-                    <h3 className="text-[15px] font-bold text-[#42483F] mt-1 truncate">
-                      {recipe.name}
-                    </h3>
-                    <p className="text-[11.5px] text-[#8A9185] mt-0.5 line-clamp-1">
-                      {recipe.subtitle}
-                    </p>
-                    <div className="flex items-center gap-3 mt-1.5 text-[11px] text-[#687063] zf-num">
-                      <span className="inline-flex items-center gap-1">
+                    <div className="flex items-center gap-2.5 mt-1 text-[11px] text-[#687063] zf-num">
+                      <span className="inline-flex items-center gap-0.5">
                         <Clock className="w-3 h-3 text-[#91A982]" />
                         {recipe.cookTime} 分钟
                       </span>
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-0.5">
                         <Flame className="w-3 h-3 text-[#E99A68]" />
                         {recipe.calories} kcal
                       </span>
+                      <span className="text-[#8A9185] truncate">{recipe.difficulty}</span>
                     </div>
                   </div>
                   <ChevronRight className="w-4 h-4 text-[#A4AE9E] shrink-0 mr-0.5 group-hover:translate-x-0.5 transition-transform" />
                 </button>
               ))}
             </div>
-          </section>
-
-          {/* 5. 紧凑快捷胶囊：健身一日食谱 & 冰箱余料入口 */}
-          <section aria-label="快捷工具" className="grid grid-cols-2 gap-2.5 pb-1">
-            <button
-              type="button"
-              onClick={() => navigate({ name: 'fitness-plan', goal: fitnessGoal })}
-              className="bg-[#F7EFE8] hover:bg-[#F3E6DA] rounded-[18px] px-3 py-2.5 border border-[#E99A68]/20 flex items-center gap-2.5 text-left cursor-pointer transition-colors"
-            >
-              <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[#D88246] shrink-0">
-                <Dumbbell className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[13px] font-bold text-[#42483F] truncate">健身一日食谱</div>
-                <div className="text-[10.5px] text-[#8D6F5A] truncate">控卡三餐智能配</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => switchTab('ingredients')}
-              className="bg-[#E8EFE3]/85 hover:bg-[#DCE7D5] rounded-[18px] px-3 py-2.5 border border-[#91A982]/20 flex items-center gap-2.5 text-left cursor-pointer transition-colors"
-            >
-              <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[#5B7350] shrink-0">
-                {expiringCount > 0 ? (
-                  <Refrigerator className="w-4 h-4 text-[#E99A68]" />
-                ) : (
-                  <ChefHat className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="text-[13px] font-bold text-[#42483F] truncate">
-                  {expiringCount > 0 ? `${expiringCount} 样食材临期` : '冰箱食材清仓'}
-                </div>
-                <div className="text-[10.5px] text-[#687063] truncate">
-                  {fridgeItems.length} 种库存一键搭菜
-                </div>
-              </div>
-            </button>
           </section>
         </div>
       </div>

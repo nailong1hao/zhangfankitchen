@@ -157,7 +157,7 @@ const SpoonIconsStrip: React.FC<{ count: number; type: 'tsp' | 'tbsp' }> = ({ co
   );
 };
 
-/** 调料参考勺子示例卡片（手持标准小勺 vs 家用白瓷大勺对照） */
+/** 调料与常用量具参考示例卡片（手持标准小勺 + 手持白瓷大勺 + 家用小饭碗对照） */
 export const SeasoningSpoonGuideCard: React.FC<{ defaultExpanded?: boolean }> = ({
   defaultExpanded = true,
 }) => {
@@ -176,10 +176,10 @@ export const SeasoningSpoonGuideCard: React.FC<{ defaultExpanded?: boolean }> = 
           </span>
           <div className="min-w-0">
             <div className="text-[12px] font-bold text-[#42483F] truncate">
-              调料参考勺子示例 · 勺量与克数双对照
+              调料参考勺子与量具示例 · 勺碗克数一目了然
             </div>
             <div className="text-[10px] text-[#8A9185] truncate">
-              告别模糊“少许/适量”，对照常用调料勺一看就准
+              手持参考勺子 + 家用小饭碗图示，告别模糊“少许/适量”
             </div>
           </div>
         </div>
@@ -190,80 +190,184 @@ export const SeasoningSpoonGuideCard: React.FC<{ defaultExpanded?: boolean }> = 
       </button>
 
       {expanded && (
-        <div className="px-3 pb-3 pt-0.5 grid grid-cols-2 gap-2.5">
-          {/* 参考 1：小勺 / 盐勺 */}
-          <div className="bg-white rounded-[14px] p-2.5 border border-[#E8EFE3] flex flex-col items-center text-center gap-1.5 shadow-[0_2px_8px_rgba(66,72,63,0.03)]">
-            <svg viewBox="0 0 96 54" className="w-20 h-11" fill="none" aria-hidden="true">
-              {/* 手指持勺示意线 */}
-              <path
-                d="M66 14C73 11 81 12 85 18C88 22 86 28 80 29L63 26"
-                fill="#FDF1E8"
-                stroke="#C9A587"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-              {/* 尺寸标尺 */}
-              <path d="M12 45H40M12 42V48M40 42V48" stroke="#91A982" strokeWidth="1.2" strokeLinecap="round" />
-              <text x="26" y="52" textAnchor="middle" fontSize="7" fill="#6E8760" fontWeight="600">
-                约 2.5cm
-              </text>
-              {/* 小调料勺 */}
-              <path
-                d="M36 25L74 17.5C76.5 17 77.8 19.6 75.6 21L38 30.5"
-                fill="#E8EFE3"
-                stroke="#5B7350"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-              <ellipse cx="26" cy="28" rx="13" ry="8.5" fill="#FFFFFF" stroke="#5B7350" strokeWidth="1.7" />
-              <ellipse cx="26" cy="28" rx="9" ry="5" fill="#91A982" fillOpacity="0.32" stroke="#91A982" strokeWidth="1.1" strokeDasharray="2 2" />
-            </svg>
-            <div>
-              <div className="text-[11.5px] font-bold text-[#42483F]">1 小勺（盐勺/茶匙）</div>
-              <div className="zf-num text-[10.5px] font-semibold text-[#5B7350] mt-0.5">
-                约 5ml · 盐糖约 3–5g
+        <div className="px-3 pb-3 pt-0.5 space-y-2">
+          {/* 第一行：手持小勺 vs 手持大勺 对比图示 */}
+          <div className="grid grid-cols-2 gap-2">
+            {/* 参考 1：手持标准小勺（盐勺/茶匙） */}
+            <div className="bg-white rounded-[14px] p-2.5 border border-[#E8EFE3] flex flex-col items-center text-center gap-1.5 shadow-[0_2px_8px_rgba(66,72,63,0.03)]">
+              <svg viewBox="0 0 116 68" className="w-full max-w-[116px] h-[64px]" fill="none" aria-hidden="true">
+                {/* 柔绿卡片背景光斑 */}
+                <ellipse cx="32" cy="34" rx="22" ry="15" fill="#E8EFE3" fillOpacity="0.6" />
+                {/* 拿勺的手掌与四指（右侧握柄参照） */}
+                <path
+                  d="M72 20C78 16 88 15 97 19C104 22 108 29 106 37C104 44 96 47 86 45L71 40C67 38 66 33 69 29"
+                  fill="#FDE8D7"
+                  stroke="#C99874"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* 弯曲握柄的食指与中指 */}
+                <path
+                  d="M74 28C78 27 83 28 86 30M73 34C78 33 83 34 86 36"
+                  stroke="#C99874"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                />
+                {/* 小调料勺柄 */}
+                <path
+                  d="M39 30L81 21C84 20.4 85.4 23.8 82.6 25L41 35.5"
+                  fill="#E8EFE3"
+                  stroke="#5B7350"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* 压在勺柄上的大拇指 */}
+                <path
+                  d="M66 23C69 19 76 18 81 21C83 22.5 82 26 78 27L67 28C64.5 28 64 25 66 23Z"
+                  fill="#FDE8D7"
+                  stroke="#C99874"
+                  strokeWidth="1.4"
+                />
+                {/* 小勺勺肚 */}
+                <ellipse cx="27" cy="34" rx="14.5" ry="9.5" fill="#FFFFFF" stroke="#5B7350" strokeWidth="1.8" />
+                <ellipse
+                  cx="27"
+                  cy="34"
+                  rx="10"
+                  ry="5.5"
+                  fill="#91A982"
+                  fillOpacity="0.34"
+                  stroke="#91A982"
+                  strokeWidth="1.1"
+                  strokeDasharray="2 2"
+                />
+                {/* 底部真实尺寸标尺 */}
+                <path d="M12.5 53H41.5M12.5 50V56M41.5 50V56" stroke="#6E8760" strokeWidth="1.2" strokeLinecap="round" />
+                <text x="27" y="64" textAnchor="middle" fontSize="8" fill="#5B7350" fontWeight="700">
+                  宽约 2.5cm
+                </text>
+              </svg>
+              <div>
+                <div className="text-[11.5px] font-bold text-[#42483F]">1 小勺（手持盐勺）</div>
+                <div className="zf-num text-[10.5px] font-bold text-[#5B7350] mt-0.5">
+                  约 5ml · 盐糖约 3–5g
+                </div>
+                <div className="text-[9.5px] text-[#8A9185] mt-0.5 leading-snug">
+                  调料罐自带平口小勺，刮平即 1 小勺
+                </div>
               </div>
-              <div className="text-[9.5px] text-[#8A9185] mt-0.5 leading-snug">
-                调料盒自带平口小勺，刮平即 1 小勺
+            </div>
+
+            {/* 参考 2：手持家用白瓷大勺 */}
+            <div className="bg-white rounded-[14px] p-2.5 border border-[#E8EFE3] flex flex-col items-center text-center gap-1.5 shadow-[0_2px_8px_rgba(66,72,63,0.03)]">
+              <svg viewBox="0 0 116 68" className="w-full max-w-[116px] h-[64px]" fill="none" aria-hidden="true">
+                {/* 暖杏背景光斑 */}
+                <ellipse cx="34" cy="33" rx="26" ry="17" fill="#FDF1E8" fillOpacity="0.85" />
+                {/* 拿勺的手掌与手指（右侧握柄参照） */}
+                <path
+                  d="M75 18C81 14 91 14 99 18C106 21 110 28 108 36C106 43 98 46 88 44L73 39C69 37 68 32 71 28"
+                  fill="#FDE8D7"
+                  stroke="#C99874"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M77 27C81 26 86 27 89 29M76 33C81 32 86 33 89 35"
+                  stroke="#C99874"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                />
+                {/* 中式白瓷大勺柄 */}
+                <path
+                  d="M47 28L85 18C88.5 17 90.5 21 87.2 22.8L49 35"
+                  fill="#FDF1E8"
+                  stroke="#C8643B"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* 压在勺柄上的大拇指 */}
+                <path
+                  d="M68 21C71 17 78 16 83 19C85 20.5 84 24 80 25L69 26C66.5 26 66 23 68 21Z"
+                  fill="#FDE8D7"
+                  stroke="#C99874"
+                  strokeWidth="1.4"
+                />
+                {/* 大勺勺肚 */}
+                <ellipse cx="30" cy="33" rx="20" ry="12.5" fill="#FFFFFF" stroke="#C8643B" strokeWidth="1.9" />
+                <ellipse
+                  cx="30"
+                  cy="33"
+                  rx="14.5"
+                  ry="8"
+                  fill="#E99A68"
+                  fillOpacity="0.32"
+                  stroke="#E99A68"
+                  strokeWidth="1.1"
+                  strokeDasharray="2.2 2"
+                />
+                {/* 底部真实尺寸标尺 */}
+                <path d="M10 53H50M10 50V56M50 50V56" stroke="#C8643B" strokeWidth="1.2" strokeLinecap="round" />
+                <text x="30" y="64" textAnchor="middle" fontSize="8" fill="#A45D41" fontWeight="700">
+                  宽约 4.5cm
+                </text>
+              </svg>
+              <div>
+                <div className="text-[11.5px] font-bold text-[#42483F]">1 大勺（手持白瓷勺）</div>
+                <div className="zf-num text-[10.5px] font-bold text-[#C8643B] mt-0.5">
+                  约 15ml · 酱料约 12–15g
+                </div>
+                <div className="text-[9.5px] text-[#8A9185] mt-0.5 leading-snug">
+                  喝汤白瓷勺盛八九分满，1 大勺 ≈ 3 小勺
+                </div>
               </div>
             </div>
           </div>
 
-          {/* 参考 2：大勺 / 家用白瓷勺 */}
-          <div className="bg-white rounded-[14px] p-2.5 border border-[#E8EFE3] flex flex-col items-center text-center gap-1.5 shadow-[0_2px_8px_rgba(66,72,63,0.03)]">
-            <svg viewBox="0 0 96 54" className="w-20 h-11" fill="none" aria-hidden="true">
-              {/* 手指持勺示意线 */}
+          {/* 第二行第 3 项：家用小饭碗量具参考 */}
+          <div className="bg-white rounded-[14px] px-3 py-2.5 border border-[#E8EFE3] flex items-center gap-3 shadow-[0_2px_8px_rgba(66,72,63,0.03)]">
+            <svg viewBox="0 0 76 54" className="w-[64px] h-[46px] shrink-0" fill="none" aria-hidden="true">
+              <ellipse cx="38" cy="46" rx="22" ry="4" fill="#E8EFE3" />
+              {/* 八分满水位/米饭虚线 */}
               <path
-                d="M68 12C76 9 84 11 88 17C91 22 88 28 82 29L65 25"
-                fill="#FDF1E8"
-                stroke="#C9A587"
-                strokeWidth="1.5"
-                strokeLinecap="round"
+                d="M15 22C22 16 54 16 61 22"
+                fill="#91A982"
+                fillOpacity="0.22"
+                stroke="#6E8760"
+                strokeWidth="1.3"
+                strokeDasharray="2.5 2"
               />
-              {/* 尺寸标尺 */}
-              <path d="M8 45H46M8 42V48M46 42V48" stroke="#E99A68" strokeWidth="1.2" strokeLinecap="round" />
-              <text x="27" y="52" textAnchor="middle" fontSize="7" fill="#A45D41" fontWeight="600">
-                约 4.5cm
+              {/* 碗身 */}
+              <path
+                d="M11 22H65C64 34 55 41 38 41C21 41 12 34 11 22Z"
+                fill="#FAFAF6"
+                stroke="#5B7350"
+                strokeWidth="1.9"
+                strokeLinejoin="round"
+              />
+              {/* 碗身青釉花纹线 */}
+              <path d="M18 28.5H58" stroke="#E99A68" strokeWidth="1.4" strokeOpacity="0.65" strokeLinecap="round" />
+              {/* 碗足 */}
+              <path d="M28 41L26.5 46H49.5L48 41" stroke="#5B7350" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              {/* 口径标尺 */}
+              <path d="M11 10H65M11 7.5V12.5M65 7.5V12.5" stroke="#91A982" strokeWidth="1.1" strokeLinecap="round" />
+              <text x="38" y="8" textAnchor="middle" fontSize="6.8" fill="#5B7350" fontWeight="700">
+                约 11.5cm
               </text>
-              {/* 中式白瓷大勺 */}
-              <path
-                d="M42 23.5L78 14C81 13.2 82.8 16.5 80 18.4L44 30.2"
-                fill="#FDF1E8"
-                stroke="#C8643B"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-              />
-              <ellipse cx="27" cy="27" rx="18" ry="11" fill="#FFFFFF" stroke="#C8643B" strokeWidth="1.8" />
-              <ellipse cx="27" cy="27" rx="13.5" ry="7" fill="#E99A68" fillOpacity="0.32" stroke="#E99A68" strokeWidth="1.1" strokeDasharray="2.2 2" />
             </svg>
-            <div>
-              <div className="text-[11.5px] font-bold text-[#42483F]">1 大勺（白瓷汤勺）</div>
-              <div className="zf-num text-[10.5px] font-semibold text-[#C8643B] mt-0.5">
-                约 15ml · 酱料约 12–15g
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[12px] font-bold text-[#42483F]">1 家用小饭碗</span>
+                <span className="zf-num text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350]">
+                  约 200–250ml
+                </span>
               </div>
-              <div className="text-[9.5px] text-[#8A9185] mt-0.5 leading-snug">
-                家用喝汤瓷勺盛八九分满，1 大勺 ≈ 3 小勺
-              </div>
+              <p className="text-[10px] text-[#687063] mt-0.5 leading-snug">
+                普通四寸半饭碗八分满：炖汤加 1 碗清水约 220ml，盛 1 碗熟米饭约 150g
+              </p>
             </div>
           </div>
         </div>

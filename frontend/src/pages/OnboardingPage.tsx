@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
-  ArrowLeft,
   ArrowRight,
   Check,
+  ChevronLeft,
   Coffee,
   Flame,
   HeartHandshake,
@@ -530,7 +530,7 @@ export const OnboardingPage: React.FC = () => {
             onClick={() => setStep((s) => Math.max(1, s - 1))}
             className="zf-btn-soft h-11 px-4 text-[13px] flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <ArrowLeft size={15} />
+            <ChevronLeft size={16} />
             上一步
           </button>
         )}

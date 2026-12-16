@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ChevronLeft,
   ChevronRight,
   Clock,
   FileEdit,
@@ -22,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { FoodArt } from '../FoodArt';
+import { SubPageHeader } from '../common/SubPageHeader';
 import type { DraftItem } from '../../types';
 
 export type DrawerSubPanel =
@@ -634,27 +634,10 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
       >
         {subPanel ? (
           <div className="flex-1 flex flex-col min-h-0 bg-[#FAFAF6]">
-            <div className="px-3.5 py-3 pt-safe border-b border-[#E8EFE3] bg-[#FAFAF6] flex items-center justify-between gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSubPanel(null)}
-                aria-label="返回菜单"
-                className="w-9 h-9 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <ChevronLeft className="w-5 h-5" strokeWidth={2.1} />
-              </button>
-              <h3 className="text-[15px] font-bold text-[#42483F]">
-                {subPanelTitles[subPanel]}
-              </h3>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="关闭抽屉"
-                className="w-9 h-9 rounded-full bg-white border border-[#E8EFE3] text-[#687063] flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <SubPageHeader
+              title={subPanelTitles[subPanel]}
+              onBack={() => setSubPanel(null)}
+            />
             <div className="flex-1 overflow-y-auto p-4 no-scrollbar pb-safe">
               {renderSubPanelContent()}
             </div>

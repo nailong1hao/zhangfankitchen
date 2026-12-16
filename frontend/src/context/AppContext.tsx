@@ -26,7 +26,6 @@ import {
 import { RECIPE_VIDEO_CATALOG } from '../data/videoCatalog';
 import type {
   AuthUser,
-  BadgeItem,
   CartItem,
   Challenge,
   ChatMessage,
@@ -351,7 +350,7 @@ export interface AppContextValue {
   isLiked: (category: FavoriteCategory, id: string) => boolean;
   toggleLike: (category: FavoriteCategory, id: string, extraPlan?: DailyMealPlan) => void;
 
-  // 打卡与勋章
+  // 做饭打卡
   checkIns: CheckInRecord[];
   addCheckIn: (data: {
     recipeId: string;
@@ -363,7 +362,6 @@ export interface AppContextValue {
     moodId?: string;
     moodLabel?: string;
   }) => void;
-  badges: BadgeItem[];
 
   // 小厨助手
   chatMessages: ChatMessage[];
@@ -1987,67 +1985,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [checkIns, selectedMoodId, showToast]
   );
 
-  const badges = useMemo<BadgeItem[]>(() => {
-    const myPostsCount = posts.filter((p) => p.isMine).length;
-    const totalFavs =
-      favorites.notes.length +
-      favorites.recipes.length +
-      favorites.challenges.length +
-      favorites.mealPlans.length;
-    return [
-      {
-        id: 'b-first-fire',
-        title: '初试烟火',
-        emoji: '🔥',
-        description: '完成至少 1 次下厨打卡，迈出勇敢的第一步！',
-        requirement: '完成 1 次做饭打卡',
-        unlocked: checkIns.length >= 1,
-        progress: Math.min(checkIns.length, 1),
-        target: 1,
-      },
-      {
-        id: 'b-fridge-keeper',
-        title: '冰箱大管家',
-        emoji: '🧊',
-        description: '细心管理冰箱食材保质期，零浪费生活家！',
-        requirement: '冰箱记录达到 5 样食材',
-        unlocked: fridgeItems.length >= 5,
-        progress: Math.min(fridgeItems.length, 5),
-        target: 5,
-      },
-      {
-        id: 'b-warm-sharer',
-        title: '温暖分享家',
-        emoji: '🌸',
-        description: '在社区分享你的做饭小确幸，治愈更多饭搭子',
-        requirement: '发布 1 篇社区作品',
-        unlocked: myPostsCount >= 1,
-        progress: Math.min(myPostsCount, 1),
-        target: 1,
-      },
-      {
-        id: 'b-master-3',
-        title: '掌饭小当家',
-        emoji: '👨‍🍳',
-        description: '累计完成 3 次下厨学习打卡，厨艺肉眼可见地进步！',
-        requirement: '累计完成 3 次打卡',
-        unlocked: checkIns.length >= 3,
-        progress: Math.min(checkIns.length, 3),
-        target: 3,
-      },
-      {
-        id: 'b-collector',
-        title: '灵感收藏家',
-        emoji: '⭐',
-        description: '珍藏喜爱的食谱、挑战与一日食谱方案',
-        requirement: '累计收藏满 5 项内容',
-        unlocked: totalFavs >= 5,
-        progress: Math.min(totalFavs, 5),
-        target: 5,
-      },
-    ];
-  }, [checkIns.length, favorites, fridgeItems.length, posts]);
-
   const appendChatMessage = useCallback((msg: Omit<ChatMessage, 'id' | 'timestamp'>) => {
     const created: ChatMessage = {
       ...msg,
@@ -2319,7 +2256,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleLike,
     checkIns,
     addCheckIn,
-    badges,
     chatMessages,
     sendAssistantMessage,
     appendChatMessage,

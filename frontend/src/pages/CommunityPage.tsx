@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Bell,
   Bookmark,
-  CheckCheck,
   Heart,
   Mail,
   MapPin,
@@ -10,7 +8,6 @@ import {
   Plus,
   Search,
   Store,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -33,17 +30,12 @@ export const CommunityPage: React.FC = () => {
   const {
     profile,
     posts,
-    notifications,
-    unreadNotificationCount,
-    markAllNotificationsRead,
     unreadDmCount,
-    openDmWith,
     cart,
     isLiked,
     toggleLike,
     isFavorited,
     toggleFavorite,
-    toggleFriend,
     navigate,
   } = useApp();
 
@@ -53,7 +45,6 @@ export const CommunityPage: React.FC = () => {
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
 
   const cityLabel = profile.city || '北京';
@@ -88,16 +79,14 @@ export const CommunityPage: React.FC = () => {
     return { leftCol: left, rightCol: right };
   }, [filteredPosts]);
 
-  const handleOpenNotifications = () => {
-    setNotifOpen(true);
-    if (unreadNotificationCount > 0) {
-      markAllNotificationsRead();
-    }
-  };
-
   const renderPostCard = (post: CommunityPost, tallVariant: boolean) => {
     const liked = isLiked('notes', post.id);
     const fav = isFavorited('notes', post.id);
+    const encouragementLabel = post.encouragementBadge
+      ? post.encouragementBadge
+          .replace(/\u575A\u6301\u52CB\u7AE0/g, '连续打卡')
+          .replace(/\u52CB\u7AE0/g, '精选')
+      : null;
 
     return (
       <article
@@ -117,9 +106,9 @@ export const CommunityPage: React.FC = () => {
             <FoodArt kind={post.art} className="w-full h-full" rounded="rounded-none" />
           )}
 
-          {post.encouragementBadge && (
+          {encouragementLabel && (
             <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-white/92 text-[#5B7350] text-[9.5px] font-bold shadow-2xs">
-              {post.encouragementBadge}
+              {encouragementLabel}
             </span>
           )}
 
@@ -182,7 +171,7 @@ export const CommunityPage: React.FC = () => {
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#FAFAF6]">
-      {/* 固定顶部操作区：关注 / 发现 / 城市 + 市集 / 私信 / 通知 + 固定搜索框 */}
+      {/* 固定顶部操作区：关注 / 发现 / 城市 + 市集（内侧）+ 私信（最右外侧） + 固定搜索框 */}
       <header className="shrink-0 pt-safe px-4 pb-2.5 bg-[#FAFAF6] border-b border-[#E8EFE3] space-y-2.5 z-20">
         <div className="flex items-center justify-between gap-2">
           <nav className="flex items-center gap-5" aria-label="社区频道">
@@ -212,12 +201,12 @@ export const CommunityPage: React.FC = () => {
             })}
           </nav>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setMarketOpen(true)}
               aria-label="打开掌饭市集"
-              className="relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#FDF1E8] hover:bg-[#FAE4D8] border border-[#E99A68]/40 text-[#A45D41] text-[12px] font-bold cursor-pointer transition-colors"
+              className="relative inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FDF1E8] hover:bg-[#FAE4D8] border border-[#E99A68]/40 text-[#A45D41] text-[12px] font-bold cursor-pointer transition-colors"
             >
               <Store className="w-3.5 h-3.5" />
               <span>市集</span>
@@ -231,27 +220,14 @@ export const CommunityPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate({ name: 'messages' })}
-              aria-label="私信消息"
-              className="relative w-8 h-8 rounded-full bg-white hover:bg-[#E8EFE3]/70 border border-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer transition-colors"
+              aria-label="私信"
+              className="relative inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white hover:bg-[#E8EFE3]/80 border border-[#E8EFE3] text-[#42483F] text-[12px] font-bold cursor-pointer transition-colors"
             >
-              <Mail className="w-4 h-4" strokeWidth={1.9} />
+              <Mail className="w-3.5 h-3.5 text-[#6E8760]" strokeWidth={2} />
+              <span>私信</span>
               {unreadDmCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#E99A68] text-white text-[9.5px] font-bold flex items-center justify-center border border-white zf-num">
+                <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#D96B52] text-white text-[9.5px] font-bold flex items-center justify-center border-2 border-[#FAFAF6] zf-num">
                   {unreadDmCount > 99 ? '99+' : unreadDmCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenNotifications}
-              aria-label="互动通知"
-              className="relative w-8 h-8 rounded-full bg-white hover:bg-[#E8EFE3]/70 border border-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <Bell className="w-4 h-4" strokeWidth={1.9} />
-              {unreadNotificationCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#D96B52] text-white text-[9.5px] font-bold flex items-center justify-center border border-white zf-num">
-                  {unreadNotificationCount}
                 </span>
               )}
             </button>
@@ -386,120 +362,6 @@ export const CommunityPage: React.FC = () => {
       >
         <Plus className="w-6 h-6" strokeWidth={2.5} />
       </button>
-
-      {/* 互动消息弹层 */}
-      {notifOpen && (
-        <div
-          className="absolute inset-0 z-40 bg-[#42483F]/35 backdrop-blur-[2px] flex items-end justify-center animate-zf-fade"
-          onClick={() => setNotifOpen(false)}
-        >
-          <div
-            className="w-full max-h-[82%] bg-[#FAFAF6] rounded-t-[28px] border-t border-[#E8EFE3] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3.5 border-b border-[#E8EFE3] bg-white flex items-center justify-between shrink-0">
-              <div>
-                <div className="text-[10px] font-bold tracking-wider uppercase text-[#6E8760]">
-                  NOTIFICATIONS
-                </div>
-                <h3 className="text-[15.5px] font-bold text-[#42483F] mt-0.5">
-                  互动消息与饭搭子提醒
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] flex items-center gap-1 font-semibold text-[#6E8760]">
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  已读
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setNotifOpen(false)}
-                  aria-label="关闭消息弹窗"
-                  className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar pb-safe">
-              {/* 互动通知列表 */}
-              <div className="space-y-2.5">
-                <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                  RECENT ACTIVITY
-                </div>
-                {notifications.map((noti) => (
-                  <div
-                    key={noti.id}
-                    className="bg-white rounded-[18px] p-3.5 border border-[#E8EFE3] flex gap-3"
-                  >
-                    <span className="w-9 h-9 rounded-full bg-[#E8EFE3] flex items-center justify-center text-base shrink-0">
-                      {noti.avatar}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-bold text-[#42483F]">
-                          {noti.fromUser}
-                        </span>
-                        <span className="text-[10.5px] text-[#8A9185]">{noti.time}</span>
-                      </div>
-                      <p className="text-[12px] mt-0.5 text-[#687063]">{noti.action}</p>
-                      <div className="mt-1.5 px-2.5 py-1.5 rounded-[12px] bg-[#E8EFE3]/70 text-[#5B7350] text-[11.5px] font-medium">
-                        {noti.targetTitle}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* 快捷加好友/私信推荐 */}
-              <div className="space-y-2.5">
-                <div className="flex items-center gap-1.5 text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>SUGGESTED FRIENDS</span>
-                </div>
-                {profile.friends.slice(0, 3).map((frd) => (
-                  <div
-                    key={frd.id}
-                    className="bg-white rounded-[18px] p-3 border border-[#E8EFE3] flex items-center gap-2.5"
-                  >
-                    <span className="w-9 h-9 rounded-full bg-[#E8EFE3] flex items-center justify-center text-base shrink-0">
-                      {frd.avatar}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[13px] font-bold text-[#42483F] truncate">
-                        {frd.nickname}
-                      </div>
-                      <div className="text-[11px] text-[#8A9185] truncate">
-                        {frd.personaLabel} · {frd.bio}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNotifOpen(false);
-                        openDmWith(frd.nickname, frd.avatar);
-                      }}
-                      className="px-2.5 py-1 rounded-full bg-[#FDF1E8] text-[#D88246] text-[11px] font-semibold shrink-0 cursor-pointer"
-                    >
-                      私信
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleFriend(frd.id)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer ${
-                        frd.isAdded ? 'bg-[#E8EFE3] text-[#5B7350]' : 'bg-[#91A982] text-white'
-                      }`}
-                    >
-                      {frd.isAdded ? '已是好友' : '加好友'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* 全屏详情 / 发布 / 市集 */}
       <PublishPostModal open={publishOpen} onClose={() => setPublishOpen(false)} />

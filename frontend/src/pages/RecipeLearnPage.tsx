@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Award,
   CheckCircle2,
   ChefHat,
   ChevronLeft,
@@ -31,6 +30,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { ChefMascot } from '../components/FoodArt';
 import { SubPageHeader } from '../components/common/SubPageHeader';
+import { MoodBadge } from '../components/common/MoodFaceIcon';
 import { MeasureVisual, SeasoningSpoonGuideCard } from '../components/kitchen/MeasureVisual';
 import { CookingVideoStage } from '../components/gesture/CookingVideoStage';
 import { getFallbackVideosForRecipe } from '../data/videoCatalog';
@@ -134,7 +134,6 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
     profile,
     recipes,
     fridgeItems,
-    badges,
     selectedMoodId,
     isLandscapeMode,
     setIsLandscapeMode,
@@ -710,28 +709,30 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             </p>
           </div>
 
-          <div className="bg-white rounded-[18px] border border-[#E8EFE3] p-3 text-left space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#5B7350] pb-1.5 border-b border-[#E8EFE3]">
-              <Award className="w-4 h-4 text-[#E99A68]" />
-              大厨勋章进度更新
+          <div className="bg-white rounded-[18px] border border-[#E8EFE3] p-3 text-left space-y-2.5">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E8EFE3]">
+              <span className="text-xs font-bold text-[#5B7350]">本次下厨心情打卡</span>
+              <MoodBadge mood={selectedMoodId} size="xs" showLabel />
             </div>
-            <div className="space-y-1.5">
-              {badges.slice(0, 3).map((b) => (
-                <div key={b.id} className="flex items-center justify-between text-[11.5px]">
-                  <span className="font-medium text-[#42483F]">
-                    {b.emoji} {b.title}
-                  </span>
-                  <span
-                    className={`zf-num font-semibold px-2 py-0.5 rounded-full text-[10.5px] ${
-                      b.unlocked
-                        ? 'bg-[#E8EFE3] text-[#5B7350]'
-                        : 'bg-[#FDF1E8] text-[#A45D41]'
-                    }`}
-                  >
-                    {b.unlocked ? '已解锁' : `${b.progress}/${b.target}`}
-                  </span>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-[12px] bg-[#FAFAF6] border border-[#E8EFE3] py-1.5 px-1">
+                <div className="text-[10px] text-[#8A9185]">完成份量</div>
+                <div className="zf-num text-[12.5px] font-bold text-[#42483F] mt-0.5">
+                  {servings} 人份
                 </div>
-              ))}
+              </div>
+              <div className="rounded-[12px] bg-[#FAFAF6] border border-[#E8EFE3] py-1.5 px-1">
+                <div className="text-[10px] text-[#8A9185]">烹饪耗时</div>
+                <div className="zf-num text-[12.5px] font-bold text-[#42483F] mt-0.5">
+                  {recipe.cookTime} 分钟
+                </div>
+              </div>
+              <div className="rounded-[12px] bg-[#FAFAF6] border border-[#E8EFE3] py-1.5 px-1">
+                <div className="text-[10px] text-[#8A9185]">完成步骤</div>
+                <div className="zf-num text-[12.5px] font-bold text-[#5B7350] mt-0.5">
+                  {recipe.steps.length}/{recipe.steps.length} 步
+                </div>
+              </div>
             </div>
           </div>
 

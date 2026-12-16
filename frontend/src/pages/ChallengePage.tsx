@@ -710,139 +710,127 @@ export const ChallengePage: React.FC = () => {
         </div>
       </div>
 
-      {/* 子视图 A：精简两卡布局的「今日挑战」 */}
+      {/* 子视图 A：精简两栏布局的「今日挑战」（一屏同显 挑战目标 + 完成打卡上传） */}
       {section === 'daily' ? (
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pt-1 pb-24 space-y-4">
-          {/* 精简双卡区：1) 挑战目标  2) 完成打卡上传 */}
-          <div className="grid grid-cols-1 gap-4">
-            {/* 卡片 1：挑战目标 */}
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pt-1 pb-24 space-y-3">
+          {/* 精简双卡区：1) 紧凑挑战目标  2) 完成打卡上传 */}
+          <div className="grid grid-cols-1 gap-3">
+            {/* 卡片 1：挑战目标（紧凑一栏 + 横向食谱直达胶囊） */}
             <section
               aria-label="挑战目标"
-              className="bg-white rounded-[22px] overflow-hidden border border-[#E8EFE3] shadow-[0_3px_14px_rgba(66,72,63,0.05)]"
+              className="bg-white rounded-[20px] overflow-hidden border border-[#E8EFE3] shadow-[0_2px_12px_rgba(66,72,63,0.05)]"
             >
-              <div className="bg-gradient-to-r from-[#F7EFE8] via-[#FAF3EC] to-[#E8EFE3]/60 px-4 py-3.5 border-b border-[#E8EFE3]/80 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-11 h-11 rounded-full bg-white shadow-2xs flex items-center justify-center shrink-0">
-                    <TomatoIllustration className="w-7 h-7" />
+              <div className="bg-gradient-to-r from-[#F7EFE8] via-[#FAF3EC] to-[#E8EFE3]/60 px-3.5 py-2.5 border-b border-[#E8EFE3]/80 flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-white shadow-2xs flex items-center justify-center shrink-0">
+                  <TomatoIllustration className="w-6 h-6" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[10.5px] font-bold text-[#A45D41] bg-white/90 px-2 py-0.5 rounded-full">
+                      挑战目标
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10.5px] text-[#7A8375]">
+                      <Calendar className="w-3 h-3 text-[#91A982]" />
+                      {todayLabel}
+                    </span>
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-[#A45D41] bg-white/90 px-2 py-0.5 rounded-full">
-                        挑战目标
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[#7A8375]">
-                        <Calendar className="w-3 h-3 text-[#91A982]" />
-                        {todayLabel}
-                      </span>
-                    </div>
-                    <h2 className="text-[17px] font-bold text-[#42483F] mt-1 truncate">
-                      用番茄做一道家常好菜
-                    </h2>
-                  </div>
+                  <h2 className="text-[15.5px] font-bold text-[#42483F] mt-0.5 truncate">
+                    用番茄做一道家常好菜
+                  </h2>
                 </div>
               </div>
 
-              <div className="p-4 space-y-3">
-                <p className="text-[12.5px] text-[#687063] leading-relaxed">
-                  挑两颗自然熟透的红番茄，15 分钟做出酸甜浓郁的治愈家常味。不用分步打勾，做完安心端上桌再来打卡就好～
-                </p>
-
-                {/* 匹配食谱直达列表 */}
-                <div className="space-y-2">
-                  <div className="text-[11.5px] font-semibold text-[#5B7350]">
-                    挑一道应景食谱直接开做
-                  </div>
+              {/* 横向紧凑食谱快捷条（一键直达 RecipeLearnPage，不挤占下方打卡区） */}
+              <div className="px-3 py-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-[#5B7350] inline-flex items-center gap-1">
+                    <ChefHat className="w-3.5 h-3.5" />
+                    <span>挑一道直接学做</span>
+                  </span>
+                  <span className="text-[#8A9185]">做完再打卡，不用分步勾</span>
+                </div>
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
                   {tomatoRecipes.map((recipe) => (
-                    <div
+                    <button
                       key={recipe.id}
-                      className="bg-[#FAFAF6] rounded-[16px] p-2.5 border border-[#E8EFE3] flex items-center gap-2.5"
+                      type="button"
+                      onClick={() =>
+                        navigate({ name: 'recipe-learn', recipeId: recipe.id })
+                      }
+                      className="shrink-0 bg-[#FAFAF6] hover:bg-[#E8EFE3]/65 rounded-[14px] pl-1.5 pr-2.5 py-1.5 border border-[#E8EFE3] flex items-center gap-2 cursor-pointer transition-colors"
                     >
                       <FoodArt
                         kind={recipe.art}
-                        className="w-13 h-13 shrink-0"
-                        rounded="rounded-[12px]"
+                        className="w-8 h-8 shrink-0"
+                        rounded="rounded-[9px]"
                       />
-                      <div className="flex-1 min-w-0">
-                        <div className="text-[13.5px] font-bold text-[#42483F] truncate">
+                      <div className="text-left">
+                        <div className="text-[12px] font-bold text-[#42483F] whitespace-nowrap">
                           {recipe.name}
                         </div>
-                        <div className="flex items-center gap-2.5 text-[11px] text-[#8A9185] mt-0.5 zf-num">
+                        <div className="flex items-center gap-1.5 text-[10px] text-[#8A9185] zf-num">
                           <span className="inline-flex items-center gap-0.5">
-                            <Clock className="w-3 h-3 text-[#91A982]" />
-                            {recipe.cookTime} 分钟
+                            <Clock className="w-2.5 h-2.5 text-[#91A982]" />
+                            {recipe.cookTime}分
                           </span>
                           <span className="inline-flex items-center gap-0.5">
-                            <Flame className="w-3 h-3 text-[#E99A68]" />
-                            {recipe.calories} kcal
+                            <Flame className="w-2.5 h-2.5 text-[#E99A68]" />
+                            {recipe.calories}kcal
                           </span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigate({ name: 'recipe-learn', recipeId: recipe.id })
-                        }
-                        className="px-3 py-1.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[11.5px] font-semibold inline-flex items-center gap-0.5 shrink-0 cursor-pointer transition-colors"
-                      >
-                        <ChefHat className="w-3.5 h-3.5 text-[#5B7350]" />
-                        <span>去学做</span>
-                      </button>
-                    </div>
+                      <ChevronRight className="w-3.5 h-3.5 text-[#91A982] shrink-0" />
+                    </button>
                   ))}
                 </div>
               </div>
             </section>
 
-            {/* 卡片 2：完成打卡上传 */}
+            {/* 卡片 2：完成打卡上传（首屏即见） */}
             <section
               aria-label="完成打卡上传"
-              className="bg-white rounded-[22px] p-4 border border-[#E8EFE3] shadow-[0_3px_14px_rgba(66,72,63,0.05)]"
+              className="bg-white rounded-[20px] p-3.5 border border-[#E8EFE3] shadow-[0_2px_12px_rgba(66,72,63,0.05)]"
             >
-              <form onSubmit={handleSubmitCheckIn} className="space-y-3.5">
+              <form onSubmit={handleSubmitCheckIn} className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-[11px] font-bold text-[#5B7350] bg-[#E8EFE3] px-2 py-0.5 rounded-full">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10.5px] font-bold text-[#5B7350] bg-[#E8EFE3] px-2 py-0.5 rounded-full">
                       完成打卡上传
                     </span>
-                    <h3 className="text-[16px] font-bold text-[#42483F] mt-1">
-                      晒出你的成果与此刻心情
+                    <h3 className="text-[14.5px] font-bold text-[#42483F]">
+                      拍照留念与此刻心情
                     </h3>
                   </div>
                   <span className="text-[11px] text-[#8A9185] zf-num">
-                    累计 {checkIns.length} 次打卡
+                    累计 {checkIns.length} 次
                   </span>
                 </div>
 
                 {/* 选择打卡菜品 */}
-                <div className="space-y-1.5">
-                  <label className="block text-[12px] font-semibold text-[#42483F]">
-                    本次完成的菜品
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {tomatoRecipes.map((r) => {
-                      const active = selectedRecipe?.id === r.id;
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => setSelectedRecipeId(r.id)}
-                          className={`px-3 py-1.5 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#91A982] text-white'
-                              : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063]'
-                          }`}
-                        >
-                          {r.name}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {tomatoRecipes.map((r) => {
+                    const active = selectedRecipe?.id === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setSelectedRecipeId(r.id)}
+                        className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#91A982] text-white'
+                            : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063]'
+                        }`}
+                      >
+                        {r.name}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* 照片上传 */}
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <label className="text-[12px] font-semibold text-[#42483F] inline-flex items-center gap-1">
+                    <label className="text-[11.5px] font-semibold text-[#42483F] inline-flex items-center gap-1">
                       <Camera className="w-3.5 h-3.5 text-[#91A982]" />
                       <span>上传美食照片（可选）</span>
                     </label>
@@ -868,16 +856,16 @@ export const ChallengePage: React.FC = () => {
                       src={checkInImageUrl}
                       alt="打卡照片预览"
                       onClick={() => photoInputRef.current?.click()}
-                      className="w-full h-40 object-cover rounded-[16px] border border-[#E8EFE3] cursor-pointer"
+                      className="w-full h-32 object-cover rounded-[14px] border border-[#E8EFE3] cursor-pointer"
                     />
                   ) : (
                     <button
                       type="button"
                       onClick={() => photoInputRef.current?.click()}
                       disabled={checkInUploading}
-                      className="w-full py-5 rounded-[16px] border border-dashed border-[#C7D4BF] bg-[#FAFAF6] hover:bg-[#E8EFE3]/50 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="w-full py-3.5 rounded-[14px] border border-dashed border-[#C7D4BF] bg-[#FAFAF6] hover:bg-[#E8EFE3]/50 flex items-center justify-center gap-2 cursor-pointer transition-colors"
                     >
-                      <ImagePlus className="w-5 h-5 text-[#91A982]" />
+                      <ImagePlus className="w-4 h-4 text-[#91A982]" />
                       <span className="text-[12px] font-semibold text-[#5B7350]">
                         {checkInUploading ? '正在读取照片…' : '点击拍照或从相册上传成品照'}
                       </span>

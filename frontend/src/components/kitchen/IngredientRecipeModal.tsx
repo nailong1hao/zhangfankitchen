@@ -10,10 +10,10 @@ import {
   ShoppingBasket,
   Sparkles,
   Star,
-  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { FoodArt } from '../FoodArt';
+import { SubPageHeader } from '../common/SubPageHeader';
 import type { IngredientCategory } from '../../types';
 
 interface IngredientRecipeModalProps {
@@ -24,6 +24,9 @@ interface IngredientRecipeModalProps {
   onClose: () => void;
 }
 
+/**
+ * 食材对应全量可做菜谱全屏详情页（统一 SubPageHeader 单返回箭头，无半屏弹窗感，无 3 道数量上限）
+ */
 export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
   ingredientName,
   emoji,
@@ -111,81 +114,65 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex items-end justify-center animate-zf-fade bg-[#42483F]/35 backdrop-blur-[2px]"
-      onClick={onClose}
+      role="dialog"
+      aria-label={`「${ingredientName}」可做菜谱`}
+      className="absolute inset-0 z-50 flex flex-col bg-[#FAFAF6] animate-zf-fade overflow-hidden"
     >
-      <div
-        role="dialog"
-        aria-label={`${ingredientName} 可做菜谱`}
-        className="w-full max-h-[84%] flex flex-col animate-zf-pop overflow-hidden bg-[#FAFAF6] rounded-t-[26px] border-t border-[#E8EFE3] shadow-[0_-12px_36px_rgba(66,72,63,0.16)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* 顶部拖拽指示条 */}
-        <div className="shrink-0 flex justify-center pt-2.5 pb-1 bg-white">
-          <span aria-hidden="true" className="w-10 h-1 rounded-full bg-[#DCE5D5]" />
-        </div>
+      {/* 统一二级页顶栏（单一标准 ChevronLeft 返回箭头） */}
+      <SubPageHeader
+        title={`「${ingredientName}」可做菜谱`}
+        subtitle={`共匹配 ${relatedRecipes.length} 道菜`}
+        onBack={onClose}
+      />
 
-        {/* 头部信息 */}
-        <div className="shrink-0 px-4 pt-1.5 pb-3.5 bg-white border-b border-[#E8EFE3]">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`w-12 h-12 rounded-[16px] flex items-center justify-center text-2xl shrink-0 border ${
-                  isFruit
-                    ? 'bg-[#FDF1E8] border-[#E99A68]/35'
-                    : 'bg-[#E8EFE3]/75 border-[#91A982]/25'
-                }`}
-              >
-                {displayEmoji}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h3 className="text-[16px] font-bold text-[#42483F] truncate">
-                    {ingredientName}
-                  </h3>
-                  <span
-                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                      isFruit
-                        ? 'bg-[#FDF1E8] text-[#C8643B]'
-                        : 'bg-[#E8EFE3] text-[#5B7350]'
-                    }`}
-                  >
-                    {displayCategory}
-                  </span>
-                  {fridgeEntry && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-[#E8EFE3] text-[#5B7350]">
-                      冰箱已有
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11.5px] text-[#687063] mt-0.5 line-clamp-1">{displayHint}</p>
+      {/* 主滚动内容区 */}
+      <div className="flex-1 overflow-y-auto px-4 pt-3.5 pb-6 space-y-3.5 no-scrollbar">
+        {/* 顶部食材信息卡与快捷动作 */}
+        <section className="bg-white rounded-[22px] border border-[#E8EFE3] p-3.5 shadow-[0_2px_10px_rgba(66,72,63,0.035)] space-y-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-12 h-12 rounded-[16px] flex items-center justify-center text-2xl shrink-0 border ${
+                isFruit
+                  ? 'bg-[#FDF1E8] border-[#E99A68]/35'
+                  : 'bg-[#E8EFE3]/75 border-[#91A982]/25'
+              }`}
+            >
+              {displayEmoji}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-[16px] font-bold text-[#42483F] truncate">{ingredientName}</h2>
+                <span
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                    isFruit ? 'bg-[#FDF1E8] text-[#C8643B]' : 'bg-[#E8EFE3] text-[#5B7350]'
+                  }`}
+                >
+                  {displayCategory}
+                </span>
                 {fridgeEntry && (
-                  <p
-                    className={`zf-num text-[11px] mt-0.5 font-semibold ${
-                      fridgeEntry.remainingDays <= 2 ? 'text-[#C8643B]' : 'text-[#5B7350]'
-                    }`}
-                  >
-                    {fridgeEntry.remainingDays <= 0
-                      ? '今日到期 · 建议优先烹饪'
-                      : fridgeEntry.remainingDays <= 2
-                        ? `剩余 ${fridgeEntry.remainingDays} 天 · 建议优先消耗`
-                        : `预计保鲜 ${fridgeEntry.remainingDays} 天`}
-                  </p>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-[#E8EFE3] text-[#5B7350]">
+                    冰箱已有
+                  </span>
                 )}
               </div>
+              <p className="text-[11.5px] text-[#687063] mt-0.5 line-clamp-2">{displayHint}</p>
+              {fridgeEntry && (
+                <p
+                  className={`zf-num text-[11px] mt-0.5 font-semibold ${
+                    fridgeEntry.remainingDays <= 2 ? 'text-[#C8643B]' : 'text-[#5B7350]'
+                  }`}
+                >
+                  {fridgeEntry.remainingDays <= 0
+                    ? '今日到期 · 建议优先烹饪'
+                    : fridgeEntry.remainingDays <= 2
+                      ? `剩余 ${fridgeEntry.remainingDays} 天 · 建议优先消耗`
+                      : `预计保鲜 ${fridgeEntry.remainingDays} 天`}
+                </p>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭弹窗"
-              className="w-8 h-8 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
 
-          {/* 快捷动作：菜篮子 & 我的食材 */}
-          <div className="grid grid-cols-2 gap-2 mt-3">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => {
@@ -227,15 +214,15 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
               <span>{fridgeEntry ? '冰箱已有' : '加入我的食材'}</span>
             </button>
           </div>
-        </div>
+        </section>
 
-        {/* 对应食谱列表（完整展示全部匹配结果，自由滚动） */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 no-scrollbar">
+        {/* 全量可做菜谱列表 */}
+        <section className="space-y-2.5">
           <div className="flex items-center justify-between pb-1.5 border-b border-[#E8EFE3]">
-            <span className="text-[12.5px] font-bold text-[#42483F]">
-              用「{ingredientName}」可以做的菜谱
+            <span className="text-[13px] font-bold text-[#42483F]">
+              用「{ingredientName}」可以做的全部菜谱
             </span>
-            <span className="zf-num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350]">
+            <span className="zf-num text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350]">
               可做 {relatedRecipes.length} 道菜
             </span>
           </div>
@@ -347,31 +334,31 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
               );
             })
           )}
-        </div>
+        </section>
+      </div>
 
-        {/* 底部跳转食谱广场 */}
-        <div className="shrink-0 px-4 py-3 pb-safe bg-white border-t border-[#E8EFE3]">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              if (relatedRecipes.length === 0) {
-                setRecipeIngredientFilter(null);
-                switchTab('recipes');
-              } else {
-                openRecipesByIngredient(ingredientName);
-              }
-            }}
-            className="w-full py-2.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors"
-          >
-            <span>
-              {relatedRecipes.length === 0
-                ? '去食谱广场逛逛'
-                : `在食谱广场按「${ingredientName}」筛选（共 ${relatedRecipes.length} 道）`}
-            </span>
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
+      {/* 底部跳转食谱广场 */}
+      <div className="shrink-0 px-4 py-3 pb-safe bg-[#FAFAF6]/95 backdrop-blur-md border-t border-[#E8EFE3]">
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            if (relatedRecipes.length === 0) {
+              setRecipeIngredientFilter(null);
+              switchTab('recipes');
+            } else {
+              openRecipesByIngredient(ingredientName);
+            }
+          }}
+          className="w-full py-2.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+        >
+          <span>
+            {relatedRecipes.length === 0
+              ? '去食谱广场逛逛'
+              : `在食谱广场按「${ingredientName}」筛选（共 ${relatedRecipes.length} 道）`}
+          </span>
+          <ChevronRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );

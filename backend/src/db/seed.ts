@@ -118,7 +118,7 @@ const DEMO_LIKES: FavoriteBucket = {
   mealPlans: [],
 };
 
-const CURRENT_CATALOG_VERSION = '2';
+const CURRENT_CATALOG_VERSION = '3';
 
 const FALLBACK_DM_THREADS: DirectMessageThread[] = [
   {
@@ -398,6 +398,22 @@ export function seedCatalogAndDemoIfNeeded(db: SqlDb): boolean {
         syncSystemIngredients(db, catalog);
         syncSystemRecipes(db, catalog);
         syncSystemCreatives(db, catalog);
+
+        // 同步系统挑战赛文案与奖品（保留参与人数/点赞数与用户自建挑战）
+        const updChallengeStmt = db.prepare(
+          'UPDATE challenges SET description = ?, prizes_json = ? WHERE id = ? AND created_by_user_id IS NULL;'
+        );
+        for (const ch of catalog.INITIAL_CHALLENGES) {
+          updChallengeStmt.run(ch.description, JSON.stringify(ch.prizes ?? []), ch.id);
+        }
+
+        // 同步系统预设社区帖激励文案（保留点赞与评论）
+        const updPostBadgeStmt = db.prepare(
+          'UPDATE community_posts SET encouragement_badge = ? WHERE id = ?;'
+        );
+        for (const p of catalog.INITIAL_POSTS) {
+          updPostBadgeStmt.run(p.encouragementBadge ?? null, p.id);
+        }
 
         // 为已有打卡记录回填心情标识与标签
         db.prepare(

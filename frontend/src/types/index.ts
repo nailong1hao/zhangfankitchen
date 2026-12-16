@@ -451,17 +451,6 @@ export interface CheckInRecord {
   createdAt: string;
 }
 
-export interface BadgeItem {
-  id: string;
-  title: string;
-  emoji: string;
-  description: string;
-  requirement: string;
-  unlocked: boolean;
-  progress: number;
-  target: number;
-}
-
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';

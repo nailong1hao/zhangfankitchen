@@ -6,7 +6,9 @@ import {
   FastForward,
   Hand,
   Loader2,
+  Maximize,
   Maximize2,
+  Minimize,
   Minimize2,
   Pause,
   Play,
@@ -130,9 +132,11 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
   const useIframeFallback = Boolean(streamFailed && activeTutorial?.bvid);
 
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const stageViewportRef = useRef<HTMLDivElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const autoOpenedSimRef = useRef(false);
 
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [videoTime, setVideoTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
@@ -286,6 +290,55 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
       playAudioCue('volume', restored);
     }
   };
+
+  // 全屏播放切换：优先走原生 Fullscreen API，并用 CSS fixed 覆盖层兜底（兼容 Android WebView）
+  const toggleFullscreen = useCallback(() => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    const el = stageViewportRef.current;
+    if (next) {
+      if (el && typeof el.requestFullscreen === 'function' && !document.fullscreenElement) {
+        void el.requestFullscreen().catch(() => {});
+      }
+    } else if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      if (!document.fullscreenElement && stageViewportRef.current) {
+        // 仅在浏览器刚退出原生全屏时同步退出 CSS 全屏
+        setIsFullscreen((prev) => (prev ? false : prev));
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isFullscreen) {
+        e.stopPropagation();
+        setIsFullscreen(false);
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => {});
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    if (isFullscreen) {
+      window.addEventListener('keydown', handleKeyDown, true);
+    }
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isFullscreen]);
+
+  // 卸载时若仍处于原生全屏则主动退出
+  useEffect(() => {
+    return () => {
+      if (document.fullscreenElement === stageViewportRef.current) {
+        void document.exitFullscreen?.().catch(() => {});
+      }
+    };
+  }, []);
 
   // 精准 6 大手势映射：100% 直接真控教学 <video> + 手机真实媒体音量
   const handleCookingGesture = useCallback(
@@ -453,17 +506,20 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     </div>
   );
 
-  // 主视频舞台（宽屏 >=560px 铺满左侧，窄屏保持全宽 16:9 比例绝不压扁）
+  // 主视频舞台（宽屏 >=560px 铺满左侧，窄屏保持全宽 16:9；全屏时铺满视口并保留手势与控制栏）
   const renderVideoViewport = () => (
     <div
-      className={`relative overflow-hidden select-none ${
-        isLandscape
-          ? 'w-full aspect-video min-[560px]:aspect-auto min-[560px]:flex-1 min-[560px]:min-h-0'
-          : 'w-full aspect-video'
+      ref={stageViewportRef}
+      className={`overflow-hidden select-none ${
+        isFullscreen
+          ? 'fixed inset-0 z-[95] w-screen h-dvh bg-black'
+          : isLandscape
+            ? 'relative w-full aspect-video min-[560px]:aspect-auto min-[560px]:flex-1 min-[560px]:min-h-0'
+            : 'relative w-full aspect-video'
       }`}
       style={{
-        backgroundColor: '#1E241C',
-        borderRadius: isLandscape ? '16px' : undefined,
+        backgroundColor: isFullscreen ? '#000000' : '#1E241C',
+        borderRadius: isFullscreen ? '0px' : isLandscape ? '16px' : undefined,
       }}
     >
       {/* 主路径：同源流式有声教学 MP4（100% 隔空手势可控，无弹幕遮脸） */}
@@ -490,7 +546,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           }}
           onClick={togglePlayPause}
           className={`w-full h-full bg-black cursor-pointer ${
-            isLandscape ? 'object-contain' : 'object-cover'
+            isLandscape || isFullscreen ? 'object-contain' : 'object-cover'
           }`}
         />
       )}
@@ -550,23 +606,47 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           <span>{gestureEnabled ? '手势已开' : '隔空手势'}</span>
         </button>
 
+        {!isFullscreen && (
+          <button
+            type="button"
+            onClick={onToggleLandscape}
+            aria-label={isLandscape ? '退出横屏模式' : '切换横屏沉浸观看'}
+            title={isLandscape ? '切换竖屏' : '切换横屏'}
+            className="w-8 h-8 shrink-0 flex items-center justify-center cursor-pointer"
+            style={{
+              backgroundColor: 'rgba(15, 23, 42, 0.76)',
+              color: '#F8FAFC',
+              border: '1px solid rgba(255, 255, 255, 0.22)',
+              borderRadius: 'var(--r-btn)',
+            }}
+          >
+            {isLandscape ? (
+              <Minimize2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <Maximize2 className="w-4 h-4 shrink-0" />
+            )}
+          </button>
+        )}
+
         <button
           type="button"
-          onClick={onToggleLandscape}
-          aria-label={isLandscape ? '退出横屏模式' : '切换横屏沉浸观看'}
-          title={isLandscape ? '切换竖屏' : '切换横屏'}
+          onClick={toggleFullscreen}
+          aria-label={isFullscreen ? '退出全屏' : '全屏播放'}
+          title={isFullscreen ? '退出全屏' : '全屏'}
           className="w-8 h-8 shrink-0 flex items-center justify-center cursor-pointer"
           style={{
-            backgroundColor: 'rgba(15, 23, 42, 0.76)',
+            backgroundColor: isFullscreen
+              ? 'var(--brand-strong)'
+              : 'rgba(15, 23, 42, 0.76)',
             color: '#F8FAFC',
             border: '1px solid rgba(255, 255, 255, 0.22)',
             borderRadius: 'var(--r-btn)',
           }}
         >
-          {isLandscape ? (
-            <Minimize2 className="w-4 h-4 shrink-0" />
+          {isFullscreen ? (
+            <Minimize className="w-4 h-4 shrink-0" />
           ) : (
-            <Maximize2 className="w-4 h-4 shrink-0" />
+            <Maximize className="w-4 h-4 shrink-0" />
           )}
         </button>
       </div>
@@ -837,11 +917,24 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                 onChange={(e) => setVolume(Number(e.target.value))}
                 onMouseUp={() => playAudioCue('volume')}
                 onTouchEnd={() => playAudioCue('volume')}
-                className="w-16 min-[420px]:w-20 h-1 accent-[#91A982] cursor-pointer"
+                className="w-12 min-[420px]:w-16 min-[560px]:w-20 h-1 accent-[#91A982] cursor-pointer"
               />
               <span className="zf-num text-[10px] font-semibold text-slate-200 w-7 text-right shrink-0">
                 {volume}%
               </span>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? '退出全屏' : '全屏播放'}
+                title={isFullscreen ? '退出全屏' : '全屏'}
+                className="w-8 h-8 flex items-center justify-center text-white bg-white/15 hover:bg-white/25 rounded-lg cursor-pointer shrink-0"
+              >
+                {isFullscreen ? (
+                  <Minimize className="w-4 h-4" />
+                ) : (
+                  <Maximize className="w-4 h-4" />
+                )}
+              </button>
             </div>
           </div>
         </div>

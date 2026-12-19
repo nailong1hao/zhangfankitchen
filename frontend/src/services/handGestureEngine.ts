@@ -270,7 +270,7 @@ export interface HandGestureEngineOptions {
   cooldownMs?: number;
   /** 前置摄像头是否镜像修正左右滑动方向，默认 true */
   mirrorX?: boolean;
-  /** 滑动轨迹有效时间窗口（毫秒），默认 420 */
+  /** 滑动轨迹有效时间窗口（毫秒），默认 520 */
   swipeWindowMs?: number;
 }
 
@@ -593,6 +593,10 @@ export class HandGestureEngine {
   private candidateFrames = 0;
   private candidateStartMs = 0;
   private lastTriggeredAt = 0;
+  private lastSwipeKind: 'swipe_left' | 'swipe_right' | null = null;
+  private lastSwipeAt = 0;
+  private handSettledSinceLastSwipe = true;
+  private calmFramesSinceSwipe = 0;
   private lastVideoTimestamp = -1;
   private lastVideoCurrentTime = -1;
   private lastFrameResult: FrameDetectionResult | null = null;
@@ -606,7 +610,7 @@ export class HandGestureEngine {
       options.staticHoldMs ?? Math.max(220, this.staticHoldFrames * 45);
     this.cooldownMs = options.cooldownMs ?? 900;
     this.mirrorX = options.mirrorX ?? true;
-    this.swipeWindowMs = options.swipeWindowMs ?? 420;
+    this.swipeWindowMs = options.swipeWindowMs ?? 520;
   }
 
   public updateOptions(
@@ -920,6 +924,10 @@ export class HandGestureEngine {
     this.candidatePose = null;
     this.candidateFrames = 0;
     this.candidateStartMs = 0;
+    this.lastSwipeKind = null;
+    this.lastSwipeAt = 0;
+    this.handSettledSinceLastSwipe = true;
+    this.calmFramesSinceSwipe = 0;
     this.lastVideoTimestamp = -1;
     this.lastVideoCurrentTime = -1;
     this.lastFrameResult = null;
@@ -1012,10 +1020,12 @@ export class HandGestureEngine {
 
     const rawLandmarks = result.landmarks?.[0];
     if (!rawLandmarks || rawLandmarks.length < 21) {
-      // 未检测到手时清空滑动轨迹与静态计数，避免残影误触
+      // 未检测到手时清空滑动轨迹与静态计数，并解除回手反向锁定
       this.trajectory = [];
       this.candidatePose = null;
       this.candidateFrames = 0;
+      this.handSettledSinceLastSwipe = true;
+      this.calmFramesSinceSwipe = 0;
       return {
         handDetected: false,
         landmarks: null,
@@ -1046,6 +1056,21 @@ export class HandGestureEngine {
       this.trajectory.shift();
     }
 
+    // 追踪挥手后手部是否已经短暂停稳，用于解除反方向回手保护
+    if (!this.handSettledSinceLastSwipe && this.trajectory.length >= 2) {
+      const prevPt = this.trajectory[this.trajectory.length - 2];
+      const dtSec = Math.max(0.016, (safeTs - prevPt.t) / 1000);
+      const instSpeed = Math.hypot(center.x - prevPt.x, center.y - prevPt.y) / dtSec;
+      if (instSpeed < 0.24) {
+        this.calmFramesSinceSwipe += 1;
+        if (this.calmFramesSinceSwipe >= 2) {
+          this.handSettledSinceLastSwipe = true;
+        }
+      } else {
+        this.calmFramesSinceSwipe = 0;
+      }
+    }
+
     // 冷却期内只追踪骨架，不触发新事件
     if (cooldownRemainingMs > 0) {
       this.candidatePose = null;
@@ -1060,10 +1085,16 @@ export class HandGestureEngine {
       };
     }
 
-    // 2. 优先检测动态挥手滑动（左/右/上/下）
-    const swipeResult = this.detectSwipeGesture();
+    // 2. 优先检测动态挥手滑动（左/右快进后退 10 秒）
+    const swipeResult = this.detectSwipeGesture(safeTs);
     if (swipeResult) {
       this.lastTriggeredAt = safeTs;
+      if (swipeResult.kind === 'swipe_left' || swipeResult.kind === 'swipe_right') {
+        this.lastSwipeKind = swipeResult.kind;
+        this.lastSwipeAt = safeTs;
+        this.handSettledSinceLastSwipe = false;
+        this.calmFramesSinceSwipe = 0;
+      }
       this.trajectory = [];
       this.candidatePose = null;
       this.candidateFrames = 0;
@@ -1186,59 +1217,103 @@ export class HandGestureEngine {
     return displacement / dt > 0.72;
   }
 
-  private detectSwipeGesture(): StaticClassification | null {
+  /**
+   * 扫描滑动轨迹窗口内的最佳水平挥动子段：
+   * - 支持挥动前有短暂停顿或小幅预备移动（避免首尾均值稀释速度与直线度）
+   * - 最少只需 3 个采样点（兼容低帧率手机）
+   * - 检查水平步进同向单调性与主轴比例，避免斜晃/画圈误触
+   * - 对刚触发后的反方向回手做短时抑制，减少“快进后自动退回”
+   */
+  private detectSwipeGesture(nowTs: number): StaticClassification | null {
     const samples = this.trajectory;
-    if (samples.length < 4) return null;
+    const len = samples.length;
+    if (len < 3) return null;
 
-    const first = samples[0];
-    const last = samples[samples.length - 1];
-    const dtMs = last.t - first.t;
-    if (dtMs < 110 || dtMs > this.swipeWindowMs + 80) return null;
+    const lastIdx = len - 1;
+    const last = samples[lastIdx];
+    let best: StaticClassification | null = null;
+    let bestScore = -1;
 
-    const avgPalm = (first.palmSize + last.palmSize) * 0.5;
-    if (avgPalm < 0.045) return null;
+    // 枚举以当前帧结尾的子段 [startIdx, lastIdx]
+    for (let startIdx = 0; startIdx <= lastIdx - 2; startIdx += 1) {
+      const first = samples[startIdx];
+      const dtMs = last.t - first.t;
+      if (dtMs < 80 || dtMs > this.swipeWindowMs + 40) continue;
 
-    const rawDx = last.x - first.x;
-    const effectiveDx = this.mirrorX ? -rawDx : rawDx;
-    const dy = last.y - first.y;
+      const avgPalm = (first.palmSize + last.palmSize) * 0.5;
+      if (avgPalm < 0.045) continue;
 
-    const absDx = Math.abs(effectiveDx);
-    const absDy = Math.abs(dy);
-    const netDist = Math.hypot(absDx, absDy);
+      const rawDx = last.x - first.x;
+      const effectiveDx = this.mirrorX ? -rawDx : rawDx;
+      const dy = last.y - first.y;
 
-    // 动态位移阈值：至少 0.16 归一化屏宽，且与手掌尺度成比例
-    const threshold = Math.max(0.16, Math.min(0.28, avgPalm * 0.92));
-    if (netDist < threshold) return null;
+      const absDx = Math.abs(effectiveDx);
+      const absDy = Math.abs(dy);
+      const netDist = Math.hypot(absDx, absDy);
 
-    // 速度门限：避免缓慢移动手部误判为挥手
-    const velocity = netDist / (dtMs / 1000);
-    if (velocity < 0.44) return null;
+      // 兼顾近距大掌与远距小掌：15%~24% 屏宽，避免小幅预备蓄力被误判为反向挥手
+      const threshold = Math.max(0.15, Math.min(0.24, avgPalm * 0.85));
+      if (absDx < threshold) continue;
 
-    // 路径直线度检验：剔除来回晃动或画圈噪声
-    let pathLen = 0;
-    for (let i = 1; i < samples.length; i++) {
-      pathLen += Math.hypot(
-        samples[i].x - samples[i - 1].x,
-        samples[i].y - samples[i - 1].y
-      );
+      // 主轴方向显著性（过滤斜向/上下晃动）
+      const axisRatio = 1.45;
+      if (absDx <= absDy * axisRatio) continue;
+
+      // 速度门限：过滤缓慢移动手部
+      const velocityX = absDx / (dtMs / 1000);
+      if (velocityX < 0.36) continue;
+
+      // 路径直线度 + 水平同向单调性校验
+      let pathLen = 0;
+      let totalAbsStepX = 0;
+      let sameDirStepX = 0;
+      const dirSign = effectiveDx > 0 ? 1 : -1;
+
+      for (let i = startIdx + 1; i <= lastIdx; i += 1) {
+        const sDxRaw = samples[i].x - samples[i - 1].x;
+        const sDx = this.mirrorX ? -sDxRaw : sDxRaw;
+        const sDy = samples[i].y - samples[i - 1].y;
+        pathLen += Math.hypot(sDx, sDy);
+        totalAbsStepX += Math.abs(sDx);
+        if (sDx * dirSign > 0.002) {
+          sameDirStepX += Math.abs(sDx);
+        }
+      }
+
+      const straightness = pathLen > 1e-5 ? netDist / pathLen : 0;
+      const directionalConsistency =
+        totalAbsStepX > 1e-5 ? sameDirStepX / totalAbsStepX : 0;
+      if (straightness < 0.68 || directionalConsistency < 0.75) continue;
+
+      const kind: 'swipe_left' | 'swipe_right' =
+        effectiveDx < 0 ? 'swipe_left' : 'swipe_right';
+
+      // 反方向回手保护：刚挥完手 1.4 秒内若未停稳/移出镜头，屏蔽反向回手误触
+      const isOppositeToLast =
+        this.lastSwipeKind !== null && kind !== this.lastSwipeKind;
+      if (
+        isOppositeToLast &&
+        !this.handSettledSinceLastSwipe &&
+        nowTs - this.lastSwipeAt < 1450
+      ) {
+        continue;
+      }
+
+      const score =
+        absDx * 1.2 + straightness * 0.15 + directionalConsistency * 0.15;
+      if (score > bestScore) {
+        bestScore = score;
+        const confidence = Math.min(
+          0.98,
+          0.76 +
+            Math.min(0.12, (absDx - threshold) * 0.8) +
+            Math.min(0.06, (straightness - 0.68) * 0.25) +
+            Math.min(0.04, (directionalConsistency - 0.75) * 0.2)
+        );
+        best = { kind, confidence };
+      }
     }
-    const straightness = pathLen > 1e-5 ? netDist / pathLen : 0;
-    if (straightness < 0.72) return null;
 
-    // 主轴方向显著性（过滤斜向模糊运动）
-    const axisRatio = 1.6;
-    const confidence = Math.min(
-      0.98,
-      0.78 + Math.min(0.12, (netDist - threshold) * 0.6) + (straightness - 0.72) * 0.25
-    );
-
-    if (absDx >= threshold && absDx > absDy * axisRatio) {
-      return {
-        kind: effectiveDx < 0 ? 'swipe_left' : 'swipe_right',
-        confidence,
-      };
-    }
-
-    return null;
+    return best;
   }
 }

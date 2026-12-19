@@ -2067,14 +2067,15 @@ appRouter.post('/posts', (req: AuthenticatedRequest, res) => {
   const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
   const title = typeof body.title === 'string' ? body.title.trim().slice(0, 100) : '';
   const content = typeof body.content === 'string' ? body.content.trim().slice(0, 4000) : '';
-  if (!title || !content) {
-    res.status(400).json({ error: '标题和正文不能为空' });
-    return;
-  }
 
   const imageCheck = sanitizeImageUrl(body.imageUrl);
   if (!imageCheck.ok) {
     res.status(400).json({ error: imageCheck.error });
+    return;
+  }
+  // 标题与心得改为选填：至少需要配图、标题、心得中的一项
+  if (!imageCheck.value && !title && !content) {
+    res.status(400).json({ error: '请至少上传一张作品配图，或填写标题/心得' });
     return;
   }
 

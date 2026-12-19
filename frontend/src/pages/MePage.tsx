@@ -412,15 +412,17 @@ export const MePage: React.FC = () => {
               className="bg-white rounded-[18px] overflow-hidden border border-[#E8EFE3] hover:border-[#91A982]/60 text-left cursor-pointer transition-colors"
             >
               {post.imageUrl ? (
-                <img src={post.imageUrl} alt={post.title} className="w-full h-24 object-cover block" />
+                <img src={post.imageUrl} alt={post.title || '厨房作品'} className="w-full h-24 object-cover block" />
               ) : (
                 <FoodArt kind={post.art} className="w-full h-24" rounded="rounded-none" />
               )}
               <div className="p-2.5 border-t border-[#E8EFE3]">
-                <div className="text-[12px] font-bold text-[#42483F] line-clamp-2 leading-snug">
-                  {post.title}
-                </div>
-                <div className="flex items-center justify-between mt-1.5 text-[10px] text-[#8A9185] zf-num">
+                {post.title && (
+                  <div className="text-[12px] font-bold text-[#42483F] line-clamp-2 leading-snug mb-1.5">
+                    {post.title}
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-[10px] text-[#8A9185] zf-num">
                   <span className="truncate">{post.author}</span>
                   <span className="text-[#E99A68]">♥ {post.likes}</span>
                 </div>
@@ -806,7 +808,7 @@ export const MePage: React.FC = () => {
                           {post.imageUrl ? (
                             <img
                               src={post.imageUrl}
-                              alt={post.title}
+                              alt={post.title || '厨房作品'}
                               className="w-full h-full object-cover block"
                             />
                           ) : (
@@ -820,9 +822,11 @@ export const MePage: React.FC = () => {
                           )}
                         </div>
                         <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
-                          <div className="text-[12.5px] font-bold text-[#42483F] line-clamp-2 leading-snug">
-                            {post.title}
-                          </div>
+                          {post.title && (
+                            <div className="text-[12.5px] font-bold text-[#42483F] line-clamp-2 leading-snug">
+                              {post.title}
+                            </div>
+                          )}
                           <div className="flex items-center justify-between pt-1 border-t border-[#E8EFE3] text-[10.5px] text-[#8A9185]">
                             <button
                               type="button"

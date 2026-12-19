@@ -97,11 +97,11 @@ export const CommunityPage: React.FC = () => {
         {/* 封面图或美食插画 */}
         <div className={`relative bg-[#E8EFE3] ${tallVariant ? 'aspect-[4/5]' : 'aspect-[1/1]'}`}>
           {post.imageUrl ? (
-            <img
-              src={post.imageUrl}
-              alt={post.title}
-              className="w-full h-full object-cover block"
-            />
+              <img
+                src={post.imageUrl}
+                alt={post.title || '厨房作品'}
+                className="w-full h-full object-cover block"
+              />
           ) : (
             <FoodArt kind={post.art} className="w-full h-full" rounded="rounded-none" />
           )}
@@ -137,9 +137,11 @@ export const CommunityPage: React.FC = () => {
 
         {/* 卡片内容 */}
         <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
-          <h3 className="text-[12.5px] font-bold text-[#42483F] leading-snug line-clamp-2">
-            {post.title}
-          </h3>
+          {post.title && (
+            <h3 className="text-[12.5px] font-bold text-[#42483F] leading-snug line-clamp-2">
+              {post.title}
+            </h3>
+          )}
 
           <div className="flex items-center justify-between gap-1 text-[11px] text-[#8A9185]">
             <div className="flex items-center gap-1.5 min-w-0">

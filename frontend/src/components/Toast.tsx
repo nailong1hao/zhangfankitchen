@@ -10,7 +10,7 @@ export const ToastContainer: React.FC = () => {
   return (
     <div
       style={{ top: 'calc(env(safe-area-inset-top, 0px) + 48px)' }}
-      className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2 w-[90%] max-w-[340px]"
+      className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-[120] flex flex-col items-center gap-2 w-[90%] max-w-[340px]"
       role="status"
       aria-live="polite"
     >

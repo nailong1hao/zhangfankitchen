@@ -1,5 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Camera, FileText, Hash, ImagePlus, Trash2, Trophy } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Camera,
+  Check,
+  ChevronDown,
+  FileText,
+  Hash,
+  ImagePlus,
+  Search,
+  Trash2,
+  Trophy,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { readAndCompressImage } from '../../utils/imageUpload';
@@ -48,6 +60,8 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
   const [art, setArt] = useState<FoodArtKind>('tomato-egg');
   const [imageUrl, setImageUrl] = useState<string>('');
   const [recipeId, setRecipeId] = useState<string>('');
+  const [recipePickerOpen, setRecipePickerOpen] = useState(false);
+  const [recipeSearch, setRecipeSearch] = useState('');
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -84,7 +98,24 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
       setImageUrl('');
       setRecipeId('');
     }
+    setRecipePickerOpen(false);
+    setRecipeSearch('');
   }, [open, initialDraft, challengeContext]);
+
+  const selectedRecipe = useMemo(
+    () => recipes.find((r) => r.id === recipeId) ?? null,
+    [recipes, recipeId]
+  );
+
+  const filteredRecipes = useMemo(() => {
+    const q = recipeSearch.trim().toLowerCase();
+    if (!q) return recipes;
+    return recipes.filter((r) => {
+      const ingredientText = r.ingredients.map((i) => i.name).join(' ');
+      const haystack = `${r.name} ${r.subtitle} ${r.difficulty} ${r.tags.join(' ')} ${ingredientText}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [recipes, recipeSearch]);
 
   if (!open) return null;
 
@@ -108,16 +139,11 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
 
   const handleSelectRecipe = (id: string) => {
     setRecipeId(id);
+    setRecipePickerOpen(false);
+    setRecipeSearch('');
     const matched = recipes.find((r) => r.id === id);
     if (matched) {
       setArt(matched.art);
-      if (!title.trim()) {
-        setTitle(
-          challengeContext
-            ? `参赛打卡：${matched.name}`
-            : `今日打卡：${matched.name}`
-        );
-      }
     }
   };
 
@@ -166,12 +192,15 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
       showToast('请先从相册上传一张美食照片作为作品配图', 'warning');
       return;
     }
-    if (!title.trim()) {
-      showToast('给作品起一个简洁的小标题吧', 'warning');
+    if (
+      imageUrl.startsWith('data:') &&
+      !/^data:image\/(?:jpeg|jpg|png|webp|gif);base64,/i.test(imageUrl)
+    ) {
+      showToast('当前图片格式暂不支持，请换用 JPG/PNG/WebP/GIF 图片', 'warning');
       return;
     }
-    if (!content.trim()) {
-      showToast('写两句做饭感受，翻车记录同样欢迎分享', 'warning');
+    if (imageUrl.startsWith('data:') && imageUrl.length > 5 * 1024 * 1024) {
+      showToast('图片体积过大，请换一张小一点的照片', 'warning');
       return;
     }
     setSubmitting(true);
@@ -311,7 +340,7 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                 htmlFor="zf-publish-title"
                 className="block text-[12.5px] font-bold text-[#42483F] mb-1.5"
               >
-                作品标题 *
+                作品标题（选填）
               </label>
               <input
                 id="zf-publish-title"
@@ -333,7 +362,7 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                 htmlFor="zf-publish-content"
                 className="block text-[12.5px] font-bold text-[#42483F] mb-1.5"
               >
-                下厨记录与心得 *
+                下厨记录与心得（选填）
               </label>
               <textarea
                 id="zf-publish-content"
@@ -347,26 +376,131 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="zf-publish-recipe"
-                className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#42483F] mb-1.5"
-              >
+              <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#42483F] mb-1.5">
                 <BookOpen className="w-3.5 h-3.5 text-[#91A982]" />
                 <span>关联同款食谱（可选）</span>
-              </label>
-              <select
-                id="zf-publish-recipe"
-                value={recipeId}
-                onChange={(e) => handleSelectRecipe(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] outline-none"
-              >
-                <option value="">暂不关联食谱</option>
-                {recipes.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}（{r.cookTime}分钟 · {r.difficulty}）
-                  </option>
-                ))}
-              </select>
+              </div>
+
+              <div className="relative">
+                <button
+                  id="zf-publish-recipe"
+                  type="button"
+                  onClick={() => setRecipePickerOpen((v) => !v)}
+                  aria-expanded={recipePickerOpen}
+                  className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-left flex items-center justify-between gap-2 cursor-pointer outline-none"
+                >
+                  <span
+                    className={`truncate ${
+                      selectedRecipe ? 'text-[#42483F] font-medium' : 'text-[#616A5D]'
+                    }`}
+                  >
+                    {selectedRecipe
+                      ? `${selectedRecipe.name}（${selectedRecipe.cookTime}分钟 · ${selectedRecipe.difficulty}）`
+                      : '暂不关联食谱'}
+                  </span>
+                  <span className="flex items-center gap-1 shrink-0">
+                    {selectedRecipe && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label="清除关联食谱"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectRecipe('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            handleSelectRecipe('');
+                          }
+                        }}
+                        className="w-5 h-5 rounded-full bg-[#E8EFE3] text-[#5C6657] flex items-center justify-center hover:bg-[#DCE7D5]"
+                      >
+                        <X className="w-3 h-3" />
+                      </span>
+                    )}
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#8A9185] transition-transform ${
+                        recipePickerOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {recipePickerOpen && (
+                  <div className="mt-2 rounded-[16px] border border-[#E8EFE3] bg-white overflow-hidden shadow-[0_8px_24px_rgba(66,72,63,0.08)]">
+                    <div className="p-2 border-b border-[#E8EFE3] bg-[#FAFAF6]">
+                      <div className="relative flex items-center">
+                        <Search className="w-3.5 h-3.5 text-[#8A9185] absolute left-3 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={recipeSearch}
+                          onChange={(e) => setRecipeSearch(e.target.value)}
+                          placeholder="搜索食谱名称、食材或难度…"
+                          autoFocus
+                          className="w-full pl-8 pr-8 py-1.5 rounded-full bg-white border border-[#E8EFE3] focus:border-[#91A982] text-[12.5px] text-[#42483F] placeholder:text-[#8A9185] outline-none"
+                        />
+                        {recipeSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setRecipeSearch('')}
+                            aria-label="清空搜索"
+                            className="absolute right-2 w-5 h-5 rounded-full text-[#8A9185] hover:bg-[#E8EFE3] flex items-center justify-center cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="max-h-56 overflow-y-auto divide-y divide-[#F0F4ED] overscroll-contain">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectRecipe('')}
+                        className={`w-full px-3.5 py-2.5 text-left text-[12.5px] flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          !recipeId
+                            ? 'bg-[#EFF4EC] text-[#42483F] font-semibold'
+                            : 'text-[#687063] hover:bg-[#FAFAF6]'
+                        }`}
+                      >
+                        <span>暂不关联食谱</span>
+                        {!recipeId && <Check className="w-4 h-4 text-[#5B7350] shrink-0" />}
+                      </button>
+
+                      {filteredRecipes.length === 0 ? (
+                        <div className="px-3.5 py-4 text-center text-[12px] text-[#8A9185]">
+                          没找到匹配「{recipeSearch.trim()}」的食谱
+                        </div>
+                      ) : (
+                        filteredRecipes.map((r) => {
+                          const active = r.id === recipeId;
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => handleSelectRecipe(r.id)}
+                              className={`w-full px-3.5 py-2.5 text-left text-[12.5px] flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-[#EFF4EC] text-[#42483F] font-semibold'
+                                  : 'text-[#42483F] hover:bg-[#FAFAF6]'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-medium">{r.name}</div>
+                                <div className="text-[11px] text-[#8A9185] truncate">
+                                  {r.cookTime}分钟 · {r.difficulty}
+                                </div>
+                              </div>
+                              {active && <Check className="w-4 h-4 text-[#5B7350] shrink-0" />}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </section>
 

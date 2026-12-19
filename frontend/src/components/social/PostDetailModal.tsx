@@ -110,7 +110,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={`作品详情：${post.title}`}
+        aria-label={post.title ? `作品详情：${post.title}` : '作品详情'}
         tabIndex={-1}
         className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl relative outline-none overscroll-contain"
         onClick={(e) => e.stopPropagation()}
@@ -166,7 +166,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
             {post.imageUrl && !coverError ? (
               <img
                 src={post.imageUrl}
-                alt={post.title}
+                alt={post.title || '厨房作品'}
                 onError={() => setCoverError(true)}
                 className="w-full max-h-[340px] object-cover block"
               />
@@ -232,12 +232,16 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
 
             {/* 标题正文与标签 */}
             <div className="space-y-2.5">
-              <h2 className="text-[18px] font-bold leading-snug text-[#42483F]">
-                {post.title}
-              </h2>
-              <p className="text-[13.5px] leading-relaxed whitespace-pre-line text-[#525A4E]">
-                {post.content}
-              </p>
+              {post.title && (
+                <h2 className="text-[18px] font-bold leading-snug text-[#42483F]">
+                  {post.title}
+                </h2>
+              )}
+              {post.content && (
+                <p className="text-[13.5px] leading-relaxed whitespace-pre-line text-[#525A4E]">
+                  {post.content}
+                </p>
+              )}
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {post.tags.map((tag) => (
                   <span

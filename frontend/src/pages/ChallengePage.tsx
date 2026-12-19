@@ -649,7 +649,7 @@ export const ChallengePage: React.FC = () => {
                       {post.imageUrl ? (
                         <img
                           src={post.imageUrl}
-                          alt={post.title}
+                          alt={post.title || `${post.author} 的参赛作品`}
                           className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[#E8EFE3]"
                         />
                       ) : (
@@ -661,7 +661,7 @@ export const ChallengePage: React.FC = () => {
                       )}
                       <div className="flex-1 min-w-0">
                         <div className="text-[13.5px] font-bold text-[#42483F] truncate">
-                          {post.title}
+                          {post.title || `${post.author} 的参赛作品`}
                         </div>
                         <div className="text-[11px] text-[#8A9185] mt-0.5 truncate">
                           {post.authorAvatar} {post.author}

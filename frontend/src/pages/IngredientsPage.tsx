@@ -169,25 +169,9 @@ const SCAN_AND_PHOTO_PRESETS: Array<{
 }> = [
   {
     mode: 'photo',
-    label: '拍照识别：新鲜雪梨',
-    name: '雪梨',
-    unitTag: '3 个',
-    remainingDays: 7,
-    inputType: 'fresh',
-  },
-  {
-    mode: 'photo',
-    label: '拍照识别：新鲜牛油果',
-    name: '牛油果',
-    unitTag: '2 个',
-    remainingDays: 4,
-    inputType: 'fresh',
-  },
-  {
-    mode: 'photo',
-    label: '拍照识别：鲜嫩西兰花',
-    name: '西兰花',
-    unitTag: '1 份',
+    label: '拍照识别：新鲜香蕉',
+    name: '香蕉',
+    unitTag: '1 把',
     remainingDays: 4,
     inputType: 'fresh',
   },
@@ -1139,37 +1123,51 @@ export const IngredientsPage: React.FC = () => {
 
   return (
     <div className="relative flex flex-col h-full overflow-hidden bg-[#FAFAF6]">
-      {/* 顶部栏：奶油鼠尾草胶囊切换「我的食材 | 食材大全」+ 搜索 + 含「水果」分类条 */}
+      {/* 顶部栏：扁平单行切换「我的食材 | 食材大全」+ 搜索 + 含「水果」分类条 */}
       <header className="shrink-0 pt-safe px-4 pb-3 bg-[#FAFAF6]/95 backdrop-blur-md border-b border-[#E8EFE3] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex bg-[#E8EFE3] p-1 rounded-full">
+          <div className="flex items-center gap-4 min-w-0 border-b border-transparent">
             <button
               type="button"
               onClick={() => handleSwitchSubTab('fridge')}
-              className={`px-3.5 py-1.5 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`relative pb-1.5 text-[14px] whitespace-nowrap shrink-0 inline-flex items-baseline gap-1 transition-colors cursor-pointer ${
                 activeSubTab === 'fridge'
-                  ? 'bg-white text-[#42483F] shadow-xs'
-                  : 'text-[#687063] hover:text-[#42483F]'
+                  ? 'font-bold text-[#42483F]'
+                  : 'font-medium text-[#8A9185] hover:text-[#42483F]'
               }`}
             >
               <span>我的食材</span>
-              <span className="zf-num text-[10.5px] px-1.5 py-0.2 rounded-full bg-[#E8EFE3]/85 text-[#5B7350]">
+              <span
+                className={`zf-num text-[11px] font-semibold ${
+                  activeSubTab === 'fridge' ? 'text-[#5B7350]' : 'text-[#A2AA9C]'
+                }`}
+              >
                 {fridgeItems.length}
               </span>
+              {activeSubTab === 'fridge' && (
+                <span className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[#5B7350]" />
+              )}
             </button>
             <button
               type="button"
               onClick={() => handleSwitchSubTab('library')}
-              className={`px-3.5 py-1.5 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`relative pb-1.5 text-[14px] whitespace-nowrap shrink-0 inline-flex items-baseline gap-1 transition-colors cursor-pointer ${
                 activeSubTab === 'library'
-                  ? 'bg-white text-[#42483F] shadow-xs'
-                  : 'text-[#687063] hover:text-[#42483F]'
+                  ? 'font-bold text-[#42483F]'
+                  : 'font-medium text-[#8A9185] hover:text-[#42483F]'
               }`}
             >
               <span>食材大全</span>
-              <span className="zf-num text-[10.5px] px-1.5 py-0.2 rounded-full bg-[#E8EFE3]/85 text-[#5B7350]">
+              <span
+                className={`zf-num text-[11px] font-semibold ${
+                  activeSubTab === 'library' ? 'text-[#5B7350]' : 'text-[#A2AA9C]'
+                }`}
+              >
                 {ingredients.length}
               </span>
+              {activeSubTab === 'library' && (
+                <span className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[#5B7350]" />
+              )}
             </button>
           </div>
 
@@ -1177,7 +1175,7 @@ export const IngredientsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => openCustomIngredientModal(searchQuery)}
-              className="px-3 py-1.5 rounded-full bg-white border border-[#91A982]/45 text-[#5B7350] text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#E8EFE3]/60"
+              className="px-2.5 py-1 rounded-full bg-white border border-[#91A982]/45 text-[#5B7350] text-[11.5px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 cursor-pointer hover:bg-[#E8EFE3]/60"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>自定义</span>
@@ -1186,10 +1184,10 @@ export const IngredientsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => openAddModal('voice')}
-              className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+              className="px-2.5 py-1 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[11.5px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>详录/扫码</span>
+              <span>详录</span>
             </button>
           )}
         </div>

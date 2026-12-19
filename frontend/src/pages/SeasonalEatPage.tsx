@@ -126,6 +126,16 @@ function getDefaultSeason(): SeasonType {
   return '冬';
 }
 
+function normalizeCityName(city?: string | null): string {
+  return (city ?? '').trim().replace(/(特别行政区|市)$/, '');
+}
+
+function isSameCity(a?: string | null, b?: string | null): boolean {
+  const na = normalizeCityName(a);
+  const nb = normalizeCityName(b);
+  return Boolean(na && nb && na === nb);
+}
+
 function getSeasonalPhoto(dish: SeasonalDish): string | null {
   if (dish.imageUrl) return dish.imageUrl;
   if (dish.art === 'chestnut-chicken') return '/assets/chef/sugar_roasted_chestnuts_1796654605210.jpg';
@@ -168,13 +178,16 @@ export const SeasonalEatPage: React.FC = () => {
 
   const [selectedSeason, setSelectedSeason] = useState<SeasonType>(getDefaultSeason);
   const [sourceFilter, setSourceFilter] = useState<'all' | 'official' | 'user'>('all');
+  const [cityScope, setCityScope] = useState<'all' | 'local'>('all');
   const [selectedDishForSpots, setSelectedDishForSpots] = useState<SeasonalDish | null>(null);
   const [openCommentDishIds, setOpenCommentDishIds] = useState<string[]>(['sd-1']);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [submittingCommentDishId, setSubmittingCommentDishId] = useState<string | null>(null);
   const [geoStatus, setGeoStatus] = useState<GeoStatus>({ kind: 'idle' });
 
   // 推荐时令菜全屏表单
   const [showAddDishPage, setShowAddDishPage] = useState(false);
+  const [submittingDish, setSubmittingDish] = useState(false);
   const [dishName, setDishName] = useState('');
   const [dishSeason, setDishSeason] = useState<SeasonType>(getDefaultSeason);
   const [dishDesc, setDishDesc] = useState('');
@@ -186,6 +199,7 @@ export const SeasonalEatPage: React.FC = () => {
 
   // 推荐店铺全屏表单
   const [showAddSpotPage, setShowAddSpotPage] = useState(false);
+  const [submittingSpot, setSubmittingSpot] = useState(false);
   const [spotName, setSpotName] = useState('');
   const [spotAddress, setSpotAddress] = useState('');
   const [spotDistance, setSpotDistance] = useState('800m');
@@ -208,7 +222,7 @@ export const SeasonalEatPage: React.FC = () => {
     [activeSeasonMeta.title, profile.city]
   );
 
-  const filteredDishes = useMemo(() => {
+  const seasonSourceDishes = useMemo(() => {
     return seasonalDishes.filter((d) => {
       const dishSeasonKey = d.seasonKey ?? '秋';
       if (dishSeasonKey !== selectedSeason) return false;
@@ -217,6 +231,19 @@ export const SeasonalEatPage: React.FC = () => {
       return true;
     });
   }, [seasonalDishes, selectedSeason, sourceFilter]);
+
+  const localDishes = useMemo(
+    () => seasonSourceDishes.filter((d) => isSameCity(d.city, profile.city)),
+    [profile.city, seasonSourceDishes]
+  );
+
+  const otherCityDishes = useMemo(
+    () => seasonSourceDishes.filter((d) => !isSameCity(d.city, profile.city)),
+    [profile.city, seasonSourceDishes]
+  );
+
+  const visibleDishCount =
+    cityScope === 'local' ? localDishes.length : localDishes.length + otherCityDishes.length;
 
   const dishRestaurants = useMemo(() => {
     if (!selectedDishForSpots) return [];
@@ -229,16 +256,24 @@ export const SeasonalEatPage: React.FC = () => {
     );
   };
 
-  const handleSubmitDishComment = (dishId: string) => {
+  const handleSubmitDishComment = async (dishId: string) => {
+    if (submittingCommentDishId === dishId) return;
     const text = (commentInputs[dishId] ?? '').trim();
     if (!text) {
       showToast('写一句对这道菜的真实评价吧', 'warning');
       return;
     }
-    addSeasonalDishComment(dishId, text);
-    setCommentInputs((prev) => ({ ...prev, [dishId]: '' }));
-    if (!openCommentDishIds.includes(dishId)) {
-      setOpenCommentDishIds((prev) => [...prev, dishId]);
+    setSubmittingCommentDishId(dishId);
+    try {
+      await addSeasonalDishComment(dishId, text);
+      setCommentInputs((prev) => ({ ...prev, [dishId]: '' }));
+      if (!openCommentDishIds.includes(dishId)) {
+        setOpenCommentDishIds((prev) => [...prev, dishId]);
+      }
+    } catch {
+      // AppContext 已提示错误并回滚，保留用户已输入的风评内容
+    } finally {
+      setSubmittingCommentDishId(null);
     }
   };
 
@@ -284,8 +319,9 @@ export const SeasonalEatPage: React.FC = () => {
     }
   };
 
-  const handleAddDishSubmit = (e: React.FormEvent) => {
+  const handleAddDishSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingDish) return;
     const cleanName = dishName.trim();
     if (!cleanName) {
       showToast('请填写推荐菜品名称', 'warning');
@@ -298,51 +334,68 @@ export const SeasonalEatPage: React.FC = () => {
       .map((t) => t.trim())
       .filter(Boolean);
 
-    addSeasonalDish({
-      city: profile.city,
-      season: seasonMeta.title,
-      seasonKey: dishSeason,
-      name: cleanName,
-      description: dishDesc.trim() || '本地吃货亲测好吃的应季佳肴，推荐大家试试！',
-      art: matchedRecipe?.art ?? 'chestnut-chicken',
-      imageUrl: dishImageUrl || undefined,
-      recipeId: matchedRecipe?.id,
-      tags: customTags.length > 0 ? ['厨友力荐', ...customTags.slice(0, 2)] : ['厨友力荐', seasonMeta.title],
-    });
+    setSubmittingDish(true);
+    try {
+      await addSeasonalDish({
+        city: profile.city,
+        season: seasonMeta.title,
+        seasonKey: dishSeason,
+        name: cleanName,
+        description: dishDesc.trim() || '本地吃货亲测好吃的应季佳肴，推荐大家试试！',
+        art: matchedRecipe?.art ?? 'chestnut-chicken',
+        imageUrl: dishImageUrl || undefined,
+        recipeId: matchedRecipe?.id,
+        tags:
+          customTags.length > 0
+            ? ['厨友力荐', ...customTags.slice(0, 2)]
+            : ['厨友力荐', seasonMeta.title],
+      });
 
-    setSelectedSeason(dishSeason);
-    setSourceFilter('all');
-    setDishName('');
-    setDishDesc('');
-    setDishRecipeId('');
-    setDishTagsInput('');
-    setDishImageUrl('');
-    setShowAddDishPage(false);
+      setSelectedSeason(dishSeason);
+      setSourceFilter('all');
+      setDishName('');
+      setDishDesc('');
+      setDishRecipeId('');
+      setDishTagsInput('');
+      setDishImageUrl('');
+      setShowAddDishPage(false);
+    } catch {
+      // AppContext 已提示错误并回滚，保留表单内容
+    } finally {
+      setSubmittingDish(false);
+    }
   };
 
-  const handleAddSpotSubmit = (e: React.FormEvent) => {
+  const handleAddSpotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDishForSpots) return;
+    if (submittingSpot || !selectedDishForSpots) return;
     if (!spotName.trim()) {
       showToast('请填写推荐店铺的名称', 'warning');
       return;
     }
-    addRestaurant({
-      dishId: selectedDishForSpots.id,
-      name: spotName.trim(),
-      address: spotAddress.trim() || `${profile.city}市中心美食街 18 号`,
-      distance: spotDistance.trim() || '850m',
-      rating: 4.9,
-      pricePerPerson: Math.max(10, Number(spotPrice) || 50),
-      highlight: spotHighlight.trim() || '本地吃货私藏宝藏店，味道地道不踩雷。',
-      recommendedBy: profile.nickname,
-    });
-    setSpotName('');
-    setSpotAddress('');
-    setSpotDistance('800m');
-    setSpotPrice('55');
-    setSpotHighlight('');
-    setShowAddSpotPage(false);
+    setSubmittingSpot(true);
+    try {
+      await addRestaurant({
+        dishId: selectedDishForSpots.id,
+        name: spotName.trim(),
+        address: spotAddress.trim() || `${profile.city}市中心美食街 18 号`,
+        distance: spotDistance.trim() || '850m',
+        rating: 4.9,
+        pricePerPerson: Math.max(10, Number(spotPrice) || 50),
+        highlight: spotHighlight.trim() || '本地吃货私藏宝藏店，味道地道不踩雷。',
+        recommendedBy: profile.nickname,
+      });
+      setSpotName('');
+      setSpotAddress('');
+      setSpotDistance('800m');
+      setSpotPrice('55');
+      setSpotHighlight('');
+      setShowAddSpotPage(false);
+    } catch {
+      // AppContext 已提示错误并回滚，保留表单内容
+    } finally {
+      setSubmittingSpot(false);
+    }
   };
 
   const handleCookAtHome = (dish: SeasonalDish) => {
@@ -378,7 +431,7 @@ export const SeasonalEatPage: React.FC = () => {
           onBack={() => setShowAddDishPage(false)}
         />
         <form
-          onSubmit={handleAddDishSubmit}
+          onSubmit={(e) => void handleAddDishSubmit(e)}
           className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-4 pb-24 space-y-4"
         >
           <div className="bg-white rounded-[22px] p-4 border border-[#E8EFE3] space-y-3.5">
@@ -509,9 +562,10 @@ export const SeasonalEatPage: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[14px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] cursor-pointer transition-colors"
+            disabled={submittingDish}
+            className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[14px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] cursor-pointer transition-colors disabled:opacity-60"
           >
-            提交时令推荐
+            {submittingDish ? '正在提交…' : '提交时令推荐'}
           </button>
         </form>
       </div>
@@ -528,7 +582,7 @@ export const SeasonalEatPage: React.FC = () => {
           onBack={() => setShowAddSpotPage(false)}
         />
         <form
-          onSubmit={handleAddSpotSubmit}
+          onSubmit={(e) => void handleAddSpotSubmit(e)}
           className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-4 pb-24 space-y-4"
         >
           <div className="bg-white rounded-[22px] p-4 border border-[#E8EFE3] space-y-3.5">
@@ -602,23 +656,25 @@ export const SeasonalEatPage: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[14px] font-bold shadow-[0_6px_18px_rgba(145,169,130,0.3)] cursor-pointer transition-colors"
+            disabled={submittingSpot}
+            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[14px] font-bold shadow-[0_6px_18px_rgba(145,169,130,0.3)] cursor-pointer transition-colors disabled:opacity-60"
           >
-            提交店铺推荐
+            {submittingSpot ? '正在提交…' : '提交店铺推荐'}
           </button>
         </form>
       </div>
     );
   }
 
-  // 全屏子视图 3：去哪吃（同城口碑好店）
+  // 全屏子视图 3：去哪吃（口碑好店）
   if (selectedDishForSpots) {
     const spotDishPhoto = getSeasonalPhoto(selectedDishForSpots);
+    const dishCityLabel = selectedDishForSpots.city || profile.city;
     return (
       <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
         <SubPageHeader
           title="去哪吃"
-          subtitle={`${profile.city} · ${selectedDishForSpots.name}`}
+          subtitle={`${dishCityLabel} · ${selectedDishForSpots.name}`}
           onBack={() => setSelectedDishForSpots(null)}
           rightSlot={citySwitchButton}
         />
@@ -661,7 +717,7 @@ export const SeasonalEatPage: React.FC = () => {
           <section className="space-y-2.5">
             <div className="flex items-center justify-between px-0.5">
               <h3 className="text-[14.5px] font-bold text-[#42483F]">
-                {profile.city} 同城口碑好店
+                {dishCityLabel} 口碑好店
               </h3>
               <span className="text-[11.5px] text-[#8A9185] zf-num">
                 共 {dishRestaurants.length} 家
@@ -724,7 +780,7 @@ export const SeasonalEatPage: React.FC = () => {
                       </span>
                       {spot.recommendedBy && (
                         <span className="shrink-0 ml-2 font-medium text-[#5B7350]">
-                          by {spot.recommendedBy}
+                          推荐人：{spot.recommendedBy}
                         </span>
                       )}
                     </div>
@@ -750,11 +806,204 @@ export const SeasonalEatPage: React.FC = () => {
     );
   }
 
+  const renderDishCard = (dish: SeasonalDish) => {
+    const spotCount = restaurants.filter((r) => r.dishId === dish.id).length;
+    const liked = isSeasonalDishLiked(dish.id);
+    const comments = dish.comments ?? [];
+    const commentsOpen = openCommentDishIds.includes(dish.id);
+    const photo = getSeasonalPhoto(dish);
+    const isLocalDish = isSameCity(dish.city, profile.city);
+    const displayCity = dish.city?.trim() || '全国';
+    const isSubmittingComment = submittingCommentDishId === dish.id;
+
+    return (
+      <article
+        key={dish.id}
+        className="bg-white rounded-[22px] overflow-hidden border border-[#E8EFE3] shadow-[0_3px_14px_rgba(66,72,63,0.05)]"
+      >
+        <div className="relative h-40 bg-[#E8EFE3]">
+          {photo ? (
+            <img
+              src={photo}
+              alt={dish.name}
+              className="w-full h-full object-cover block"
+            />
+          ) : (
+            <FoodArt
+              kind={dish.art}
+              className="w-full h-full"
+              rounded="rounded-none"
+              showSteam
+            />
+          )}
+          <div className="absolute top-2.5 left-3 flex items-center gap-1.5">
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
+                dish.isOfficial
+                  ? 'bg-[#91A982] text-white'
+                  : 'bg-white/95 text-[#5B7350]'
+              }`}
+            >
+              {dish.isOfficial ? '官方精选' : `厨友力荐 · ${dish.author}`}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                isLocalDish
+                  ? 'bg-[#FDF1E8]/95 text-[#A45D41]'
+                  : 'bg-white/90 text-[#687063]'
+              }`}
+            >
+              {isLocalDish ? `${displayCity} · 本城` : `${displayCity}风味`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void toggleSeasonalDishLike(dish.id).catch(() => {})}
+            className={`absolute top-2.5 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1 zf-num cursor-pointer shadow-2xs transition-colors ${
+              liked
+                ? 'bg-[#FDF0EA] text-[#E99A68]'
+                : 'bg-white/95 text-[#687063]'
+            }`}
+          >
+            <Heart className="w-3 h-3" fill={liked ? 'currentColor' : 'none'} />
+            <span>{dish.likes}</span>
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[16.5px] font-bold text-[#42483F]">{dish.name}</h3>
+              <span className="text-[11px] text-[#8A9185] shrink-0">
+                {displayCity} · {dish.season}
+              </span>
+            </div>
+            <p className="text-[12px] text-[#687063] mt-1 leading-relaxed">
+              {dish.description}
+            </p>
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {dish.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="px-2 py-0.5 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063] text-[10.5px]"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* 自己做 / 去哪吃 / 风评 */}
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#F0F4EC]">
+            <button
+              type="button"
+              onClick={() => handleCookAtHome(dish)}
+              className="h-9 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+            >
+              <ChefHat className="w-3.5 h-3.5" />
+              <span>自己做</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedDishForSpots(dish)}
+              className="h-9 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[12px] font-bold inline-flex items-center justify-center gap-1 zf-num cursor-pointer transition-colors"
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>去哪吃({spotCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleCommentPanel(dish.id)}
+              className={`h-9 rounded-full text-[12px] font-semibold inline-flex items-center justify-center gap-1 zf-num cursor-pointer transition-colors ${
+                commentsOpen
+                  ? 'bg-[#E8EFE3] text-[#42483F]'
+                  : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063]'
+              }`}
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>风评({comments.length})</span>
+            </button>
+          </div>
+
+          {/* 展开的食客风评区 */}
+          {commentsOpen && (
+            <div className="bg-[#FAFAF6] rounded-[16px] p-3 border border-[#E8EFE3] space-y-2.5 animate-zf-fade">
+              <div className="flex items-center justify-between">
+                <span className="text-[11.5px] font-bold text-[#42483F]">
+                  食客真实风评
+                </span>
+                <span className="text-[10.5px] text-[#8A9185] zf-num">
+                  {comments.length} 条评价
+                </span>
+              </div>
+
+              {comments.length === 0 ? (
+                <p className="text-[11.5px] text-[#8A9185] py-1">
+                  还没有评价，吃过这道菜的话来说说真实口感吧～
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {comments.map((c) => (
+                    <div
+                      key={c.id}
+                      className="bg-white rounded-xl px-3 py-2 border border-[#E8EFE3] text-[11.5px]"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                        <span className="font-semibold text-[#42483F]">
+                          {c.avatar} {c.author}
+                        </span>
+                        <span className="text-[10px] text-[#8A9185] zf-num">
+                          {c.createdAt}
+                        </span>
+                      </div>
+                      <p className="text-[#687063] leading-relaxed">{c.content}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <input
+                  type="text"
+                  value={commentInputs[dish.id] ?? ''}
+                  disabled={isSubmittingComment}
+                  onChange={(e) =>
+                    setCommentInputs((prev) => ({
+                      ...prev,
+                      [dish.id]: e.target.value,
+                    }))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSubmitDishComment(dish.id);
+                    }
+                  }}
+                  placeholder="写下你的真实口味评价…"
+                  className="zf-input flex-1 px-3 py-1.5 text-[12px]"
+                />
+                <button
+                  type="button"
+                  disabled={isSubmittingComment}
+                  onClick={() => void handleSubmitDishComment(dish.id)}
+                  className="px-3 py-1.5 rounded-full bg-[#91A982] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>{isSubmittingComment ? '发送中' : '发送'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  };
+
   return (
     <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
       <SubPageHeader
         title={`${profile.city}吃点啥`}
-        subtitle={`${activeSeasonMeta.label}时令风味 · 自己做 / 去哪吃`}
+        subtitle={`${activeSeasonMeta.label}时令`}
         onBack={goBack}
         rightSlot={citySwitchButton}
       />
@@ -851,7 +1100,6 @@ export const SeasonalEatPage: React.FC = () => {
                 <Compass className="w-3.5 h-3.5 text-[#5B7350]" />
                 <span>{activeSeasonMeta.label}好食材</span>
               </span>
-              <span className="text-[11px] text-[#8A9185]">切换四季看时令</span>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {SEASON_OPTIONS.map((s) => {
@@ -890,222 +1138,129 @@ export const SeasonalEatPage: React.FC = () => {
 
         {/* 2. 筛选条 + 菜品画报卡 */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {[
+                  { id: 'all' as const, label: '全部风味' },
+                  { id: 'official' as const, label: '官方精选' },
+                  { id: 'user' as const, label: '厨友力荐' },
+                ].map((tab) => {
+                  const active = sourceFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setSourceFilter(tab.id)}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#42483F] text-white'
+                          : 'bg-white border border-[#E8EFE3] text-[#687063]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="text-[11px] text-[#8A9185] zf-num">共 {visibleDishCount} 道</span>
+            </div>
+
             <div className="flex items-center gap-1.5">
-              {[
-                { id: 'all' as const, label: '全部风味' },
-                { id: 'official' as const, label: '官方精选' },
-                { id: 'user' as const, label: '厨友力荐' },
-              ].map((tab) => {
-                const active = sourceFilter === tab.id;
+              {(
+                [
+                  { id: 'all' as const, label: '全部城市（本城优先）' },
+                  { id: 'local' as const, label: `仅看${profile.city} (${localDishes.length})` },
+                ] as const
+              ).map((scope) => {
+                const active = cityScope === scope.id;
                 return (
                   <button
-                    key={tab.id}
+                    key={scope.id}
                     type="button"
-                    onClick={() => setSourceFilter(tab.id)}
-                    className={`px-3 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer transition-colors ${
+                    onClick={() => setCityScope(scope.id)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors zf-num ${
                       active
-                        ? 'bg-[#42483F] text-white'
-                        : 'bg-white border border-[#E8EFE3] text-[#687063]'
+                        ? 'bg-[#E8EFE3] text-[#42483F] border border-[#91A982]'
+                        : 'bg-white text-[#7A8375] border border-[#E8EFE3]'
                     }`}
                   >
-                    {tab.label}
+                    {scope.label}
                   </button>
                 );
               })}
             </div>
-            <span className="text-[11px] text-[#8A9185] zf-num">共 {filteredDishes.length} 道</span>
           </div>
 
-          {filteredDishes.length === 0 ? (
-            <div className="bg-white rounded-[22px] p-7 border border-[#E8EFE3] text-center space-y-2">
+          {visibleDishCount === 0 ? (
+            <div className="bg-white rounded-[22px] p-7 border border-[#E8EFE3] text-center space-y-2.5">
               <div className="text-[14px] font-bold text-[#42483F]">
-                {activeSeasonMeta.label}暂无符合筛选的菜品
+                {cityScope === 'local'
+                  ? `「${profile.city}」${activeSeasonMeta.label}暂无本地收录菜品`
+                  : `${activeSeasonMeta.label}暂无符合筛选的菜品`}
               </div>
               <p className="text-[12px] text-[#8A9185]">
                 点击下方「推荐本地好菜」，分享你在这个季节最爱吃的一道美味吧！
               </p>
+              {cityScope === 'local' && otherCityDishes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCityScope('all')}
+                  className="px-4 py-1.5 rounded-full bg-[#E8EFE3] text-[#42483F] text-[12px] font-semibold cursor-pointer"
+                >
+                  查看全国 / 其他城市推荐（{otherCityDishes.length} 道）
+                </button>
+              )}
             </div>
           ) : (
-            <div className="space-y-3.5">
-              {filteredDishes.map((dish) => {
-                const spotCount = restaurants.filter((r) => r.dishId === dish.id).length;
-                const liked = isSeasonalDishLiked(dish.id);
-                const comments = dish.comments ?? [];
-                const commentsOpen = openCommentDishIds.includes(dish.id);
-                const photo = getSeasonalPhoto(dish);
+            <div className="space-y-4">
+              {localDishes.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[12.5px] font-bold text-[#42483F] inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-[#E99A68]" />
+                      <span>{profile.city} · 本城时令推荐</span>
+                    </span>
+                    <span className="text-[11px] text-[#8A9185] zf-num">
+                      {localDishes.length} 道
+                    </span>
+                  </div>
+                  <div className="space-y-3.5">{localDishes.map(renderDishCard)}</div>
+                </div>
+              )}
 
-                return (
-                  <article
-                    key={dish.id}
-                    className="bg-white rounded-[22px] overflow-hidden border border-[#E8EFE3] shadow-[0_3px_14px_rgba(66,72,63,0.05)]"
+              {cityScope === 'all' && localDishes.length === 0 && otherCityDishes.length > 0 && (
+                <div className="bg-[#FDF1E8]/75 rounded-[18px] px-3.5 py-3 border border-[#E99A68]/30 flex items-center justify-between gap-2.5">
+                  <p className="text-[11.5px] text-[#6E513B] leading-relaxed">
+                    「{profile.city}」{activeSeasonMeta.label}暂未收录本地时令菜，先为你推荐全国其他城市当季美味～
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDishSeason(selectedSeason);
+                      setShowAddDishPage(true);
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-white text-[#A45D41] text-[11px] font-bold shrink-0 cursor-pointer border border-[#E99A68]/35"
                   >
-                    <div className="relative h-40 bg-[#E8EFE3]">
-                      {photo ? (
-                        <img
-                          src={photo}
-                          alt={dish.name}
-                          className="w-full h-full object-cover block"
-                        />
-                      ) : (
-                        <FoodArt
-                          kind={dish.art}
-                          className="w-full h-full"
-                          rounded="rounded-none"
-                          showSteam
-                        />
-                      )}
-                      <div className="absolute top-2.5 left-3">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
-                            dish.isOfficial
-                              ? 'bg-[#91A982] text-white'
-                              : 'bg-white/95 text-[#5B7350]'
-                          }`}
-                        >
-                          {dish.isOfficial ? '官方精选' : `厨友力荐 · ${dish.author}`}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleSeasonalDishLike(dish.id)}
-                        className={`absolute top-2.5 right-3 px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1 zf-num cursor-pointer shadow-2xs transition-colors ${
-                          liked
-                            ? 'bg-[#FDF0EA] text-[#E99A68]'
-                            : 'bg-white/95 text-[#687063]'
-                        }`}
-                      >
-                        <Heart className="w-3 h-3" fill={liked ? 'currentColor' : 'none'} />
-                        <span>{dish.likes}</span>
-                      </button>
-                    </div>
+                    我来推荐
+                  </button>
+                </div>
+              )}
 
-                    <div className="p-4 space-y-3">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-[16.5px] font-bold text-[#42483F]">{dish.name}</h3>
-                          <span className="text-[11px] text-[#8A9185]">
-                            {profile.city} · {dish.season}
-                          </span>
-                        </div>
-                        <p className="text-[12px] text-[#687063] mt-1 leading-relaxed">
-                          {dish.description}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5 mt-2">
-                          {dish.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-2 py-0.5 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063] text-[10.5px]"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* 自己做 / 去哪吃 / 风评 */}
-                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#F0F4EC]">
-                        <button
-                          type="button"
-                          onClick={() => handleCookAtHome(dish)}
-                          className="h-9 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                        >
-                          <ChefHat className="w-3.5 h-3.5" />
-                          <span>自己做</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedDishForSpots(dish)}
-                          className="h-9 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[12px] font-bold inline-flex items-center justify-center gap-1 zf-num cursor-pointer transition-colors"
-                        >
-                          <Store className="w-3.5 h-3.5" />
-                          <span>去哪吃({spotCount})</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleCommentPanel(dish.id)}
-                          className={`h-9 rounded-full text-[12px] font-semibold inline-flex items-center justify-center gap-1 zf-num cursor-pointer transition-colors ${
-                            commentsOpen
-                              ? 'bg-[#E8EFE3] text-[#42483F]'
-                              : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063]'
-                          }`}
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>风评({comments.length})</span>
-                        </button>
-                      </div>
-
-                      {/* 展开的食客风评区 */}
-                      {commentsOpen && (
-                        <div className="bg-[#FAFAF6] rounded-[16px] p-3 border border-[#E8EFE3] space-y-2.5 animate-zf-fade">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11.5px] font-bold text-[#42483F]">
-                              食客真实风评
-                            </span>
-                            <span className="text-[10.5px] text-[#8A9185] zf-num">
-                              {comments.length} 条评价
-                            </span>
-                          </div>
-
-                          {comments.length === 0 ? (
-                            <p className="text-[11.5px] text-[#8A9185] py-1">
-                              还没有评价，吃过这道菜的话来说说真实口感吧～
-                            </p>
-                          ) : (
-                            <div className="space-y-2">
-                              {comments.map((c) => (
-                                <div
-                                  key={c.id}
-                                  className="bg-white rounded-xl px-3 py-2 border border-[#E8EFE3] text-[11.5px]"
-                                >
-                                  <div className="flex items-center justify-between gap-2 mb-0.5">
-                                    <span className="font-semibold text-[#42483F]">
-                                      {c.avatar} {c.author}
-                                    </span>
-                                    <span className="text-[10px] text-[#8A9185] zf-num">
-                                      {c.createdAt}
-                                    </span>
-                                  </div>
-                                  <p className="text-[#687063] leading-relaxed">{c.content}</p>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-1.5 pt-0.5">
-                            <input
-                              type="text"
-                              value={commentInputs[dish.id] ?? ''}
-                              onChange={(e) =>
-                                setCommentInputs((prev) => ({
-                                  ...prev,
-                                  [dish.id]: e.target.value,
-                                }))
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  handleSubmitDishComment(dish.id);
-                                }
-                              }}
-                              placeholder="写下你的真实口味评价…"
-                              className="zf-input flex-1 px-3 py-1.5 text-[12px]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleSubmitDishComment(dish.id)}
-                              className="px-3 py-1.5 rounded-full bg-[#91A982] text-white text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                            >
-                              <Send className="w-3 h-3" />
-                              <span>发送</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+              {cityScope === 'all' && otherCityDishes.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[12.5px] font-bold text-[#42483F] inline-flex items-center gap-1">
+                      <Compass className="w-3.5 h-3.5 text-[#6E8760]" />
+                      <span>全国 / 其他城市时令精选</span>
+                    </span>
+                    <span className="text-[11px] text-[#8A9185] zf-num">
+                      {otherCityDishes.length} 道
+                    </span>
+                  </div>
+                  <div className="space-y-3.5">{otherCityDishes.map(renderDishCard)}</div>
+                </div>
+              )}
             </div>
           )}
         </section>

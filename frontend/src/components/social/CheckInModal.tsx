@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { readAndCompressImage } from '../../utils/imageUpload';
 import { SubPageHeader } from '../common/SubPageHeader';
 import {
@@ -44,13 +45,25 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
   const [note, setNote] = useState('');
   const [imageUrl, setImageUrl] = useState<string>('');
   const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
+  const dialogRef = useDialogAccessibility<HTMLFormElement>({
+    open,
+    onClose,
+    disableEscapeClose: submitting,
+  });
+
+  // 仅在弹窗从关闭变为打开时重置表单；打开期间 recipes / 心情等数据刷新不应清空已填写的备注和配图
+  const prevOpenRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || wasOpen) return;
     setRecipeId(defaultRecipeId || recipes[0]?.id || 'r-tomato-egg');
     setMoodId(normalizeMoodId(selectedMoodId));
     setNote('');
     setImageUrl('');
+    setSubmitting(false);
   }, [open, defaultRecipeId, recipes, selectedMoodId]);
 
   if (!open) return null;
@@ -73,36 +86,50 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || uploading) return;
     const matched = recipes.find((r) => r.id === recipeId) ?? recipes[0];
     if (!matched) return;
-    addCheckIn({
-      recipeId: matched.id,
-      recipeName: matched.name,
-      art: matched.art,
-      imageUrl: imageUrl || undefined,
-      note: note.trim() || `完成「${matched.name}」下厨打卡，今天也好好吃饭了！`,
-      moodId: selectedMoodChoice.id,
-      moodLabel: selectedMoodChoice.label,
-      moodEmoji: selectedMoodChoice.emoji,
-    });
-    onClose();
+    setSubmitting(true);
+    try {
+      await Promise.resolve(
+        addCheckIn({
+          recipeId: matched.id,
+          recipeName: matched.name,
+          art: matched.art,
+          imageUrl: imageUrl || undefined,
+          note: note.trim() || `完成「${matched.name}」下厨打卡，今天也好好吃饭了！`,
+          moodId: selectedMoodChoice.id,
+          moodLabel: selectedMoodChoice.label,
+          moodEmoji: selectedMoodChoice.emoji,
+        })
+      );
+      onClose();
+    } catch {
+      // 保留表单便于重试（错误提示由 AppContext 负责）
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
-      onClick={onClose}
+      onClick={submitting ? undefined : onClose}
     >
       <form
-        onSubmit={handleSubmit}
-        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="记录今日下厨打卡"
+        tabIndex={-1}
+        onSubmit={(e) => void handleSubmit(e)}
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl outline-none overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <SubPageHeader
           title="记录今日下厨打卡"
-          subtitle="保存美食照片与今日做饭心情"
           onBack={onClose}
         />
 
@@ -204,10 +231,7 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
                   <ImagePlus className="w-5 h-5" />
                 </div>
                 <span className="text-[12.5px] font-bold text-[#42483F]">
-                  {uploading ? '正在处理照片…' : '从相册上传你做的食物照片'}
-                </span>
-                <span className="text-[11px] text-[#8A9185]">
-                  不上传将自动使用菜品插画封面
+                  {uploading ? '正在处理照片…' : '上传食物照片'}
                 </span>
               </button>
             )}
@@ -216,10 +240,14 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
           {/* 菜品与笔记 */}
           <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3.5">
             <div>
-              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1.5">
+              <label
+                htmlFor="zf-checkin-recipe"
+                className="block text-[12.5px] font-bold text-[#42483F] mb-1.5"
+              >
                 今天做了哪道菜？
               </label>
               <select
+                id="zf-checkin-recipe"
                 value={recipeId}
                 onChange={(e) => setRecipeId(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] outline-none"
@@ -233,15 +261,19 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1.5">
+              <label
+                htmlFor="zf-checkin-note"
+                className="block text-[12.5px] font-bold text-[#42483F] mb-1.5"
+              >
                 打卡笔记
               </label>
               <textarea
+                id="zf-checkin-note"
                 rows={3}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="记录今天的味道、火候心得与小确幸…"
-                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] placeholder:text-[#8A9185] resize-none outline-none leading-relaxed"
+                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] placeholder:text-[#616A5D] resize-none outline-none leading-relaxed"
               />
             </div>
           </section>
@@ -251,10 +283,10 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
         <div className="px-4 py-3.5 border-t border-[#E8EFE3] bg-[#FAFAF6] shrink-0 pb-safe">
           <button
             type="submit"
-            disabled={uploading}
-            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] active:scale-[0.99] text-white text-[14px] font-bold cursor-pointer transition-all shadow-[0_6px_18px_rgba(145,169,130,0.28)] disabled:opacity-50"
+            disabled={uploading || submitting}
+            className="w-full py-3 rounded-full bg-[#5B7350] hover:bg-[#4B6141] active:scale-[0.99] text-white text-[14px] font-bold cursor-pointer transition-all shadow-[0_6px_18px_rgba(91,115,80,0.28)] disabled:opacity-50"
           >
-            完成今日下厨打卡
+            {submitting ? '正在保存打卡…' : '完成今日下厨打卡'}
           </button>
         </div>
       </form>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChefHat, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export type AssistantForm = 'hat' | 'human';
@@ -12,10 +12,10 @@ const CHEF_HAT_SRC = '/assets/chef/chef_hat_13dc4ac8.png';
 const CHEF_HUMAN_SRC = '/assets/chef/chef_character1_49b4b221.png';
 const FORM_STORAGE_KEY = 'zhangfan_floating_chef_form';
 
-// 保持原始透明 PNG 比例：
+// 保持原始透明 PNG 比例并收敛人形占位，减少移动端内容遮挡：
 // chef_hat_13dc4ac8.png (~1.10:1), chef_character1_49b4b221.png (~0.702:1)
-const HAT_SIZE = { width: 68, height: 62 };
-const HUMAN_SIZE = { width: 184, height: 262 };
+const HAT_SIZE = { width: 66, height: 60 };
+const HUMAN_SIZE = { width: 112, height: 160 };
 const TUCKED_SIZE = { width: 44, height: 56 };
 
 const EDGE_MARGIN = 12;
@@ -72,6 +72,8 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
   const [dockSide, setDockSide] = useState<'right' | 'left'>('right');
   const [isTucked, setIsTucked] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [hatImgFailed, setHatImgFailed] = useState(false);
+  const [humanImgFailed, setHumanImgFailed] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const clickTimerRef = useRef<number | null>(null);
@@ -433,26 +435,6 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
   return (
     <div
       ref={rootRef}
-      role="button"
-      tabIndex={0}
-      aria-label={
-        isTucked
-          ? '小厨助手已贴边隐藏，点击或向内滑动展开'
-          : form === 'hat'
-            ? 'AI小厨助手厨师帽形态，单击打开对话，双击变身人形小厨，支持拖动与贴边半隐藏'
-            : 'AI小厨助手人形形态，单击打开对话，双击切回厨师帽，支持拖动与贴边半隐藏'
-      }
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          if (isTucked) {
-            untuckFromEdge();
-          } else {
-            clearPendingClick();
-            navigate({ name: 'assistant' });
-          }
-        }
-      }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={(e) => finishPointer(e, false)}
@@ -470,8 +452,16 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
       }`}
     >
       {isTucked ? (
-        <div
-          className={`w-full h-full flex items-center bg-[#FAFAF6]/95 backdrop-blur-md border border-[#91A982]/35 shadow-[0_6px_18px_rgba(66,72,63,0.14)] ${
+        <button
+          type="button"
+          aria-label="小厨助手已贴边隐藏，点击或向内滑动展开"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              untuckFromEdge();
+            }
+          }}
+          className={`w-full h-full flex items-center bg-[#FAFAF6]/95 backdrop-blur-md border border-[#91A982]/35 shadow-[0_6px_18px_rgba(66,72,63,0.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#526A46] ${
             dockSide === 'right'
               ? 'rounded-l-full justify-start pl-1.5 pr-0'
               : 'rounded-r-full justify-end pr-1.5 pl-0'
@@ -479,44 +469,74 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
         >
           {dockSide === 'right' ? (
             <>
-              <ChevronLeft className="w-3.5 h-3.5 text-[#6E8760] shrink-0" strokeWidth={2.5} />
-              <img
-                src={CHEF_HAT_SRC}
-                alt="小厨助手"
-                draggable={false}
-                className="w-6 h-6 object-contain pointer-events-none select-none -ml-0.5 opacity-95"
-              />
+              <ChevronLeft className="w-3.5 h-3.5 text-[#526A46] shrink-0" strokeWidth={2.5} />
+              {hatImgFailed ? (
+                <ChefHat className="w-5 h-5 text-[#526A46] shrink-0" />
+              ) : (
+                <img
+                  src={CHEF_HAT_SRC}
+                  alt="小厨助手"
+                  draggable={false}
+                  onError={() => setHatImgFailed(true)}
+                  className="w-6 h-6 object-contain pointer-events-none select-none -ml-0.5 opacity-95"
+                />
+              )}
             </>
           ) : (
             <>
-              <img
-                src={CHEF_HAT_SRC}
-                alt="小厨助手"
-                draggable={false}
-                className="w-6 h-6 object-contain pointer-events-none select-none -mr-0.5 opacity-95"
-              />
-              <ChevronRight className="w-3.5 h-3.5 text-[#6E8760] shrink-0" strokeWidth={2.5} />
+              {hatImgFailed ? (
+                <ChefHat className="w-5 h-5 text-[#526A46] shrink-0" />
+              ) : (
+                <img
+                  src={CHEF_HAT_SRC}
+                  alt="小厨助手"
+                  draggable={false}
+                  onError={() => setHatImgFailed(true)}
+                  className="w-6 h-6 object-contain pointer-events-none select-none -mr-0.5 opacity-95"
+                />
+              )}
+              <ChevronRight className="w-3.5 h-3.5 text-[#526A46] shrink-0" strokeWidth={2.5} />
             </>
           )}
-        </div>
+        </button>
       ) : form === 'hat' ? (
         <div
           key="hat-form"
           className="animate-zf-pop relative w-full h-full bg-transparent flex items-center justify-center group"
         >
-          <img
-            src={CHEF_HAT_SRC}
-            alt="AI小厨帽"
-            draggable={false}
-            className="w-full h-full object-contain pointer-events-none select-none drop-shadow-[0_4px_10px_rgba(66,72,63,0.22)] transition-transform duration-200 group-hover:scale-[1.04]"
-          />
+          <button
+            type="button"
+            aria-label="小厨助手厨师帽形态，单击打开对话，双击变身人形小厨，支持拖动与贴边半隐藏"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                clearPendingClick();
+                navigate({ name: 'assistant' });
+              }
+            }}
+            className="w-full h-full bg-transparent flex items-center justify-center rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#526A46]"
+          >
+            {hatImgFailed ? (
+              <span className="w-12 h-12 rounded-full bg-[#E8EFE3] border border-[#91A982]/40 text-[#526A46] flex items-center justify-center shadow-sm">
+                <ChefHat className="w-6 h-6" />
+              </span>
+            ) : (
+              <img
+                src={CHEF_HAT_SRC}
+                alt="小厨帽"
+                draggable={false}
+                onError={() => setHatImgFailed(true)}
+                className="w-full h-full object-contain pointer-events-none select-none drop-shadow-[0_4px_10px_rgba(66,72,63,0.22)] transition-transform duration-200 group-hover:scale-[1.04]"
+              />
+            )}
+          </button>
 
           {/* 底部轻巧标签 */}
-          <span className="pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#91A982] text-white text-[9.5px] font-semibold tracking-wide shadow-xs whitespace-nowrap">
+          <span className="pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#5B7350] text-white text-[9.5px] font-semibold tracking-wide shadow-xs whitespace-nowrap">
             问小厨
           </span>
 
-          {/* 一键贴边半隐藏微按钮 */}
+          {/* 一键贴边半隐藏微按钮（非嵌套同级按钮，扩大触控热区） */}
           <button
             type="button"
             data-tuck-toggle="true"
@@ -526,14 +546,14 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
             }}
             title="贴边半隐藏"
             aria-label="将小厨悬浮助手贴边半隐藏"
-            className={`absolute -top-1 w-5 h-5 rounded-full bg-white/95 hover:bg-[#E8EFE3] border border-[#91A982]/35 text-[#6E8760] flex items-center justify-center shadow-xs transition-colors cursor-pointer ${
-              dockSide === 'right' ? '-right-1' : '-left-1'
+            className={`absolute -top-2 w-7 h-7 rounded-full bg-white/95 hover:bg-[#E8EFE3] border border-[#91A982]/40 text-[#526A46] flex items-center justify-center shadow-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#526A46] ${
+              dockSide === 'right' ? '-right-2' : '-left-2'
             }`}
           >
             {dockSide === 'right' ? (
-              <ChevronRight className="w-3 h-3" strokeWidth={2.5} />
+              <ChevronRight className="w-3.5 h-3.5" strokeWidth={2.5} />
             ) : (
-              <ChevronLeft className="w-3 h-3" strokeWidth={2.5} />
+              <ChevronLeft className="w-3.5 h-3.5" strokeWidth={2.5} />
             )}
           </button>
         </div>
@@ -542,15 +562,34 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
           key="human-form"
           className="animate-zf-pop relative w-full h-full bg-transparent flex items-center justify-center group"
         >
-          {/* 完整全身透明小厨立绘（无圆形裁切框，柔和投影贴合 zhangfan-chef 原版观感） */}
-          <img
-            src={CHEF_HUMAN_SRC}
-            alt="AI小厨师"
-            draggable={false}
-            className="w-full h-full object-contain pointer-events-none select-none drop-shadow-[0_6px_14px_rgba(66,72,63,0.22)] transition-transform duration-200 group-hover:scale-[1.02]"
-          />
+          <button
+            type="button"
+            aria-label="小厨助手人形形态，单击打开对话，双击切回厨师帽，支持拖动与贴边半隐藏"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                clearPendingClick();
+                navigate({ name: 'assistant' });
+              }
+            }}
+            className="w-full h-full bg-transparent flex items-center justify-center rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#526A46]"
+          >
+            {humanImgFailed ? (
+              <span className="w-16 h-16 rounded-full bg-[#E8EFE3] border border-[#91A982]/40 text-[#526A46] flex items-center justify-center shadow-md">
+                <ChefHat className="w-8 h-8" />
+              </span>
+            ) : (
+              <img
+                src={CHEF_HUMAN_SRC}
+                alt="小厨师"
+                draggable={false}
+                onError={() => setHumanImgFailed(true)}
+                className="w-full h-full object-contain pointer-events-none select-none drop-shadow-[0_6px_14px_rgba(66,72,63,0.22)] transition-transform duration-200 group-hover:scale-[1.02]"
+              />
+            )}
+          </button>
 
-          {/* 一键贴边半隐藏微按钮（人形形态同样支持一键或横滑贴边） */}
+          {/* 一键贴边半隐藏微按钮（非嵌套同级按钮，扩大触控热区） */}
           <button
             type="button"
             data-tuck-toggle="true"
@@ -560,8 +599,8 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
             }}
             title="贴边半隐藏"
             aria-label="将人形小厨贴边半隐藏"
-            className={`absolute top-2 w-6 h-6 rounded-full bg-white/95 hover:bg-[#E8EFE3] border border-[#91A982]/35 text-[#6E8760] flex items-center justify-center shadow-sm transition-colors cursor-pointer ${
-              dockSide === 'right' ? 'right-1' : 'left-1'
+            className={`absolute top-1 w-7 h-7 rounded-full bg-white/95 hover:bg-[#E8EFE3] border border-[#91A982]/40 text-[#526A46] flex items-center justify-center shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#526A46] ${
+              dockSide === 'right' ? 'right-0' : 'left-0'
             }`}
           >
             {dockSide === 'right' ? (

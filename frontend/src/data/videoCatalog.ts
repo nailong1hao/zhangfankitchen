@@ -12,7 +12,7 @@ export const BUILTIN_MP4_CLIPS = {
     sourceRepo: 'public/videos (Mixkit CC0)',
     author: '掌饭小厨实拍库',
     durationLabel: '00:22',
-    tags: ['实拍 MP4', '炒锅翻炒', '手势全控'],
+    tags: ['本地实拍', '炒锅翻炒', '手势全控'],
   },
   simmer: {
     id: 'vid-mp4-simmer-pot',
@@ -23,7 +23,7 @@ export const BUILTIN_MP4_CLIPS = {
     sourceRepo: 'public/videos (Mixkit CC0)',
     author: '掌饭小厨实拍库',
     durationLabel: '00:22',
-    tags: ['实拍 MP4', '汤锅慢炖', '手势全控'],
+    tags: ['本地实拍', '汤锅慢炖', '手势全控'],
   },
   prep: {
     id: 'vid-mp4-prep-chop',
@@ -34,14 +34,14 @@ export const BUILTIN_MP4_CLIPS = {
     sourceRepo: 'public/videos (Mixkit CC0)',
     author: '掌饭小厨实拍库',
     durationLabel: '00:12',
-    tags: ['实拍 MP4', '切配备料', '手势全控'],
+    tags: ['本地实拍', '切配备料', '手势全控'],
   },
 } satisfies Record<'wok' | 'simmer' | 'prep', RecipeVideoItem>;
 
 /**
  * 掌饭小厨视频目录（存入 SQLite `recipe_videos` 表的默认种子数据）
- * - 3 条本地轻量化真实烹饪实拍 MP4（public/videos/*.mp4，支持 MediaPipe 手势 100% 控播）
- * - 16 条精选自 GitHub `zjc17/cook.zhangjc.tech` 的真实可访问 B 站教学视频
+ * - 3 条本地轻量化真实烹饪实拍视频（public/videos/*.mp4，支持 MediaPipe 手势 100% 控播）
+ * - 20 条真实可访问教学视频，覆盖全部 16 道食谱（100% 一对一对应）
  */
 export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
   BUILTIN_MP4_CLIPS.wok,
@@ -49,18 +49,6 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
   BUILTIN_MP4_CLIPS.prep,
 
   // 1. r-tomato-egg 番茄炒蛋
-  {
-    id: 'vid-bili-tomato-egg-1',
-    recipeId: 'r-tomato-egg',
-    title: '番茄炒蛋（先炒番茄还是先炒蛋？嫩滑下饭做法）',
-    kind: 'bilibili',
-    url: 'https://www.bilibili.com/video/BV1rf4y1872R',
-    bvid: 'BV1rf4y1872R',
-    sourceRepo: GITHUB_COOK_SOURCE_REPO,
-    author: '圆子小厨',
-    durationLabel: '00:54',
-    tags: ['炒锅', '新手必学', 'B站教学'],
-  },
   {
     id: 'vid-bili-tomato-egg-2',
     recipeId: 'r-tomato-egg',
@@ -71,7 +59,19 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '美食作家王刚R',
     durationLabel: '08:23',
-    tags: ['炒锅', '进阶技巧', 'B站教学'],
+    tags: ['炒锅', '进阶技巧', '视频教程'],
+  },
+  {
+    id: 'vid-bili-tomato-egg-1',
+    recipeId: 'r-tomato-egg',
+    title: '番茄炒蛋（先炒番茄还是先炒蛋？嫩滑下饭做法）',
+    kind: 'bilibili',
+    url: 'https://www.bilibili.com/video/BV1rf4y1872R',
+    bvid: 'BV1rf4y1872R',
+    sourceRepo: GITHUB_COOK_SOURCE_REPO,
+    author: '圆子小厨',
+    durationLabel: '00:54',
+    tags: ['炒锅', '新手必学', '视频教程'],
   },
 
   // 2. r-fried-tomato-egg 番茄炸蛋
@@ -85,7 +85,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '泡厨房的顾小胖',
     durationLabel: '18:01',
-    tags: ['炒锅', '炸蛋', 'B站教学'],
+    tags: ['炒锅', '炸蛋', '视频教程'],
   },
 
   // 3. r-chicken-grain-bowl 香煎嫩鸡胸杂粮饭
@@ -99,7 +99,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '长得像美食博主的女人',
     durationLabel: '05:28',
-    tags: ['健身减脂', '高蛋白', 'B站教学'],
+    tags: ['健身减脂', '高蛋白', '视频教程'],
   },
   {
     id: 'vid-bili-chicken-grain-2',
@@ -111,7 +111,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '懒懒一定要瘦',
     durationLabel: '00:37',
-    tags: ['低卡快手', '鸡胸肉', 'B站教学'],
+    tags: ['低卡快手', '鸡胸肉', '视频教程'],
   },
 
   // 4. r-oat-egg-plate 元气燕麦蛋蔬套餐
@@ -125,7 +125,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '贝果儿姑娘',
     durationLabel: '04:11',
-    tags: ['元气早餐', '燕麦', 'B站教学'],
+    tags: ['元气早餐', '燕麦', '视频教程'],
   },
   {
     id: 'vid-bili-oat-egg-2',
@@ -137,7 +137,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: 'Melinis料理教室',
     durationLabel: '02:53',
-    tags: ['早餐盘', '鸡蛋', 'B站教学'],
+    tags: ['早餐盘', '鸡蛋', '视频教程'],
   },
 
   // 5. r-chestnut-chicken 北京秋日板栗烧鸡
@@ -151,7 +151,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '悠悠食记',
     durationLabel: '02:00',
-    tags: ['烧鸡', '零失败', 'B站教学'],
+    tags: ['烧鸡', '零失败', '视频教程'],
   },
 
   // 6. r-tomato-beef-soup 暖胃西红柿牛肉汤
@@ -165,7 +165,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '添饭小哥哥',
     durationLabel: '02:39',
-    tags: ['汤锅慢炖', '西红柿牛腩', 'B站教学'],
+    tags: ['汤锅慢炖', '西红柿牛腩', '视频教程'],
   },
   {
     id: 'vid-bili-tomato-beef-2',
@@ -177,7 +177,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '龙帅食堂',
     durationLabel: '01:41',
-    tags: ['暖胃热汤', '牛肉', 'B站教学'],
+    tags: ['暖胃热汤', '牛肉', '视频教程'],
   },
 
   // 7. r-baby-steamed-egg 如布丁般快手宝宝蒸蛋
@@ -191,7 +191,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '小高姐的魔法调料',
     durationLabel: '02:47',
-    tags: ['宝宝辅食', '零蜂窝', 'B站教学'],
+    tags: ['宝宝辅食', '零蜂窝', '视频教程'],
   },
   {
     id: 'vid-bili-baby-egg-2',
@@ -203,7 +203,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '喃猫小厨房',
     durationLabel: '09:34',
-    tags: ['嫩如布丁', '新手友好', 'B站教学'],
+    tags: ['嫩如布丁', '新手友好', '视频教程'],
   },
 
   // 8. r-garlic-broccoli 清脆蒜蓉西兰花
@@ -217,7 +217,7 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '小高姐的魔法调料',
     durationLabel: '03:22',
-    tags: ['低卡高纤', '蒜蓉快炒', 'B站教学'],
+    tags: ['低卡高纤', '蒜蓉快炒', '视频教程'],
   },
 
   // 9. r-hot-sour-potato 爽脆酸辣土豆丝
@@ -231,35 +231,35 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '第一大厨',
     durationLabel: '02:32',
-    tags: ['下饭素菜', '炒锅快炒', 'B站教学'],
+    tags: ['下饭素菜', '炒锅快炒', '视频教程'],
   },
 
   // 10. r-caramel-pudding 丝滑焦糖牛奶布丁
   {
     id: 'vid-bili-caramel-pudding-1',
     recipeId: 'r-caramel-pudding',
-    title: '焦糖布丁家庭简易做法（蛋奶香滑甜品）',
+    title: '最简单的焦糖布丁做法，入口即化细腻丝滑',
     kind: 'bilibili',
-    url: 'https://www.bilibili.com/video/BV1sq4y197TK',
-    bvid: 'BV1sq4y197TK',
+    url: 'https://www.bilibili.com/video/BV1DZ4y1A7fK',
+    bvid: 'BV1DZ4y1A7fK',
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
-    author: '阿鱼吃什么',
-    durationLabel: '01:35',
-    tags: ['治愈甜品', '焦糖布丁', 'B站教学'],
+    author: '甜阿饮',
+    durationLabel: '02:27',
+    tags: ['治愈甜品', '焦糖布丁', '视频教程'],
   },
 
   // 11. r-pumpkin-soup 暖身奶油贝贝南瓜汤
   {
     id: 'vid-bili-pumpkin-soup-1',
     recipeId: 'r-pumpkin-soup',
-    title: '快手暖胃浓汤早餐系列（蔬菜奶香浓汤示范）',
+    title: '暖身奶油贝贝南瓜浓汤做法',
     kind: 'bilibili',
-    url: 'https://www.bilibili.com/video/BV1HL411E7MM',
-    bvid: 'BV1HL411E7MM',
+    url: 'https://www.bilibili.com/video/BV1uL4y1e7dY',
+    bvid: 'BV1uL4y1e7dY',
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '我是miso不是miniso',
-    durationLabel: '02:45',
-    tags: ['低卡暖汤', '汤锅', 'B站教学'],
+    durationLabel: '02:03',
+    tags: ['低卡暖汤', '汤锅', '视频教程'],
   },
 
   // 12. r-shrimp-salad 鲜虾牛油果温沙拉
@@ -273,7 +273,63 @@ export const RECIPE_VIDEO_CATALOG: RecipeVideoItem[] = [
     sourceRepo: GITHUB_COOK_SOURCE_REPO,
     author: '潮州山哥',
     durationLabel: '02:33',
-    tags: ['高蛋白', '轻食减脂', 'B站教学'],
+    tags: ['高蛋白', '轻食减脂', '视频教程'],
+  },
+
+  // 13. r-steamed-fish 清蒸鲜嫩鲈鱼
+  {
+    id: 'vid-bili-steamed-fish-1',
+    recipeId: 'r-steamed-fish',
+    title: '清蒸鲈鱼保姆级教程，鲜嫩不腥家常做法',
+    kind: 'bilibili',
+    url: 'https://www.bilibili.com/video/BV1X142147uM',
+    bvid: 'BV1X142147uM',
+    sourceRepo: GITHUB_COOK_SOURCE_REPO,
+    author: '吃货上海小阿姨',
+    durationLabel: '05:28',
+    tags: ['汤锅清蒸', '鲜嫩不腥', '视频教程'],
+  },
+
+  // 14. r-fermented-rice-balls 桂花酒酿小圆子
+  {
+    id: 'vid-bili-fermented-rice-balls-1',
+    recipeId: 'r-fermented-rice-balls',
+    title: '酒酿小圆子家常做法，淡淡酒香暖胃香甜',
+    kind: 'bilibili',
+    url: 'https://www.bilibili.com/video/BV1k3411K72T',
+    bvid: 'BV1k3411K72T',
+    sourceRepo: GITHUB_COOK_SOURCE_REPO,
+    author: '美食杰说',
+    durationLabel: '02:07',
+    tags: ['暖胃甜汤', '秋日时令', '视频教程'],
+  },
+
+  // 15. r-mango-pomelo-sago 手冲清爽杨枝甘露
+  {
+    id: 'vid-bili-mango-pomelo-sago-1',
+    recipeId: 'r-mango-pomelo-sago',
+    title: '夏日解暑良品杨枝甘露，在家复刻甜品店做法',
+    kind: 'bilibili',
+    url: 'https://www.bilibili.com/video/BV17s411A75a',
+    bvid: 'BV17s411A75a',
+    sourceRepo: GITHUB_COOK_SOURCE_REPO,
+    author: 'czyuki',
+    durationLabel: '02:17',
+    tags: ['免开火', '创意饮品', '视频教程'],
+  },
+
+  // 16. r-osmanthus-latte 金秋桂花燕麦拿铁
+  {
+    id: 'vid-bili-osmanthus-latte-1',
+    recipeId: 'r-osmanthus-latte',
+    title: '桂花燕麦拿铁自制教程，秋日香气满满',
+    kind: 'bilibili',
+    url: 'https://www.bilibili.com/video/BV1q1421d7Wm',
+    bvid: 'BV1q1421d7Wm',
+    sourceRepo: GITHUB_COOK_SOURCE_REPO,
+    author: '气温零下七度',
+    durationLabel: '02:00',
+    tags: ['免开火', '秋日特调', '视频教程'],
   },
 ];
 
@@ -328,8 +384,8 @@ export function getFallbackVideosForRecipe(
 }
 
 /**
- * 生成 B 站官方嵌入播放器 iframe URL（支持宽屏、高清、默认关闭弹幕）
+ * 生成 B 站官方嵌入播放器 iframe URL（支持宽屏、高清、默认关闭弹幕且默认有声）
  */
 export function getBilibiliEmbedUrl(bvid: string): string {
-  return `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&as_wide=1&high_quality=1&danmaku=0`;
+  return `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&as_wide=1&high_quality=1&danmaku=0&autoplay=0&muted=0`;
 }

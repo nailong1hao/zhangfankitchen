@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Info } from 'lucide-react';
+import { ChevronDown, ChevronUp, Info, Utensils, X, ZoomIn } from 'lucide-react';
 import { getMeasureVisualInfo } from '../../data/mockData';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import type { MeasureVisualType } from '../../types';
 
 export interface MeasureVisualProps {
@@ -87,8 +88,10 @@ function formatSpoonCountLabel(count: number, spoonType: 'tsp' | 'tbsp'): string
   if (Number.isInteger(rounded)) return `${rounded}${unitName}`;
   const whole = Math.floor(rounded);
   const frac = rounded - whole;
+  if (Math.abs(frac - 0.25) < 0.06) return `${whole}.25${unitName}`;
   if (Math.abs(frac - 0.5) < 0.06) return `${whole}.5${unitName}`;
-  return `${Number(count.toFixed(1))}${unitName}`;
+  if (Math.abs(frac - 0.75) < 0.06) return `${whole}.75${unitName}`;
+  return `${Number(rounded.toFixed(2))}${unitName}`;
 }
 
 function inferSpoonMeta(
@@ -157,11 +160,60 @@ const SpoonIconsStrip: React.FC<{ count: number; type: 'tsp' | 'tbsp' }> = ({ co
   );
 };
 
-/** 调料与常用量具参考示例卡片（手持标准小勺 + 手持白瓷大勺 + 家用小饭碗对照） */
+interface MeasurePhotoRef {
+  id: 'tsp' | 'tbsp' | 'bowl';
+  src: string;
+  title: string;
+  spec: string;
+  accentText: string;
+  badgeBg: string;
+}
+
+const MEASURE_PHOTO_REFS: MeasurePhotoRef[] = [
+  {
+    id: 'tsp',
+    src: '/assets/measure/spoon-tsp.png',
+    title: '1 小勺',
+    spec: '约 5 毫升',
+    accentText: 'text-[#526A46]',
+    badgeBg: 'bg-[#E8EFE3]',
+  },
+  {
+    id: 'tbsp',
+    src: '/assets/measure/spoon-tbsp.png',
+    title: '1 大勺',
+    spec: '约 15 毫升',
+    accentText: 'text-[#9A4A20]',
+    badgeBg: 'bg-[#FDF1E8]',
+  },
+  {
+    id: 'bowl',
+    src: '/assets/measure/bowl-ref.png',
+    title: '1 小碗',
+    spec: '约 250 毫升',
+    accentText: 'text-[#526A46]',
+    badgeBg: 'bg-[#E8EFE3]',
+  },
+];
+
+/** 调料与常用量具高清实物参考卡片（1 小勺 / 1 大勺 / 1 小碗，支持点击放大预览） */
 export const SeasoningSpoonGuideCard: React.FC<{ defaultExpanded?: boolean }> = ({
   defaultExpanded = true,
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
+  const [previewItem, setPreviewItem] = useState<MeasurePhotoRef | null>(null);
+
+  const previewDialogRef = useDialogAccessibility<HTMLDivElement>({
+    open: Boolean(previewItem),
+    onClose: () => setPreviewItem(null),
+  });
+
+  const renderFallbackIcon = (id: MeasurePhotoRef['id']) => {
+    if (id === 'tsp') return <MiniSpoonIcon spoonType="tsp" fillFraction={1} />;
+    if (id === 'tbsp') return <MiniSpoonIcon spoonType="tbsp" fillFraction={1} />;
+    return <Utensils className="w-5 h-5 text-[#526A46]" aria-hidden="true" />;
+  };
 
   return (
     <div className="rounded-[18px] bg-[#F7EFE8]/85 border border-[#E99A68]/30 overflow-hidden">
@@ -171,203 +223,116 @@ export const SeasoningSpoonGuideCard: React.FC<{ defaultExpanded?: boolean }> = 
         className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-6 h-6 rounded-full bg-[#FDF1E8] border border-[#E99A68]/40 text-[#C8643B] flex items-center justify-center shrink-0">
+          <span className="w-6 h-6 rounded-full bg-[#FDF1E8] border border-[#E99A68]/40 text-[#9A4A20] flex items-center justify-center shrink-0">
             <Info className="w-3.5 h-3.5" />
           </span>
-          <div className="min-w-0">
-            <div className="text-[12px] font-bold text-[#42483F] truncate">
-              调料参考勺子与量具示例 · 勺碗克数一目了然
-            </div>
-            <div className="text-[10px] text-[#8A9185] truncate">
-              手持参考勺子 + 家用小饭碗图示，告别模糊“少许/适量”
-            </div>
-          </div>
+          <span className="text-[12.5px] font-bold text-[#42483F] truncate">
+            量具实物对照
+          </span>
         </div>
-        <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-[#A45D41] shrink-0">
-          <span>{expanded ? '收起' : '看图示'}</span>
+        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#9A4A20] shrink-0">
+          <span>{expanded ? '收起' : '展开'}</span>
           {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         </span>
       </button>
 
       {expanded && (
-        <div className="px-3 pb-3 pt-0.5 space-y-2">
-          {/* 第一行：手持小勺 vs 手持大勺 对比图示 */}
-          <div className="grid grid-cols-2 gap-2">
-            {/* 参考 1：手持标准小勺（盐勺/茶匙） */}
-            <div className="bg-white rounded-[14px] p-2.5 border border-[#E8EFE3] flex flex-col items-center text-center gap-1.5 shadow-[0_2px_8px_rgba(66,72,63,0.03)]">
-              <svg viewBox="0 0 116 68" className="w-full max-w-[116px] h-[64px]" fill="none" aria-hidden="true">
-                {/* 柔绿卡片背景光斑 */}
-                <ellipse cx="32" cy="34" rx="22" ry="15" fill="#E8EFE3" fillOpacity="0.6" />
-                {/* 拿勺的手掌与四指（右侧握柄参照） */}
-                <path
-                  d="M72 20C78 16 88 15 97 19C104 22 108 29 106 37C104 44 96 47 86 45L71 40C67 38 66 33 69 29"
-                  fill="#FDE8D7"
-                  stroke="#C99874"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                {/* 弯曲握柄的食指与中指 */}
-                <path
-                  d="M74 28C78 27 83 28 86 30M73 34C78 33 83 34 86 36"
-                  stroke="#C99874"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                />
-                {/* 小调料勺柄 */}
-                <path
-                  d="M39 30L81 21C84 20.4 85.4 23.8 82.6 25L41 35.5"
-                  fill="#E8EFE3"
-                  stroke="#5B7350"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                {/* 压在勺柄上的大拇指 */}
-                <path
-                  d="M66 23C69 19 76 18 81 21C83 22.5 82 26 78 27L67 28C64.5 28 64 25 66 23Z"
-                  fill="#FDE8D7"
-                  stroke="#C99874"
-                  strokeWidth="1.4"
-                />
-                {/* 小勺勺肚 */}
-                <ellipse cx="27" cy="34" rx="14.5" ry="9.5" fill="#FFFFFF" stroke="#5B7350" strokeWidth="1.8" />
-                <ellipse
-                  cx="27"
-                  cy="34"
-                  rx="10"
-                  ry="5.5"
-                  fill="#91A982"
-                  fillOpacity="0.34"
-                  stroke="#91A982"
-                  strokeWidth="1.1"
-                  strokeDasharray="2 2"
-                />
-                {/* 底部真实尺寸标尺 */}
-                <path d="M12.5 53H41.5M12.5 50V56M41.5 50V56" stroke="#6E8760" strokeWidth="1.2" strokeLinecap="round" />
-                <text x="27" y="64" textAnchor="middle" fontSize="8" fill="#5B7350" fontWeight="700">
-                  宽约 2.5cm
-                </text>
-              </svg>
-              <div>
-                <div className="text-[11.5px] font-bold text-[#42483F]">1 小勺（手持盐勺）</div>
-                <div className="zf-num text-[10.5px] font-bold text-[#5B7350] mt-0.5">
-                  约 5ml · 盐糖约 3–5g
+        <div className="px-3 pb-3 pt-0.5 grid grid-cols-3 gap-2">
+          {MEASURE_PHOTO_REFS.map((item) => {
+            const isFailed = Boolean(failedIds[item.id]);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (!isFailed) setPreviewItem(item);
+                }}
+                aria-label={`查看大图：${item.title} ${item.spec}`}
+                className="group bg-white rounded-[14px] p-2 border border-[#E8EFE3] hover:border-[#91A982]/60 flex flex-col items-center text-center gap-1.5 shadow-[0_2px_8px_rgba(66,72,63,0.03)] cursor-pointer transition-colors"
+              >
+                <div className="relative w-full aspect-square rounded-[10px] bg-[#FAFAF6] overflow-hidden flex items-center justify-center">
+                  {isFailed ? (
+                    <div className="w-full h-full flex items-center justify-center bg-[#E8EFE3]/55">
+                      {renderFallbackIcon(item.id)}
+                    </div>
+                  ) : (
+                    <>
+                      <img
+                        src={item.src}
+                        alt={`${item.title} ${item.spec}`}
+                        loading="lazy"
+                        decoding="async"
+                        onError={() =>
+                          setFailedIds((prev) => ({ ...prev, [item.id]: true }))
+                        }
+                        className="w-full h-full object-contain p-1 transition-transform duration-200 group-hover:scale-105"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-white/85 text-[#526A46] flex items-center justify-center shadow-2xs opacity-80 group-hover:opacity-100"
+                      >
+                        <ZoomIn className="w-3 h-3" />
+                      </span>
+                    </>
+                  )}
                 </div>
-                <div className="text-[9.5px] text-[#8A9185] mt-0.5 leading-snug">
-                  调料罐自带平口小勺，刮平即 1 小勺
+                <div className="space-y-0.5">
+                  <div className="text-[11.5px] font-bold text-[#42483F] leading-tight">
+                    {item.title}
+                  </div>
+                  <div
+                    className={`zf-num text-[10px] font-bold px-1.5 py-0.5 rounded-full inline-block leading-tight ${item.badgeBg} ${item.accentText}`}
+                  >
+                    {item.spec}
+                  </div>
                 </div>
-              </div>
-            </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-            {/* 参考 2：手持家用白瓷大勺 */}
-            <div className="bg-white rounded-[14px] p-2.5 border border-[#E8EFE3] flex flex-col items-center text-center gap-1.5 shadow-[0_2px_8px_rgba(66,72,63,0.03)]">
-              <svg viewBox="0 0 116 68" className="w-full max-w-[116px] h-[64px]" fill="none" aria-hidden="true">
-                {/* 暖杏背景光斑 */}
-                <ellipse cx="34" cy="33" rx="26" ry="17" fill="#FDF1E8" fillOpacity="0.85" />
-                {/* 拿勺的手掌与手指（右侧握柄参照） */}
-                <path
-                  d="M75 18C81 14 91 14 99 18C106 21 110 28 108 36C106 43 98 46 88 44L73 39C69 37 68 32 71 28"
-                  fill="#FDE8D7"
-                  stroke="#C99874"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M77 27C81 26 86 27 89 29M76 33C81 32 86 33 89 35"
-                  stroke="#C99874"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                />
-                {/* 中式白瓷大勺柄 */}
-                <path
-                  d="M47 28L85 18C88.5 17 90.5 21 87.2 22.8L49 35"
-                  fill="#FDF1E8"
-                  stroke="#C8643B"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                {/* 压在勺柄上的大拇指 */}
-                <path
-                  d="M68 21C71 17 78 16 83 19C85 20.5 84 24 80 25L69 26C66.5 26 66 23 68 21Z"
-                  fill="#FDE8D7"
-                  stroke="#C99874"
-                  strokeWidth="1.4"
-                />
-                {/* 大勺勺肚 */}
-                <ellipse cx="30" cy="33" rx="20" ry="12.5" fill="#FFFFFF" stroke="#C8643B" strokeWidth="1.9" />
-                <ellipse
-                  cx="30"
-                  cy="33"
-                  rx="14.5"
-                  ry="8"
-                  fill="#E99A68"
-                  fillOpacity="0.32"
-                  stroke="#E99A68"
-                  strokeWidth="1.1"
-                  strokeDasharray="2.2 2"
-                />
-                {/* 底部真实尺寸标尺 */}
-                <path d="M10 53H50M10 50V56M50 50V56" stroke="#C8643B" strokeWidth="1.2" strokeLinecap="round" />
-                <text x="30" y="64" textAnchor="middle" fontSize="8" fill="#A45D41" fontWeight="700">
-                  宽约 4.5cm
-                </text>
-              </svg>
-              <div>
-                <div className="text-[11.5px] font-bold text-[#42483F]">1 大勺（手持白瓷勺）</div>
-                <div className="zf-num text-[10.5px] font-bold text-[#C8643B] mt-0.5">
-                  约 15ml · 酱料约 12–15g
-                </div>
-                <div className="text-[9.5px] text-[#8A9185] mt-0.5 leading-snug">
-                  喝汤白瓷勺盛八九分满，1 大勺 ≈ 3 小勺
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 第二行第 3 项：家用小饭碗量具参考 */}
-          <div className="bg-white rounded-[14px] px-3 py-2.5 border border-[#E8EFE3] flex items-center gap-3 shadow-[0_2px_8px_rgba(66,72,63,0.03)]">
-            <svg viewBox="0 0 76 54" className="w-[64px] h-[46px] shrink-0" fill="none" aria-hidden="true">
-              <ellipse cx="38" cy="46" rx="22" ry="4" fill="#E8EFE3" />
-              {/* 八分满水位/米饭虚线 */}
-              <path
-                d="M15 22C22 16 54 16 61 22"
-                fill="#91A982"
-                fillOpacity="0.22"
-                stroke="#6E8760"
-                strokeWidth="1.3"
-                strokeDasharray="2.5 2"
-              />
-              {/* 碗身 */}
-              <path
-                d="M11 22H65C64 34 55 41 38 41C21 41 12 34 11 22Z"
-                fill="#FAFAF6"
-                stroke="#5B7350"
-                strokeWidth="1.9"
-                strokeLinejoin="round"
-              />
-              {/* 碗身青釉花纹线 */}
-              <path d="M18 28.5H58" stroke="#E99A68" strokeWidth="1.4" strokeOpacity="0.65" strokeLinecap="round" />
-              {/* 碗足 */}
-              <path d="M28 41L26.5 46H49.5L48 41" stroke="#5B7350" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              {/* 口径标尺 */}
-              <path d="M11 10H65M11 7.5V12.5M65 7.5V12.5" stroke="#91A982" strokeWidth="1.1" strokeLinecap="round" />
-              <text x="38" y="8" textAnchor="middle" fontSize="6.8" fill="#5B7350" fontWeight="700">
-                约 11.5cm
-              </text>
-            </svg>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[12px] font-bold text-[#42483F]">1 家用小饭碗</span>
-                <span className="zf-num text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350]">
-                  约 200–250ml
+      {/* 量具高清实拍大图预览弹层 */}
+      {previewItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-[#42483F]/55 backdrop-blur-[2px] animate-zf-fade"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            ref={previewDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${previewItem.title} ${previewItem.spec}`}
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[330px] bg-[#FAFAF6] rounded-[24px] border border-[#E8EFE3] shadow-2xl p-4 space-y-3 animate-zf-pop outline-none"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[15px] font-bold text-[#42483F]">
+                  {previewItem.title}
+                </span>
+                <span
+                  className={`zf-num text-[11.5px] font-bold px-2.5 py-0.5 rounded-full ${previewItem.badgeBg} ${previewItem.accentText}`}
+                >
+                  {previewItem.spec}
                 </span>
               </div>
-              <p className="text-[10px] text-[#687063] mt-0.5 leading-snug">
-                普通四寸半饭碗八分满：炖汤加 1 碗清水约 220ml，盛 1 碗熟米饭约 150g
-              </p>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                aria-label="关闭大图预览"
+                className="w-8 h-8 rounded-full bg-white border border-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="w-full aspect-square rounded-[18px] bg-white border border-[#E8EFE3] overflow-hidden flex items-center justify-center p-3">
+              <img
+                src={previewItem.src}
+                alt={`${previewItem.title} ${previewItem.spec}`}
+                className="w-full h-full object-contain"
+              />
             </div>
           </div>
         </div>
@@ -743,10 +708,8 @@ export const MeasureVisual: React.FC<MeasureVisualProps> = ({
         <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] leading-snug">
           <span className="font-semibold text-[#42483F]">{comparisonCaption}</span>
           <span className="text-[#8A9185]">·</span>
-          <span className="zf-num font-medium text-[#6E8760]">{info.referenceText}</span>
+          <span className="zf-num font-medium text-[#526A46]">{info.referenceText}</span>
         </div>
-
-        <p className="text-[10px] leading-snug text-[#8A9185]">{info.unitExplain}</p>
       </div>
     </div>
   );

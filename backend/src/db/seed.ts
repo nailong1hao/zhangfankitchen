@@ -118,7 +118,7 @@ const DEMO_LIKES: FavoriteBucket = {
   mealPlans: [],
 };
 
-const CURRENT_CATALOG_VERSION = '3';
+const CURRENT_CATALOG_VERSION = '6';
 
 const FALLBACK_DM_THREADS: DirectMessageThread[] = [
   {
@@ -235,12 +235,40 @@ export function seedStarterDirectMessages(db: SqlDb, userId: string): void {
   }
 }
 
+export function seedStarterUserFollows(db: SqlDb, userId: string): void {
+  const existing = db
+    .prepare('SELECT COUNT(*) AS c FROM user_follows WHERE user_id = ?;')
+    .get(userId) as { c: number } | undefined;
+  if (Number(existing?.c ?? 0) > 0) return;
+
+  const catalog = getSeedCatalog();
+  const stmt = db.prepare(
+    'INSERT OR IGNORE INTO user_follows (user_id, target_author_id, created_at) VALUES (?, ?, ?);'
+  );
+  const now = nowIso();
+  for (const post of catalog.INITIAL_POSTS) {
+    if (post.isFollowed && post.authorId) {
+      stmt.run(userId, post.authorId, now);
+    }
+  }
+}
+
 function syncSystemIngredients(db: SqlDb, catalog: SeedCatalog): void {
   const ingStmt = db.prepare(
-    `INSERT OR REPLACE INTO ingredients (
+    `INSERT INTO ingredients (
       id, user_id, name, category, emoji, default_shelf_days, unit,
       nutrition_hint, related_recipe_ids_json, is_custom, sort_order
-    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 0, ?);`
+    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      category = excluded.category,
+      emoji = excluded.emoji,
+      default_shelf_days = excluded.default_shelf_days,
+      unit = excluded.unit,
+      nutrition_hint = excluded.nutrition_hint,
+      related_recipe_ids_json = excluded.related_recipe_ids_json,
+      sort_order = excluded.sort_order
+    WHERE ingredients.user_id IS NULL;`
   );
   catalog.INITIAL_INGREDIENTS.forEach((item, idx) => {
     ingStmt.run(
@@ -259,12 +287,33 @@ function syncSystemIngredients(db: SqlDb, catalog: SeedCatalog): void {
 
 function syncSystemRecipes(db: SqlDb, catalog: SeedCatalog): void {
   const recipeStmt = db.prepare(
-    `INSERT OR REPLACE INTO recipes (
+    `INSERT INTO recipes (
       id, name, subtitle, art, calories, protein, carbs, fat,
       cook_time, difficulty, cook_method, audience_json, flavors_json,
       spice_level, moods_json, base_servings, tags_json, likes, cooked_count,
       is_seasonal, city, chef_tip, sort_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      subtitle = excluded.subtitle,
+      art = excluded.art,
+      calories = excluded.calories,
+      protein = excluded.protein,
+      carbs = excluded.carbs,
+      fat = excluded.fat,
+      cook_time = excluded.cook_time,
+      difficulty = excluded.difficulty,
+      cook_method = excluded.cook_method,
+      audience_json = excluded.audience_json,
+      flavors_json = excluded.flavors_json,
+      spice_level = excluded.spice_level,
+      moods_json = excluded.moods_json,
+      base_servings = excluded.base_servings,
+      tags_json = excluded.tags_json,
+      is_seasonal = excluded.is_seasonal,
+      city = excluded.city,
+      chef_tip = excluded.chef_tip,
+      sort_order = excluded.sort_order;`
   );
   const delIngStmt = db.prepare('DELETE FROM recipe_ingredients WHERE recipe_id = ?;');
   const delStepStmt = db.prepare('DELETE FROM recipe_steps WHERE recipe_id = ?;');
@@ -342,11 +391,28 @@ function syncSystemRecipes(db: SqlDb, catalog: SeedCatalog): void {
 
 function syncSystemCreatives(db: SqlDb, catalog: SeedCatalog): void {
   const crStmt = db.prepare(
-    `INSERT OR REPLACE INTO creatives (
+    `INSERT INTO creatives (
       id, created_by_user_id, category, sub_category, title, author, author_avatar, summary,
       ingredients_json, steps_json, art, is_paid, price,
       likes, learners, tags_json, recipe_id, video_url, sort_order
-    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+    ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      category = excluded.category,
+      sub_category = excluded.sub_category,
+      title = excluded.title,
+      author = excluded.author,
+      author_avatar = excluded.author_avatar,
+      summary = excluded.summary,
+      ingredients_json = excluded.ingredients_json,
+      steps_json = excluded.steps_json,
+      art = excluded.art,
+      is_paid = excluded.is_paid,
+      price = excluded.price,
+      tags_json = excluded.tags_json,
+      recipe_id = excluded.recipe_id,
+      video_url = excluded.video_url,
+      sort_order = excluded.sort_order
+    WHERE creatives.created_by_user_id IS NULL;`
   );
   catalog.INITIAL_CREATIVES.forEach((c, idx) => {
     crStmt.run(
@@ -372,6 +438,41 @@ function syncSystemCreatives(db: SqlDb, catalog: SeedCatalog): void {
   });
 }
 
+function syncSystemRecipeVideos(db: SqlDb, catalog: SeedCatalog): void {
+  const videoStmt = db.prepare(
+    `INSERT INTO recipe_videos (
+      id, recipe_id, title, kind, url, bvid, source_repo,
+      author, duration_label, tags_json, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      recipe_id = excluded.recipe_id,
+      title = excluded.title,
+      kind = excluded.kind,
+      url = excluded.url,
+      bvid = excluded.bvid,
+      source_repo = excluded.source_repo,
+      author = excluded.author,
+      duration_label = excluded.duration_label,
+      tags_json = excluded.tags_json,
+      sort_order = excluded.sort_order;`
+  );
+  catalog.RECIPE_VIDEO_CATALOG.forEach((v, idx) => {
+    videoStmt.run(
+      v.id,
+      v.recipeId,
+      v.title,
+      v.kind,
+      v.url,
+      v.bvid ?? null,
+      v.sourceRepo,
+      v.author,
+      v.durationLabel,
+      JSON.stringify(v.tags ?? []),
+      idx
+    );
+  });
+}
+
 export function seedCatalogAndDemoIfNeeded(db: SqlDb): boolean {
   const seededRow = db
     .prepare("SELECT value FROM app_meta WHERE key = 'catalog_seeded' LIMIT 1;")
@@ -382,9 +483,20 @@ export function seedCatalogAndDemoIfNeeded(db: SqlDb): boolean {
     const demoExists = db
       .prepare("SELECT id FROM users WHERE username = 'demo' LIMIT 1;")
       .get() as { id: string } | undefined;
-    if (!demoExists) {
-      createDemoUser(db);
-      changed = true;
+    if (!demoExists && config.enableDemoLogin) {
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        createDemoUser(db);
+        db.exec('COMMIT;');
+        changed = true;
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK;');
+        } catch {
+          // ignore
+        }
+        throw err;
+      }
     }
 
     const versionRow = db
@@ -399,20 +511,31 @@ export function seedCatalogAndDemoIfNeeded(db: SqlDb): boolean {
         syncSystemRecipes(db, catalog);
         syncSystemCreatives(db, catalog);
 
-        // 同步系统挑战赛文案与奖品（保留参与人数/点赞数与用户自建挑战）
+        // 同步系统挑战赛文案、规则与奖品（保留参与人数/点赞数与用户自建挑战）
         const updChallengeStmt = db.prepare(
-          'UPDATE challenges SET description = ?, prizes_json = ? WHERE id = ? AND created_by_user_id IS NULL;'
+          'UPDATE challenges SET description = ?, rules = ?, prizes_json = ? WHERE id = ? AND created_by_user_id IS NULL;'
         );
         for (const ch of catalog.INITIAL_CHALLENGES) {
-          updChallengeStmt.run(ch.description, JSON.stringify(ch.prizes ?? []), ch.id);
+          updChallengeStmt.run(ch.description, ch.rules, JSON.stringify(ch.prizes ?? []), ch.id);
         }
 
-        // 同步系统预设社区帖激励文案（保留点赞与评论）
+        // 同步系统预设餐厅名称等中文文案（保留用户自建餐厅）
+        const updRestStmt = db.prepare(
+          'UPDATE restaurants SET name = ?, highlight = ? WHERE id = ? AND created_by_user_id IS NULL;'
+        );
+        for (const r of catalog.INITIAL_RESTAURANTS) {
+          updRestStmt.run(r.name, r.highlight, r.id);
+        }
+
+        // 同步系统视频目录（补齐全部 16 道菜谱对应教学视频与最新中文标签）
+        syncSystemRecipeVideos(db, catalog);
+
+        // 同步系统预设社区帖文案与激励徽章（保留点赞与评论）
         const updPostBadgeStmt = db.prepare(
-          'UPDATE community_posts SET encouragement_badge = ? WHERE id = ?;'
+          'UPDATE community_posts SET content = ?, encouragement_badge = ? WHERE id = ?;'
         );
         for (const p of catalog.INITIAL_POSTS) {
-          updPostBadgeStmt.run(p.encouragementBadge ?? null, p.id);
+          updPostBadgeStmt.run(p.content, p.encouragementBadge ?? null, p.id);
         }
 
         // 为已有打卡记录回填心情标识与标签
@@ -437,12 +560,13 @@ export function seedCatalogAndDemoIfNeeded(db: SqlDb): boolean {
            WHERE mood_id IS NULL OR mood_id = '';`
         ).run();
 
-        // 为所有已有真实用户补齐初始私信会话
+        // 为所有已有真实用户补齐初始私信会话与默认关注列表
         const users = db
           .prepare("SELECT id FROM users WHERE password_hash != '!locked-npc';")
           .all() as Array<{ id: string }>;
         for (const u of users) {
           seedStarterDirectMessages(db, String(u.id));
+          seedStarterUserFollows(db, String(u.id));
         }
 
         db.prepare(
@@ -473,27 +597,7 @@ export function seedCatalogAndDemoIfNeeded(db: SqlDb): boolean {
     syncSystemRecipes(db, catalog);
 
     // 3. 视频目录
-    const videoStmt = db.prepare(
-      `INSERT OR REPLACE INTO recipe_videos (
-        id, recipe_id, title, kind, url, bvid, source_repo,
-        author, duration_label, tags_json, sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
-    );
-    catalog.RECIPE_VIDEO_CATALOG.forEach((v, idx) => {
-      videoStmt.run(
-        v.id,
-        v.recipeId,
-        v.title,
-        v.kind,
-        v.url,
-        v.bvid ?? null,
-        v.sourceRepo,
-        v.author,
-        v.durationLabel,
-        JSON.stringify(v.tags ?? []),
-        idx
-      );
-    });
+    syncSystemRecipeVideos(db, catalog);
 
     // 4. 挑战赛
     const chStmt = db.prepare(
@@ -609,7 +713,9 @@ export function seedCatalogAndDemoIfNeeded(db: SqlDb): boolean {
     });
 
     // 8. 演示账号 demo / 123456 (onboarded: true)
-    createDemoUser(db);
+    if (config.enableDemoLogin) {
+      createDemoUser(db);
+    }
 
     db.prepare(
       "INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES ('catalog_seeded', '1', ?);"
@@ -826,8 +932,9 @@ export function seedUserStarterData(
     );
   }
 
-  // Starter direct messages (私信)
+  // Starter direct messages (私信) & default follows
   seedStarterDirectMessages(db, userId);
+  seedStarterUserFollows(db, userId);
 
   // Demo extras: check-ins, drafts, challenge joins, favorites/likes
   if (options.isDemo) {
@@ -896,6 +1003,45 @@ export function seedUserStarterData(
 }
 
 export function resetUserPersonalData(db: SqlDb, userId: string, username: string): void {
+  // 重置前先回退该用户对公共表的参与/解锁/点赞计数，防止反复重置刷高统计
+  const joinedChallenges = db
+    .prepare('SELECT challenge_id FROM challenge_joins WHERE user_id = ?;')
+    .all(userId) as Array<{ challenge_id: string }>;
+  const decChallengeParticipants = db.prepare(
+    'UPDATE challenges SET participants = MAX(0, participants - 1) WHERE id = ?;'
+  );
+  for (const row of joinedChallenges) {
+    decChallengeParticipants.run(String(row.challenge_id));
+  }
+
+  const unlockedCreatives = db
+    .prepare('SELECT creative_id FROM creative_unlocks WHERE user_id = ?;')
+    .all(userId) as Array<{ creative_id: string }>;
+  const decCreativeLearners = db.prepare(
+    'UPDATE creatives SET learners = MAX(0, learners - 1) WHERE id = ?;'
+  );
+  for (const row of unlockedCreatives) {
+    decCreativeLearners.run(String(row.creative_id));
+  }
+
+  const likedRows = db
+    .prepare("SELECT category, target_id FROM favorites_likes WHERE user_id = ? AND kind = 'like';")
+    .all(userId) as Array<{ category: string; target_id: string }>;
+  const decPostLikes = db.prepare('UPDATE community_posts SET likes = MAX(0, likes - 1) WHERE id = ?;');
+  const decRecipeLikes = db.prepare('UPDATE recipes SET likes = MAX(0, likes - 1) WHERE id = ?;');
+  const decChallengeLikes = db.prepare('UPDATE challenges SET likes = MAX(0, likes - 1) WHERE id = ?;');
+  const decSeasonalLikes = db.prepare(
+    'UPDATE seasonal_dishes SET likes = MAX(0, likes - 1) WHERE id = ?;'
+  );
+  for (const row of likedRows) {
+    const cat = String(row.category);
+    const tid = String(row.target_id);
+    if (cat === 'notes') decPostLikes.run(tid);
+    else if (cat === 'recipes') decRecipeLikes.run(tid);
+    else if (cat === 'challenges') decChallengeLikes.run(tid);
+    else if (cat === 'seasonal') decSeasonalLikes.run(tid);
+  }
+
   const userTables = [
     'user_profiles',
     'fridge_items',
@@ -914,6 +1060,7 @@ export function resetUserPersonalData(db: SqlDb, userId: string, username: strin
     'chat_messages',
     'notifications',
     'direct_messages',
+    'user_follows',
   ];
   for (const tbl of userTables) {
     db.prepare(`DELETE FROM ${tbl} WHERE user_id = ?;`).run(userId);
@@ -927,4 +1074,20 @@ export function resetUserPersonalData(db: SqlDb, userId: string, username: strin
     onboarded: isDemo,
     isDemo,
   });
+
+  // 演示账号重新种回默认参与/点赞后补回对应计数，保证反复重置幂等不漂移
+  if (isDemo) {
+    const incChallengeParticipants = db.prepare(
+      'UPDATE challenges SET participants = participants + 1 WHERE id = ?;'
+    );
+    for (const ch of catalog.INITIAL_CHALLENGES.filter((c) => c.joined)) {
+      incChallengeParticipants.run(ch.id);
+    }
+    const incPostLikes = db.prepare('UPDATE community_posts SET likes = likes + 1 WHERE id = ?;');
+    const incRecipeLikes = db.prepare('UPDATE recipes SET likes = likes + 1 WHERE id = ?;');
+    const incChallengeLikes = db.prepare('UPDATE challenges SET likes = likes + 1 WHERE id = ?;');
+    for (const id of DEMO_LIKES.notes) incPostLikes.run(id);
+    for (const id of DEMO_LIKES.recipes) incRecipeLikes.run(id);
+    for (const id of DEMO_LIKES.challenges) incChallengeLikes.run(id);
+  }
 }

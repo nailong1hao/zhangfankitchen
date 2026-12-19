@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Camera, FileText, Hash, ImagePlus, Trash2, Trophy } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { readAndCompressImage } from '../../utils/imageUpload';
 import { SubPageHeader } from '../common/SubPageHeader';
 import type { DraftItem, FoodArtKind } from '../../types';
@@ -48,6 +49,13 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
   const [imageUrl, setImageUrl] = useState<string>('');
   const [recipeId, setRecipeId] = useState<string>('');
   const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const dialogRef = useDialogAccessibility<HTMLDivElement>({
+    open,
+    onClose,
+    disableEscapeClose: submitting,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -133,21 +141,27 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
       showToast('先写点标题、感受或上传配图再存草稿吧', 'warning');
       return;
     }
-    saveDraft({
+    void saveDraft({
       title: title.trim() || '未命名做饭灵感',
       content: content.trim() || '记录下今天想尝试的一道菜。',
       tags: selectedTags.length > 0 ? selectedTags : ['#掌饭打卡'],
       art,
       imageUrl: imageUrl || undefined,
       challengeId: activeChallengeId,
-    });
-    if (initialDraft) {
-      deleteDraft(initialDraft.id);
-    }
-    onClose();
+    })
+      .then(() => {
+        if (initialDraft) {
+          void deleteDraft(initialDraft.id).catch(() => {});
+        }
+        onClose();
+      })
+      .catch(() => {
+        // 保存失败保留当前编辑内容，错误提示由 AppContext 统一处理
+      });
   };
 
-  const handlePublish = () => {
+  const handlePublish = async () => {
+    if (submitting || uploading) return;
     if (!imageUrl) {
       showToast('请先从相册上传一张美食照片作为作品配图', 'warning');
       return;
@@ -160,20 +174,29 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
       showToast('写两句做饭感受，翻车记录同样欢迎分享', 'warning');
       return;
     }
-    addPost({
-      title: title.trim(),
-      content: content.trim(),
-      tags: selectedTags.length > 0 ? selectedTags : ['#掌饭打卡'],
-      art,
-      imageUrl,
-      recipeId: recipeId || undefined,
-      challengeId: activeChallengeId,
-    });
-    if (initialDraft) {
-      deleteDraft(initialDraft.id);
+    setSubmitting(true);
+    try {
+      await Promise.resolve(
+        addPost({
+          title: title.trim(),
+          content: content.trim(),
+          tags: selectedTags.length > 0 ? selectedTags : ['#掌饭打卡'],
+          art,
+          imageUrl,
+          recipeId: recipeId || undefined,
+          challengeId: activeChallengeId,
+        })
+      );
+      if (initialDraft) {
+        void deleteDraft(initialDraft.id).catch(() => {});
+      }
+      onPublished?.();
+      onClose();
+    } catch {
+      // 发布失败保留草稿与当前编辑内容，便于重试
+    } finally {
+      setSubmitting(false);
     }
-    onPublished?.();
-    onClose();
   };
 
   const headerTitle = challengeContext
@@ -185,15 +208,19 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
-      onClick={onClose}
+      onClick={submitting ? undefined : onClose}
     >
       <div
-        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={headerTitle}
+        tabIndex={-1}
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl outline-none overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <SubPageHeader
           title={headerTitle}
-          subtitle="鼓励不攀比，记录认真完成的每一餐"
           onBack={onClose}
           rightSlot={
             <button
@@ -209,20 +236,11 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
 
         {/* 内容滚动区 */}
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 no-scrollbar">
-          {/* 参赛通道专属横幅 或 鼓励不攀比提示条 */}
-          {challengeContext ? (
-            <div className="px-3.5 py-3 rounded-[18px] bg-[#FDF1E8] border border-[#E99A68]/40 text-[#A45D41] text-[12px] leading-relaxed flex items-start gap-2.5">
-              <Trophy className="w-4 h-4 shrink-0 mt-0.5 text-[#D88246]" />
-              <div>
-                <div className="font-bold">正在参赛：{challengeContext.title}</div>
-                <div className="text-[11px] opacity-90 mt-0.5">
-                  通过此通道发布作品即视为参赛成功，按帖子点赞量实时排名。
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="px-3.5 py-2.5 rounded-[16px] bg-[#E8EFE3]/75 border border-[#91A982]/25 text-[#5B7350] text-[12px] leading-relaxed">
-              不比摆盘不攀比，无论成功或小翻车，每一顿认真完成的饭菜都值得被记录。
+          {/* 参赛通道横幅 */}
+          {challengeContext && (
+            <div className="px-3.5 py-2.5 rounded-[18px] bg-[#FDF1E8] border border-[#E99A68]/40 text-[#9A4A20] text-[12px] font-bold flex items-center gap-2">
+              <Trophy className="w-4 h-4 shrink-0 text-[#B55B27]" />
+              <span className="truncate">正在参赛：{challengeContext.title}</span>
             </div>
           )}
 
@@ -280,10 +298,7 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                   <ImagePlus className="w-5 h-5" />
                 </div>
                 <div className="text-[13px] font-bold text-[#42483F]">
-                  {uploading ? '正在压缩并读取照片…' : '点击从相册上传美食实拍图'}
-                </div>
-                <div className="text-[11px] text-[#8A9185]">
-                  支持 JPG / PNG / WebP，本地相册直选，自动适配画幅
+                  {uploading ? '正在处理照片…' : '点击上传美食实拍图'}
                 </div>
               </button>
             )}
@@ -292,10 +307,14 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
           {/* 标题与正文卡片 */}
           <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3.5">
             <div>
-              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1.5">
+              <label
+                htmlFor="zf-publish-title"
+                className="block text-[12.5px] font-bold text-[#42483F] mb-1.5"
+              >
                 作品标题 *
               </label>
               <input
+                id="zf-publish-title"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -305,30 +324,38 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
                     ? '例如：我的参赛作品——香浓热乎的秋日炖菜'
                     : '例如：第一次做番茄炒蛋居然没糊锅'
                 }
-                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13.5px] text-[#42483F] placeholder:text-[#8A9185] outline-none"
+                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13.5px] text-[#42483F] placeholder:text-[#616A5D] outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[12.5px] font-bold text-[#42483F] mb-1.5">
+              <label
+                htmlFor="zf-publish-content"
+                className="block text-[12.5px] font-bold text-[#42483F] mb-1.5"
+              >
                 下厨记录与心得 *
               </label>
               <textarea
+                id="zf-publish-content"
                 rows={4}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 maxLength={240}
                 placeholder="记录火候心得、味道惊喜，或邀请饭搭子一起支招…"
-                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] placeholder:text-[#8A9185] leading-relaxed resize-none outline-none"
+                className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] placeholder:text-[#616A5D] leading-relaxed resize-none outline-none"
               />
             </div>
 
             <div>
-              <label className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#42483F] mb-1.5">
+              <label
+                htmlFor="zf-publish-recipe"
+                className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#42483F] mb-1.5"
+              >
                 <BookOpen className="w-3.5 h-3.5 text-[#91A982]" />
                 <span>关联同款食谱（可选）</span>
               </label>
               <select
+                id="zf-publish-recipe"
                 value={recipeId}
                 onChange={(e) => handleSelectRecipe(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] outline-none"
@@ -414,11 +441,15 @@ export const PublishPostModal: React.FC<PublishPostModalProps> = ({
         <div className="px-4 py-3.5 border-t border-[#E8EFE3] bg-[#FAFAF6] shrink-0 pb-safe">
           <button
             type="button"
-            onClick={handlePublish}
-            disabled={uploading}
-            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] active:scale-[0.99] text-white text-[14px] font-bold cursor-pointer transition-all shadow-[0_6px_18px_rgba(145,169,130,0.28)] disabled:opacity-50"
+            onClick={() => void handlePublish()}
+            disabled={uploading || submitting}
+            className="w-full py-3 rounded-full bg-[#5B7350] hover:bg-[#4B6141] active:scale-[0.99] text-white text-[14px] font-bold cursor-pointer transition-all shadow-[0_6px_18px_rgba(91,115,80,0.28)] disabled:opacity-50"
           >
-            {challengeContext ? '发布帖子并参加大赛' : '发布厨房作品'}
+            {submitting
+              ? '正在发布作品…'
+              : challengeContext
+                ? '发布帖子并参加大赛'
+                : '发布厨房作品'}
           </button>
         </div>
       </div>

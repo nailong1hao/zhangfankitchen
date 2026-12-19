@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { FoodArt } from '../FoodArt';
 import { SubPageHeader } from '../common/SubPageHeader';
 import type { CommunityPost } from '../../types';
@@ -48,16 +49,29 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
   const [commentText, setCommentText] = useState('');
   const [flowerSent, setFlowerSent] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [coverError, setCoverError] = useState(false);
+
+  const post: CommunityPost | undefined = postId
+    ? posts.find((p) => p.id === postId)
+    : undefined;
+
+  const dialogRef = useDialogAccessibility<HTMLDivElement>({
+    open: Boolean(post),
+    onClose: () => {
+      if (confirmDelete) {
+        setConfirmDelete(false);
+      } else {
+        onClose();
+      }
+    },
+  });
 
   useEffect(() => {
     setCommentText('');
     setFlowerSent(false);
     setConfirmDelete(false);
+    setCoverError(false);
   }, [postId]);
-
-  const post: CommunityPost | undefined = postId
-    ? posts.find((p) => p.id === postId)
-    : undefined;
 
   if (!post) return null;
 
@@ -68,13 +82,15 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
   const handleSendComment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentText.trim()) return;
-    addPostComment(post.id, commentText);
-    setCommentText('');
+    const text = commentText;
+    void addPostComment(post.id, text)
+      .then(() => setCommentText((cur) => (cur === text ? '' : cur)))
+      .catch(() => {});
   };
 
   const handleSendFlower = () => {
     if (!liked) {
-      toggleLike('notes', post.id);
+      void toggleLike('notes', post.id).catch(() => {});
     }
     setFlowerSent(true);
     showToast('已送出温暖鼓励，厨艺加油 +1', 'success');
@@ -91,7 +107,12 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl relative"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`作品详情：${post.title}`}
+        tabIndex={-1}
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl relative outline-none overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <SubPageHeader
@@ -140,12 +161,13 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
 
         {/* 内容滚动区 */}
         <div className="flex-1 overflow-y-auto no-scrollbar">
-          {/* 封面图（全宽沉浸式展示） */}
+          {/* 封面图（全宽沉浸式展示，加载失败平滑回退 FoodArt 品牌占位） */}
           <div className="relative bg-[#E8EFE3]">
-            {post.imageUrl ? (
+            {post.imageUrl && !coverError ? (
               <img
                 src={post.imageUrl}
                 alt={post.title}
+                onError={() => setCoverError(true)}
                 className="w-full max-h-[340px] object-cover block"
               />
             ) : (
@@ -247,8 +269,8 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
                   <div className="text-[13.5px] font-bold truncate mt-0.5 text-[#42483F]">
                     {linkedRecipe.name}
                   </div>
-                  <div className="text-[11px] text-[#8A9185] zf-num mt-0.5">
-                    {linkedRecipe.cookTime} 分钟 · {linkedRecipe.difficulty} · {linkedRecipe.calories} kcal
+                  <div className="text-[11px] text-[#616A5D] zf-num mt-0.5">
+                    {linkedRecipe.cookTime} 分钟 · {linkedRecipe.difficulty} · {linkedRecipe.calories} 千卡
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-[#91A982] shrink-0" />
@@ -259,7 +281,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => toggleLike('notes', post.id)}
+                onClick={() => void toggleLike('notes', post.id).catch(() => {})}
                 className={`py-2.5 rounded-full text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-num transition-colors border ${
                   liked
                     ? 'bg-[#FDF1E8] text-[#D88246] border-[#E99A68]/50'
@@ -272,7 +294,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => toggleFavorite('notes', post.id)}
+                onClick={() => void toggleFavorite('notes', post.id).catch(() => {})}
                 className={`py-2.5 rounded-full text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors border ${
                   favorited
                     ? 'bg-[#E8EFE3] text-[#5B7350] border-[#91A982]/60'
@@ -371,6 +393,9 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
             onClick={() => setConfirmDelete(false)}
           >
             <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="确认删除作品"
               className="w-full max-w-[310px] bg-[#FAFAF6] rounded-[24px] p-5 border border-[#E8EFE3] shadow-2xl text-center space-y-3"
               onClick={(e) => e.stopPropagation()}
             >
@@ -389,7 +414,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    deletePost(post.id);
+                    void deletePost(post.id).catch(() => {});
                     setConfirmDelete(false);
                     onClose();
                   }}

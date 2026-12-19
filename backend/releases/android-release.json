@@ -1,0 +1,10 @@
+{
+  "versionCode": 5,
+  "versionName": "1.1.3",
+  "downloadUrl": "/downloads/zhangfan-latest.apk",
+  "sha256": "6c1b70448f085140845f8c7423e7c6d4a87e4e0fdc8028284250ca844eda0a8e",
+  "sizeBytes": 31155857,
+  "releaseNotes": "1. 教学页仅保留干净的教学视频，隔空手势真控暂停、继续、快进/后退 10 秒与音量 ±10%\n2. 退出教程后手势摄像头窗口自动彻底消失\n3. 语音播报升级为自然中文神经女声并优化本地兜底音色",
+  "forceUpdate": false,
+  "publishedAt": "2026-12-17T13:49:47.890Z"
+}

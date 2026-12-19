@@ -130,14 +130,29 @@ export const DirectMessagesPage: React.FC<DirectMessagesPageProps> = ({ initialP
 
   const handleSend = async (textOverride?: string) => {
     if (!selectedPeer) return;
-    const text = (textOverride ?? draftText).trim();
+    const rawText = textOverride ?? inputRef.current?.value ?? draftText;
+    const text = rawText.trim();
     if (!text || sending) return;
     setSending(true);
     if (!textOverride) {
       setDraftText('');
+      if (inputRef.current) {
+        inputRef.current.value = '';
+      }
     }
     try {
       await sendDirectMessage(selectedPeer, text, activeThread?.peerAvatar);
+    } catch {
+      // 发送失败：把刚才清空的输入内容还回去，便于重试（错误提示由 AppContext 负责）
+      if (!textOverride) {
+        const currentValue = inputRef.current?.value ?? '';
+        if (!currentValue.trim()) {
+          setDraftText(rawText);
+          if (inputRef.current) {
+            inputRef.current.value = rawText;
+          }
+        }
+      }
     } finally {
       setSending(false);
       inputRef.current?.focus();
@@ -164,7 +179,6 @@ export const DirectMessagesPage: React.FC<DirectMessagesPageProps> = ({ initialP
       <div className="flex-1 min-h-0 flex flex-col bg-[#FAFAF6] overflow-hidden">
         <SubPageHeader
           title={selectedPeer}
-          subtitle="掌饭厨友私信 · 在线交流做饭心得"
           onBack={handleChatBack}
           rightSlot={
             enteredDirectly ? (
@@ -192,12 +206,6 @@ export const DirectMessagesPage: React.FC<DirectMessagesPageProps> = ({ initialP
 
         {/* 对话气泡滚动区 */}
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3.5 no-scrollbar">
-          <div className="flex justify-center">
-            <span className="px-3 py-1 rounded-full bg-[#E8EFE3]/75 text-[#687063] text-[11px]">
-              友善交流厨艺与味道，每一餐都值得被夸奖
-            </span>
-          </div>
-
           {messages.length === 0 ? (
             <div className="bg-white rounded-[22px] border border-[#E8EFE3] p-6 text-center space-y-2.5 shadow-[0_4px_16px_rgba(66,72,63,0.04)] mt-4">
               <div
@@ -280,19 +288,24 @@ export const DirectMessagesPage: React.FC<DirectMessagesPageProps> = ({ initialP
             <input
               ref={inputRef}
               type="text"
+              enterKeyHint="send"
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
+              onInput={(e) => setDraftText(e.currentTarget.value)}
+              onCompositionEnd={(e) => setDraftText(e.currentTarget.value)}
+              onBlur={(e) => setDraftText(e.currentTarget.value)}
               placeholder={`发私信给 ${selectedPeer}…`}
               maxLength={240}
-              className="flex-1 bg-white border border-[#E8EFE3] focus:border-[#91A982] rounded-full px-4 py-2.5 text-[13px] text-[#42483F] placeholder:text-[#8A9185] outline-none transition-colors"
+              className="flex-1 min-w-0 bg-white border border-[#E8EFE3] focus:border-[#91A982] rounded-full px-4 py-2.5 text-[13px] text-[#42483F] placeholder:text-[#8A9185] outline-none transition-colors"
             />
             <button
               type="submit"
-              disabled={!draftText.trim() || sending}
+              disabled={sending}
               aria-label="发送私信"
-              className="w-10 h-10 rounded-full bg-[#91A982] hover:bg-[#7F9870] active:scale-95 text-white flex items-center justify-center shrink-0 cursor-pointer transition-all disabled:opacity-40 shadow-[0_4px_12px_rgba(145,169,130,0.28)]"
+              className="h-10 px-3.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] active:scale-95 text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap cursor-pointer transition-all disabled:opacity-40 shadow-[0_4px_12px_rgba(145,169,130,0.28)]"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-3.5 h-3.5 shrink-0" />
+              <span>发送</span>
             </button>
           </form>
         </div>
@@ -347,7 +360,7 @@ export const DirectMessagesPage: React.FC<DirectMessagesPageProps> = ({ initialP
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-3.5 h-3.5 text-[#6E8760] shrink-0" />
             <span className="text-[11.5px] text-[#5B7350] truncate">
-              遇到想请教的食谱作者？一键发起 1 对 1 美食私信
+              发起厨友私信
             </span>
           </div>
           <button
@@ -433,14 +446,9 @@ export const DirectMessagesPage: React.FC<DirectMessagesPageProps> = ({ initialP
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <div>
-                <div className="text-[10px] font-bold tracking-widest uppercase text-[#6E8760]">
-                  NEW MESSAGE
-                </div>
-                <h3 className="text-[15.5px] font-bold text-[#42483F] mt-0.5">
-                  选择厨友发起私信
-                </h3>
-              </div>
+              <h3 className="text-[15.5px] font-bold text-[#42483F]">
+                选择厨友发起私信
+              </h3>
               <button
                 type="button"
                 onClick={() => setNewChatOpen(false)}

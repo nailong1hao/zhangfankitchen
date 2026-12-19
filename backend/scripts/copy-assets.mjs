@@ -9,7 +9,7 @@ const srcDbDir = path.join(backendRoot, 'src', 'db');
 const distDbDir = path.join(backendRoot, 'dist', 'db');
 
 fs.mkdirSync(distDbDir, { recursive: true });
-for (const file of ['schema.sql', 'seedCatalog.json']) {
+for (const file of ['seedCatalog.json']) {
   const srcFile = path.join(srcDbDir, file);
   if (fs.existsSync(srcFile)) {
     fs.copyFileSync(srcFile, path.join(distDbDir, file));

@@ -62,6 +62,7 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
 
 export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) => {
@@ -87,9 +88,37 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
   const [voiceFallbackOpen, setVoiceFallbackOpen] = useState(false);
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const initialSentRef = useRef(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const mountedRef = useRef(true);
+
+  const cleanupRecognition = (useAbort: boolean) => {
+    const rec = recognitionRef.current;
+    if (!rec) return;
+    recognitionRef.current = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try {
+      if (useAbort && typeof rec.abort === 'function') {
+        rec.abort();
+      } else {
+        rec.stop();
+      }
+    } catch {
+      // 忽略已停止或未启动实例抛出的异常
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cleanupRecognition(true);
+    };
+  }, []);
 
   const expiringCount = useMemo(
     () => fridgeItems.filter((f) => f.remainingDays <= 2).length,
@@ -107,6 +136,9 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
     if (!text || isThinking) return;
 
     setInput('');
+    if (inputRef.current) {
+      inputRef.current.value = '';
+    }
     setPhotoSheetOpen(false);
     setVoiceFallbackOpen(false);
     setShowQuickBar(false);
@@ -115,7 +147,9 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
     try {
       await sendAssistantMessage(text, imageLabel);
     } finally {
-      setIsThinking(false);
+      if (mountedRef.current) {
+        setIsThinking(false);
+      }
     }
   };
 
@@ -137,7 +171,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
 
   const handleVoiceToggle = () => {
     if (isListening && recognitionRef.current) {
-      recognitionRef.current.stop();
+      cleanupRecognition(false);
       setIsListening(false);
       return;
     }
@@ -155,12 +189,16 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
       return;
     }
 
+    // 启动新实例前先彻底清理旧实例，防止重复监听
+    cleanupRecognition(true);
+
     try {
       const rec = new SpeechRec();
       rec.lang = 'zh-CN';
       rec.interimResults = false;
       rec.maxAlternatives = 1;
       rec.onresult = (event) => {
+        if (!mountedRef.current || recognitionRef.current !== rec) return;
         const transcript = event.results?.[0]?.[0]?.transcript;
         if (transcript) {
           setInput(transcript);
@@ -168,19 +206,30 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
         }
       };
       rec.onerror = () => {
+        if (recognitionRef.current === rec) {
+          recognitionRef.current = null;
+        }
+        if (!mountedRef.current) return;
         setIsListening(false);
         setVoiceFallbackOpen(true);
         showToast('语音识别不可用，已打开一键语音演示句', 'info');
       };
       rec.onend = () => {
+        if (recognitionRef.current === rec) {
+          recognitionRef.current = null;
+        }
+        if (!mountedRef.current) return;
         setIsListening(false);
       };
       recognitionRef.current = rec;
       setIsListening(true);
       rec.start();
     } catch {
-      setIsListening(false);
-      setVoiceFallbackOpen(true);
+      cleanupRecognition(true);
+      if (mountedRef.current) {
+        setIsListening(false);
+        setVoiceFallbackOpen(true);
+      }
     }
   };
 
@@ -189,7 +238,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
       {/* 统一二级页顶栏（单一标准返回箭头） */}
       <SubPageHeader
         title="小厨助手"
-        subtitle={`${profile.city || '本地'}时令 · 冰箱 ${fridgeItems.length} 样食材随时陪伴`}
+        subtitle={`冰箱 ${fridgeItems.length} 样食材`}
         onBack={goBack}
         className="bg-[#E8EFE3]/80 border-[#DCE6D5]"
         rightSlot={
@@ -206,7 +255,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
             </button>
             <button
               type="button"
-              onClick={() => void clearChat()}
+              onClick={() => void clearChat().catch(() => {})}
               aria-label="重置对话"
               title="重置对话"
               className="w-8 h-8 rounded-full bg-white/85 hover:bg-white text-[#5D6659] flex items-center justify-center border border-[#91A982]/20 cursor-pointer"
@@ -250,9 +299,6 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
           <div className="text-[14.5px] font-bold text-[#42483F] mt-1">
             快来问问小厨吧！
           </div>
-          <p className="text-[11px] text-[#8A9185] mt-0.5">
-            点击上方小厨头像可切换厨师帽 / 人形形态
-          </p>
         </div>
 
         {/* 聊天消息列表 */}
@@ -326,7 +372,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
                               </span>
                               <span className="inline-flex items-center gap-0.5">
                                 <Flame className="w-3 h-3 text-[#E99A68]" />
-                                {rec.calories} kcal
+                                {rec.calories} 千卡
                               </span>
                             </div>
                             <div className="mt-1 flex items-center gap-1.5 flex-wrap">
@@ -466,11 +512,13 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
         onChange={handleUploadFile}
       />
 
-      {/* 底部输入栏（贴合 zhangfan-chef ChefChatPanel 风格） */}
+      {/* 底部输入栏 */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void sendMessage(input);
+          const liveText = (inputRef.current?.value ?? input).trim();
+          if (!liveText) return;
+          void sendMessage(liveText);
         }}
         className="shrink-0 px-3 py-2.5 pb-safe bg-white border-t border-[#E8EFE3] flex items-center gap-1.5"
       >
@@ -482,21 +530,38 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
           }}
           aria-label="拍照或传图识食材"
           title="拍照识食材"
-          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
             photoSheetOpen
               ? 'bg-[#E8EFE3] text-[#556B49]'
               : 'bg-[#FAFAF6] hover:bg-[#E8EFE3] text-[#5C6657]'
           }`}
         >
-          <ImageIcon className="w-[18px] h-[18px]" />
+          <ImageIcon className="w-[17px] h-[17px]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowQuickBar((v) => !v)}
+          aria-label="展开快捷问题"
+          title="快捷问题"
+          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+            showQuickBar ? 'bg-[#91A982] text-white' : 'bg-[#FAFAF6] hover:bg-[#E8EFE3] text-[#5C6657]'
+          }`}
+        >
+          <Plus className="w-4 h-4" />
         </button>
 
         <input
+          ref={inputRef}
           type="text"
+          enterKeyHint="send"
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onInput={(e) => setInput(e.currentTarget.value)}
+          onCompositionEnd={(e) => setInput(e.currentTarget.value)}
+          onBlur={(e) => setInput(e.currentTarget.value)}
           placeholder="问做菜技巧、冰箱余料搭配…"
-          className="flex-1 min-w-0 bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] rounded-full px-3.5 py-2 text-[13px] text-[#42483F] placeholder:text-[#8A9185] focus:outline-none transition-colors"
+          className="flex-1 min-w-0 bg-[#FAFAF6] border border-[#E8EFE3] focus:border-[#91A982] rounded-full px-3 py-2 text-[13px] text-[#42483F] placeholder:text-[#8A9185] focus:outline-none transition-colors"
         />
 
         <button
@@ -504,37 +569,24 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ initialPrompt }) =
           onClick={handleVoiceToggle}
           aria-label={isListening ? '停止语音输入' : '语音输入'}
           title="语音提问"
-          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
             isListening || voiceFallbackOpen
               ? 'bg-[#FDF1E8] text-[#E99A68]'
               : 'bg-[#FAFAF6] hover:bg-[#E8EFE3] text-[#5C6657]'
           }`}
         >
-          {isListening ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
+          {isListening ? <MicOff className="w-[17px] h-[17px]" /> : <Mic className="w-[17px] h-[17px]" />}
         </button>
 
-        {input.trim() ? (
-          <button
-            type="submit"
-            disabled={isThinking}
-            aria-label="发送消息"
-            className="w-9 h-9 rounded-full bg-[#E99A68] hover:bg-[#E08D58] disabled:opacity-45 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowQuickBar((v) => !v)}
-            aria-label="展开快捷问题"
-            title="快捷问题"
-            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-              showQuickBar ? 'bg-[#91A982] text-white' : 'bg-[#E8EFE3] text-[#42483F]'
-            }`}
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-        )}
+        <button
+          type="submit"
+          disabled={isThinking}
+          aria-label="发送消息"
+          className="h-9 px-3 rounded-full bg-[#E99A68] hover:bg-[#E08D58] active:scale-95 disabled:opacity-45 text-white text-[12px] font-bold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-all cursor-pointer shadow-[0_3px_10px_rgba(233,154,104,0.28)]"
+        >
+          <Send className="w-3.5 h-3.5 shrink-0" />
+          <span>发送</span>
+        </button>
       </form>
     </div>
   );

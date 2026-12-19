@@ -138,7 +138,7 @@ export function normalizeCheckInMood(input: {
 
 type Row = Record<string, unknown>;
 
-function safeJsonParse<T>(raw: unknown, fallback: T): T {
+export function safeJsonParse<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw) return fallback;
   try {
     return JSON.parse(raw) as T;
@@ -225,19 +225,19 @@ export function readUserProfile(db: SqlDb, userId: string): UserProfile {
   };
 }
 
-export function readUserThemePrefs(
-  db: SqlDb,
-  userId: string
-): { themeId?: ThemeId; uiStyleId?: UiStyleId } {
-  const row = db
-    .prepare('SELECT theme_id, ui_style_id FROM user_profiles WHERE user_id = ? LIMIT 1;')
-    .get(userId) as Row | undefined;
-
-  // 历史 SQLite 行若保留旧多主题值，统一归一化为单一奶油鼠尾草主题
+export function readUserThemePrefs(): { themeId: ThemeId; uiStyleId: UiStyleId } {
+  // 统一归一化为单一奶油鼠尾草主题，无需额外数据库查询
   return {
-    themeId: row ? 'chef-sage' : undefined,
-    uiStyleId: row ? 'chef' : undefined,
+    themeId: 'chef-sage',
+    uiStyleId: 'chef',
   };
+}
+
+export function readUserFollowedAuthorIds(db: SqlDb, userId: string): Set<string> {
+  const rows = db
+    .prepare('SELECT target_author_id FROM user_follows WHERE user_id = ?;')
+    .all(userId) as Row[];
+  return new Set(rows.map((r) => String(r.target_author_id)));
 }
 
 export function writeUserProfile(
@@ -524,9 +524,12 @@ export function readUserDirectMessages(
   return { threads, messages: allMessages, totalUnread };
 }
 
+// 登录/引导时下发的社区帖数量上限（帖子可能内嵌 data URL 大图，全量下发会拖慢首屏）
+const HYDRATE_POSTS_LIMIT = 200;
+
 export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
   const profile = readUserProfile(db, userId);
-  const { themeId, uiStyleId } = readUserThemePrefs(db, userId);
+  const { themeId, uiStyleId } = readUserThemePrefs();
 
   // Ingredients
   const customIngRows = db
@@ -670,6 +673,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     const id = String(row.id);
     const isPaid = Number(row.is_paid ?? 0) === 1;
     const createdByMe = row.created_by_user_id ? String(row.created_by_user_id) === userId : false;
+    const unlocked = !isPaid || unlockedSet.has(id) || createdByMe;
     return {
       id,
       category: String(row.category) as CreativeCategory,
@@ -678,17 +682,17 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
       author: String(row.author),
       authorAvatar: String(row.author_avatar),
       summary: String(row.summary),
-      ingredients: safeJsonParse<string[]>(row.ingredients_json, []),
-      steps: safeJsonParse<string[]>(row.steps_json, []),
+      ingredients: unlocked ? safeJsonParse<string[]>(row.ingredients_json, []) : [],
+      steps: unlocked ? safeJsonParse<string[]>(row.steps_json, []) : [],
       art: String(row.art) as FoodArtKind,
       isPaid,
       price: row.price !== null && row.price !== undefined ? Number(row.price) : undefined,
-      unlocked: !isPaid || unlockedSet.has(id) || createdByMe,
+      unlocked,
       likes: Number(row.likes ?? 0),
       learners: Number(row.learners ?? 0),
       tags: safeJsonParse<string[]>(row.tags_json, []),
       recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
-      videoUrl: row.video_url ? String(row.video_url) : undefined,
+      videoUrl: unlocked && row.video_url ? String(row.video_url) : undefined,
     };
   });
 
@@ -726,9 +730,20 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     recommendedBy: row.recommended_by ? String(row.recommended_by) : undefined,
   }));
 
-  // Community posts
+  // Community posts (isFollowed 按用户隔离，避免多账号全局串扰)
+  const followedAuthorIds = readUserFollowedAuthorIds(db, userId);
+  // 首屏/登录只下发最新 HYDRATE_POSTS_LIMIT 条社区帖（sort_order 越小越新），
+  // 同时始终带上本人发布、本人点赞/收藏过的帖子，保证「我的作品」「收藏/点赞」列表完整
   const posts: CommunityPost[] = (
-    db.prepare('SELECT * FROM community_posts ORDER BY sort_order ASC;').all() as Row[]
+    db
+      .prepare(
+        `SELECT * FROM community_posts
+          WHERE id IN (SELECT id FROM community_posts ORDER BY sort_order ASC LIMIT ?)
+             OR author_id = ?
+             OR id IN (SELECT target_id FROM favorites_likes WHERE user_id = ? AND category = 'notes')
+          ORDER BY sort_order ASC;`
+      )
+      .all(HYDRATE_POSTS_LIMIT, userId, userId) as Row[]
   ).map((row) => {
     const authorId = String(row.author_id);
     return {
@@ -736,7 +751,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
       author: String(row.author),
       authorId,
       authorAvatar: String(row.author_avatar),
-      isFollowed: Number(row.is_followed ?? 0) === 1,
+      isFollowed: authorId === userId || followedAuthorIds.has(authorId),
       city: String(row.city),
       title: String(row.title),
       content: String(row.content),

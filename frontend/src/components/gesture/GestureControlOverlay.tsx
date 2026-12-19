@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownUp,
   Camera,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   GESTURE_META,
+  GLOBAL_HAND_GESTURE_LIST,
   HAND_GESTURE_LIST,
   type GestureEvent,
   type HandGestureKind,
@@ -68,9 +69,18 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
     event: GestureEvent;
     actionText: string;
   } | null>(null);
+  const autoOpenedSimRef = useRef(false);
+
+  const visibleGestures =
+    mode === 'cooking' ? HAND_GESTURE_LIST : GLOBAL_HAND_GESTURE_LIST;
 
   const handleGesture = useCallback(
     (event: GestureEvent) => {
+      if (mode === 'global' && !GLOBAL_HAND_GESTURE_LIST.includes(event.kind)) {
+        // 全局模式下仅对真正生效的 5 项指令给出执行与反馈，避免虚假提示
+        return;
+      }
+
       const actionText =
         mode === 'cooking'
           ? event.meta.cookingActionLabel
@@ -129,12 +139,17 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
     drawSkeleton: true,
   });
 
-  // 无摄像头或弱光降级时自动展开模拟手势快捷组，确保零门槛演示
+  // 仅在首次进入无摄像头/降级模式时自动展开模拟手势快捷组，允许用户随时手动收起
   useEffect(() => {
-    if (isSimulatedMode && panelTab === 'none') {
-      setPanelTab('simulate');
+    if (isSimulatedMode) {
+      if (!autoOpenedSimRef.current) {
+        autoOpenedSimRef.current = true;
+        setPanelTab((cur) => (cur === 'none' ? 'simulate' : cur));
+      }
+    } else {
+      autoOpenedSimRef.current = false;
     }
-  }, [isSimulatedMode, panelTab]);
+  }, [isSimulatedMode]);
 
   // 触发反馈脉冲条 2 秒后自动淡出
   useEffect(() => {
@@ -145,8 +160,18 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
 
   if (!enabled) return null;
 
-  const dockPositionClass =
-    dock === 'top-right' ? 'top-14 right-3' : 'bottom-[138px] right-3';
+  const dockStyle: React.CSSProperties =
+    dock === 'top-right'
+      ? {
+          top: 'calc(env(safe-area-inset-top, 0px) + 56px)',
+          right: '12px',
+          maxHeight: 'calc(100% - 110px)',
+        }
+      : {
+          bottom: 'calc(env(safe-area-inset-bottom, 0px) + 92px)',
+          right: '12px',
+          maxHeight: 'calc(100% - 110px)',
+        };
 
   const statusMeta = (() => {
     switch (status) {
@@ -159,9 +184,7 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
         };
       case 'active':
         return {
-          label: handDetected
-            ? `已锁定手部 · ${delegate ?? 'AI'}`
-            : `追踪待命 · ${delegate ?? 'AI'}`,
+          label: handDetected ? '已识别手部' : '追踪待命',
           dotColor: handDetected ? 'var(--success)' : 'var(--brand)',
           bg: handDetected ? 'var(--success-soft)' : 'var(--brand-soft)',
           textColor: handDetected ? 'var(--success)' : 'var(--brand-strong)',
@@ -192,7 +215,8 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
   return (
     <aside
       aria-label="隔空手势控屏浮层"
-      className={`absolute ${dockPositionClass} z-40 flex flex-col items-end gap-2 select-none max-w-[calc(100%-24px)] ${className}`}
+      style={dockStyle}
+      className={`absolute z-40 flex flex-col items-end gap-2 select-none max-w-[calc(100%-24px)] ${className}`}
     >
       {/* 实时识别触发脉冲提示芯片 */}
       {recentBanner && (
@@ -221,9 +245,9 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
 
       {/* 主浮层卡片（折叠时仍保留隐藏 video 节点，维持后台持续追踪不中断） */}
       <div
-        className="overflow-hidden transition-all duration-200"
+        className="overflow-y-auto no-scrollbar transition-all duration-200 max-h-full"
         style={{
-          width: collapsed ? 'auto' : panelTab !== 'none' ? '268px' : '192px',
+          width: collapsed ? 'auto' : panelTab !== 'none' ? '268px' : '204px',
           backgroundColor: 'var(--glass-bg-strong, var(--bg-card))',
           backdropFilter: 'blur(18px) saturate(175%)',
           WebkitBackdropFilter: 'blur(18px) saturate(175%)',
@@ -262,7 +286,7 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
             </span>
           </button>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {!collapsed && (
               <button
                 type="button"
@@ -271,14 +295,14 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
                 }
                 aria-label="切换浮层停靠位置"
                 title={dock === 'top-right' ? '移至右下角' : '移至右上角'}
-                className="w-6 h-6 flex items-center justify-center cursor-pointer transition-colors"
+                className="w-8 h-8 flex items-center justify-center cursor-pointer transition-colors"
                 style={{
                   backgroundColor: 'var(--bg-soft)',
                   color: 'var(--text-secondary)',
                   borderRadius: 'var(--r-btn)',
                 }}
               >
-                <ArrowDownUp className="w-3 h-3" />
+                <ArrowDownUp className="w-3.5 h-3.5" />
               </button>
             )}
 
@@ -286,7 +310,7 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
               type="button"
               onClick={() => setCollapsed((v) => !v)}
               aria-label={collapsed ? '展开画中画' : '收起画中画'}
-              className="w-6 h-6 flex items-center justify-center cursor-pointer transition-colors"
+              className="w-8 h-8 flex items-center justify-center cursor-pointer transition-colors"
               style={{
                 backgroundColor: 'var(--bg-soft)',
                 color: 'var(--text-secondary)',
@@ -294,9 +318,9 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
               }}
             >
               {collapsed ? (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-4 h-4" />
               ) : (
-                <ChevronUp className="w-3.5 h-3.5" />
+                <ChevronUp className="w-4 h-4" />
               )}
             </button>
 
@@ -304,14 +328,14 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
               type="button"
               onClick={onClose}
               aria-label="关闭隔空手势控屏"
-              className="w-6 h-6 flex items-center justify-center cursor-pointer transition-colors"
+              className="w-8 h-8 ml-0.5 flex items-center justify-center cursor-pointer transition-colors"
               style={{
                 backgroundColor: 'var(--danger-soft)',
                 color: 'var(--danger)',
                 borderRadius: 'var(--r-btn)',
               }}
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -481,7 +505,7 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
                 borderRadius: 'var(--r-chip)',
               }}
             >
-              {fps} FPS
+              {fps} 帧率
             </span>
           )}
 
@@ -602,7 +626,7 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
               </span>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
-              {HAND_GESTURE_LIST.map((kind: HandGestureKind) => {
+              {visibleGestures.map((kind: HandGestureKind) => {
                 const meta = GESTURE_META[kind];
                 const actionLabel =
                   mode === 'cooking'
@@ -657,7 +681,7 @@ export const GestureControlOverlay: React.FC<GestureControlOverlayProps> = ({
             >
               {mode === 'cooking' ? '烹饪跟做手势指令' : '全站隔空导航手势'}
             </div>
-            {HAND_GESTURE_LIST.map((kind) => {
+            {visibleGestures.map((kind) => {
               const meta = GESTURE_META[kind];
               return (
                 <div

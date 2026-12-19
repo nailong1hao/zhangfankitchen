@@ -38,3 +38,10 @@ Thumbs.db
 .codegraph/
 frontend/public/mediapipe/wasm/
 frontend/public/version.json
+
+# Android signing keystores & credentials
+*.jks
+*.keystore
+android/keystore.properties
+android/zhangfan-release.jks
+backend/releases/*.apk

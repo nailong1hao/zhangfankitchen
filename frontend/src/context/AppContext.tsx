@@ -1,22 +1,30 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { apiClient, clearAuthToken, getAuthToken, setAuthToken, setUnauthorizedHandler } from '../api/client';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
-  DEFAULT_HOME_FILTER_TAGS,
-  DEFAULT_MOOD_TAGS,
+  ApiError,
+  apiClient,
+  clearAuthToken,
+  getAuthToken,
+  setAuthToken,
+  setUnauthorizedHandler,
+} from '../api/client';
+import { useToastActions } from './ToastContext';
+import {
   DEFAULT_USER_PROFILE,
   FITNESS_GOAL_META,
   FITNESS_MEAL_POOL,
   inferIngredientCategory,
   INITIAL_CHALLENGES,
-  INITIAL_CHECKINS,
   INITIAL_CREATIVES,
-  INITIAL_DM_THREADS,
-  INITIAL_DRAFTS,
-  INITIAL_FRIDGE_ITEMS,
   INITIAL_INGREDIENTS,
   INITIAL_MARKET_ITEMS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_POSTS,
   INITIAL_RECIPES,
   INITIAL_RESTAURANTS,
   INITIAL_SEASONAL_DISHES,
@@ -41,16 +49,15 @@ import type {
   FitnessGoalType,
   FoodArtKind,
   FridgeItem,
+  FridgeItemPatch,
   GestureFeedback,
   GestureMode,
-  HomeFilterTag,
   HydratedAppState,
   Ingredient,
   IngredientCategory,
   MarketItem,
   MealOption,
   MealSlot,
-  MoodTagItem,
   MoodType,
   NotificationItem,
   OrderItem,
@@ -78,6 +85,7 @@ function getApiErrorMessage(err: unknown, fallback: string): string {
 }
 
 const DM_PEER_PALETTE = ['#FDF1E8', '#E8EFE3', '#FDEFD9', '#EFE8F3', '#E4F0F2'];
+const EMPTY_TOASTS: ToastMessage[] = [];
 
 function pickDmPeerColor(peerName: string): string {
   let hash = 0;
@@ -128,7 +136,8 @@ function resolveCheckInMood(input: {
       };
     }
   }
-  const fallback = MOOD_OPTIONS.find((m) => m.id === (input.fallbackMoodId ?? 'happy')) ?? MOOD_OPTIONS[0];
+  const fallback =
+    MOOD_OPTIONS.find((m) => m.id === (input.fallbackMoodId ?? 'happy')) ?? MOOD_OPTIONS[0];
   return {
     moodId: rawId || fallback.id,
     moodLabel: input.moodLabel?.trim() || fallback.label,
@@ -165,19 +174,35 @@ function buildInitialMealPlans(): Record<FitnessGoalType, DailyMealPlan> {
   };
 }
 
-const DEFAULT_FAVORITES: FavoriteBucket = {
-  notes: ['post-1'],
-  recipes: ['r-tomato-egg', 'r-chicken-grain-bowl'],
-  challenges: ['ch-autumn'],
-  mealPlans: ['plan-fat-loss-default'],
-};
+function createEmptyBucket(): FavoriteBucket {
+  return { notes: [], recipes: [], challenges: [], mealPlans: [] };
+}
 
-const DEFAULT_LIKES: FavoriteBucket = {
-  notes: ['post-1', 'post-4'],
-  recipes: ['r-tomato-egg'],
-  challenges: ['ch-autumn'],
-  mealPlans: [],
-};
+function applyFridgePatchLocally(item: FridgeItem, patch: FridgeItemPatch): FridgeItem {
+  const next: FridgeItem = { ...item };
+  if (patch.ingredientId !== undefined) {
+    next.ingredientId = patch.ingredientId ?? undefined;
+  }
+  if (patch.name !== undefined) next.name = patch.name;
+  if (patch.category !== undefined) next.category = patch.category;
+  if (patch.emoji !== undefined) next.emoji = patch.emoji;
+  if (patch.quantity !== undefined) {
+    next.quantity = patch.quantity === null || patch.quantity === '' ? undefined : patch.quantity;
+  }
+  if (patch.remainingDays !== undefined) next.remainingDays = patch.remainingDays;
+  if (patch.inputType !== undefined) next.inputType = patch.inputType;
+  if (patch.productionDate !== undefined) {
+    next.productionDate =
+      patch.productionDate === null || patch.productionDate === ''
+        ? undefined
+        : patch.productionDate;
+  }
+  if (patch.shelfLifeDays !== undefined) {
+    next.shelfLifeDays = patch.shelfLifeDays === null ? undefined : patch.shelfLifeDays;
+  }
+  if (patch.addedAt !== undefined) next.addedAt = patch.addedAt;
+  return next;
+}
 
 const INITIAL_CHAT: ChatMessage[] = [
   {
@@ -203,6 +228,8 @@ export interface AppContextValue {
   // 认证与多用户状态
   authUser: AuthUser | null;
   authLoading: boolean;
+  bootstrapError: string | null;
+  retryBootstrap: () => void;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, password: string, nickname?: string) => Promise<void>;
   loginDemo: () => Promise<void>;
@@ -221,12 +248,12 @@ export interface AppContextValue {
 
   // 用户画像与引导
   profile: UserProfile;
-  updateProfile: (patch: Partial<UserProfile>) => void;
-  completeOnboarding: (patch?: Partial<UserProfile>) => void;
-  resetOnboarding: () => void;
-  toggleFriend: (friendId: string) => void;
-  addFriendBySearch: (nicknameOrId: string) => void;
-  addShowcaseItem: (item: Omit<ShowcaseItem, 'id'>) => void;
+  updateProfile: (patch: Partial<UserProfile>) => Promise<UserProfile>;
+  completeOnboarding: (patch?: Partial<UserProfile>) => Promise<void>;
+  resetOnboarding: () => Promise<void>;
+  toggleFriend: (friendId: string) => Promise<void>;
+  addFriendBySearch: (nicknameOrId: string) => Promise<void>;
+  addShowcaseItem: (item: Omit<ShowcaseItem, 'id'>) => Promise<ShowcaseItem>;
 
   // 食谱与食材/冰箱
   recipes: Recipe[];
@@ -239,7 +266,7 @@ export interface AppContextValue {
     unit?: string;
     nutritionHint?: string;
     relatedRecipeIds?: string[];
-  }) => Ingredient;
+  }) => Promise<Ingredient>;
   fridgeItems: FridgeItem[];
   recentRecipeIds: string[];
   basketNames: string[];
@@ -248,19 +275,20 @@ export interface AppContextValue {
   openRecipesByIngredient: (ingredientName: string) => void;
   getRecipeById: (id: string) => Recipe | undefined;
   recordRecipeView: (recipeId: string) => void;
-  getFridgeMatchForRecipe: (recipe: Recipe) => { matched: string[]; totalMain: number; ratio: number };
-  addFridgeItem: (item: Omit<FridgeItem, 'id' | 'addedAt'>) => void;
-  updateFridgeItem: (id: string, patch: Partial<FridgeItem>) => void;
-  removeFridgeItem: (id: string) => void;
-  toggleBasketItem: (name: string) => void;
-  clearBasket: () => void;
+  getFridgeMatchForRecipe: (recipe: Recipe) => {
+    matched: string[];
+    totalMain: number;
+    ratio: number;
+  };
+  addFridgeItem: (item: Omit<FridgeItem, 'id' | 'addedAt'>) => Promise<FridgeItem>;
+  updateFridgeItem: (id: string, patch: FridgeItemPatch) => Promise<FridgeItem>;
+  removeFridgeItem: (id: string) => Promise<void>;
+  toggleBasketItem: (name: string) => Promise<boolean>;
+  clearBasket: () => Promise<void>;
 
-  // 首页标签化筛选与心情标签
+  // 首页心情状态
   selectedMoodId: MoodType;
   setSelectedMoodId: (moodId: MoodType) => void;
-  moodTags: MoodTagItem[];
-  addMoodTag: (label: string, hint?: string) => MoodTagItem | null;
-  homeFilterTags: HomeFilterTag[];
 
   // 全局手势控屏状态
   gestureEnabled: boolean;
@@ -272,8 +300,8 @@ export interface AppContextValue {
   activeMealPlans: Record<FitnessGoalType, DailyMealPlan>;
   savedMealPlanRecords: Record<string, DailyMealPlan>;
   getMealPlan: (goal: FitnessGoalType, planId?: string) => DailyMealPlan;
-  swapSingleMeal: (goal: FitnessGoalType, slot: MealSlot) => void;
-  regenerateDailyMealPlan: (goal: FitnessGoalType) => DailyMealPlan;
+  swapSingleMeal: (goal: FitnessGoalType, slot: MealSlot, sourcePlanId?: string) => Promise<DailyMealPlan>;
+  regenerateDailyMealPlan: (goal: FitnessGoalType) => Promise<DailyMealPlan>;
 
   // 挑战 / 创意 / 时令
   challenges: Challenge[];
@@ -284,9 +312,9 @@ export interface AppContextValue {
     rules: string;
     prizes: string[];
     art?: FoodArtKind;
-  }) => void;
+  }) => Promise<Challenge>;
   creatives: CreativeItem[];
-  unlockCreative: (id: string) => void;
+  unlockCreative: (id: string) => Promise<void>;
   addCreative: (
     data: Omit<
       CreativeItem,
@@ -295,14 +323,16 @@ export interface AppContextValue {
       ingredients: string[] | string;
       steps: string[] | string;
     }
-  ) => void;
+  ) => Promise<CreativeItem>;
   seasonalDishes: SeasonalDish[];
-  addSeasonalDish: (data: Omit<SeasonalDish, 'id' | 'likes' | 'isOfficial' | 'author' | 'comments'>) => void;
-  addSeasonalDishComment: (dishId: string, content: string) => void;
+  addSeasonalDish: (
+    data: Omit<SeasonalDish, 'id' | 'likes' | 'isOfficial' | 'author' | 'comments'>
+  ) => Promise<SeasonalDish>;
+  addSeasonalDishComment: (dishId: string, content: string) => Promise<void>;
   isSeasonalDishLiked: (dishId: string) => boolean;
-  toggleSeasonalDishLike: (dishId: string) => void;
+  toggleSeasonalDishLike: (dishId: string) => Promise<void>;
   restaurants: RestaurantSpot[];
-  addRestaurant: (data: Omit<RestaurantSpot, 'id'>) => void;
+  addRestaurant: (data: Omit<RestaurantSpot, 'id'>) => Promise<RestaurantSpot>;
 
   // 社区 / 通知 / 市集 / 订单 / 草稿
   posts: CommunityPost[];
@@ -314,12 +344,12 @@ export interface AppContextValue {
     imageUrl?: string;
     recipeId?: string;
     challengeId?: string;
-  }) => void;
-  addPostComment: (postId: string, content: string) => void;
-  deletePost: (postId: string) => void;
+  }) => Promise<CommunityPost>;
+  addPostComment: (postId: string, content: string) => Promise<void>;
+  deletePost: (postId: string) => Promise<void>;
   notifications: NotificationItem[];
   unreadNotificationCount: number;
-  markAllNotificationsRead: () => void;
+  markAllNotificationsRead: () => Promise<void>;
 
   // 私信 (Direct Messages)
   dmThreads: DirectMessageThread[];
@@ -328,27 +358,35 @@ export interface AppContextValue {
   setActiveDmPeer: (peerName: string | null) => void;
   refreshDirectMessages: () => Promise<void>;
   sendDirectMessage: (peerName: string, content: string, peerAvatar?: string) => Promise<void>;
-  markDmRead: (peerName: string) => void;
-  openDmWith: (peerName: string, peerAvatar?: string) => void;
+  markDmRead: (peerName: string) => Promise<void>;
+  openDmWith: (peerName: string, peerAvatar?: string, options?: { skipNavigate?: boolean }) => void;
 
   marketItems: MarketItem[];
   cart: CartItem[];
-  addToCart: (item: MarketItem) => void;
-  updateCartQty: (itemId: string, delta: number) => void;
-  removeFromCart: (itemId: string) => void;
-  checkoutCart: () => OrderItem | null;
+  addToCart: (item: MarketItem) => Promise<void>;
+  updateCartQty: (itemId: string, delta: number) => Promise<void>;
+  removeFromCart: (itemId: string) => Promise<void>;
+  checkoutCart: () => Promise<OrderItem | null>;
   orders: OrderItem[];
   drafts: DraftItem[];
-  saveDraft: (data: Omit<DraftItem, 'id' | 'savedAt'>) => void;
-  deleteDraft: (id: string) => void;
+  saveDraft: (data: Omit<DraftItem, 'id' | 'savedAt'>) => Promise<DraftItem>;
+  deleteDraft: (id: string) => Promise<void>;
 
   // 收藏与点赞（4 大分类：notes / recipes / challenges / mealPlans）
   favorites: FavoriteBucket;
   likes: FavoriteBucket;
   isFavorited: (category: FavoriteCategory, id: string) => boolean;
-  toggleFavorite: (category: FavoriteCategory, id: string, extraPlan?: DailyMealPlan) => void;
+  toggleFavorite: (
+    category: FavoriteCategory,
+    id: string,
+    extraPlan?: DailyMealPlan
+  ) => Promise<void>;
   isLiked: (category: FavoriteCategory, id: string) => boolean;
-  toggleLike: (category: FavoriteCategory, id: string, extraPlan?: DailyMealPlan) => void;
+  toggleLike: (
+    category: FavoriteCategory,
+    id: string,
+    extraPlan?: DailyMealPlan
+  ) => Promise<void>;
 
   // 做饭打卡
   checkIns: CheckInRecord[];
@@ -361,20 +399,18 @@ export interface AppContextValue {
     moodEmoji?: string;
     moodId?: string;
     moodLabel?: string;
-  }) => void;
+  }) => Promise<CheckInRecord>;
 
   // 小厨助手
   chatMessages: ChatMessage[];
   sendAssistantMessage: (message: string, imageLabel?: string) => Promise<void>;
-  appendChatMessage: (msg: Omit<ChatMessage, 'id' | 'timestamp'>) => ChatMessage;
   clearChat: () => Promise<void>;
-  buildOfflineAssistantReply: (userText: string) => { content: string; recommendedRecipeIds: string[] };
 
-  // Toast
+  // Toast（兼容旧引用，实际订阅请用 ToastContext.useToast）
   toasts: ToastMessage[];
   showToast: (text: string, type?: ToastMessage['type']) => void;
 
-  // 后端 SQLite 数据库（node:sqlite）
+  // 后端 SQLite 数据库
   sqliteStatus: SqliteDbStatus;
   recipeVideos: RecipeVideoItem[];
   getVideosForRecipe: (recipeId: string) => RecipeVideoItem[];
@@ -386,8 +422,12 @@ export interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { showToast } = useToastActions();
+
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getAuthToken()));
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [bootstrapAttempt, setBootstrapAttempt] = useState<number>(0);
 
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
   const [routeStack, setRouteStack] = useState<RouteView[]>([{ name: 'tab', tab: 'home' }]);
@@ -404,109 +444,281 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return [...uniqueCustom, ...baseIngredients];
   }, [baseIngredients, customIngredients]);
 
-  const [fridgeItems, setFridgeItems] = useState<FridgeItem[]>(INITIAL_FRIDGE_ITEMS);
-  const [recentRecipeIds, setRecentRecipeIds] = useState<string[]>(['r-tomato-egg', 'r-chicken-grain-bowl']);
-  const [basketNames, setBasketNamesState] = useState<string[]>(['番茄', '鸡蛋']);
+  const [fridgeItems, setFridgeItems] = useState<FridgeItem[]>([]);
+  const [recentRecipeIds, setRecentRecipeIds] = useState<string[]>([]);
+  const [basketNames, setBasketNamesState] = useState<string[]>([]);
   const [recipeIngredientFilter, setRecipeIngredientFilter] = useState<string | null>(null);
 
   const [selectedMoodId, setSelectedMoodId] = useState<MoodType>('happy');
-  const [moodTags, setMoodTags] = useState<MoodTagItem[]>(DEFAULT_MOOD_TAGS);
-  const [homeFilterTags, setHomeFilterTags] = useState<HomeFilterTag[]>(DEFAULT_HOME_FILTER_TAGS);
 
   const [gestureEnabled, setGestureEnabledState] = useState<boolean>(false);
   const gestureModeRef = useRef<GestureMode>('global');
   const lastGestureFeedbackRef = useRef<GestureFeedback | null>(null);
 
-  const [activeMealPlans, setActiveMealPlans] = useState<Record<FitnessGoalType, DailyMealPlan>>(() =>
-    buildInitialMealPlans()
+  const [activeMealPlans, setActiveMealPlans] = useState<Record<FitnessGoalType, DailyMealPlan>>(
+    () => buildInitialMealPlans()
   );
-  const [savedMealPlanRecords, setSavedMealPlanRecords] = useState<Record<string, DailyMealPlan>>(() => {
-    const defaults = buildInitialMealPlans();
-    return { [defaults['fat-loss'].id]: defaults['fat-loss'] };
-  });
+  const [savedMealPlanRecords, setSavedMealPlanRecords] = useState<Record<string, DailyMealPlan>>(
+    {}
+  );
 
   const [challenges, setChallenges] = useState<Challenge[]>(INITIAL_CHALLENGES);
   const [creatives, setCreatives] = useState<CreativeItem[]>(INITIAL_CREATIVES);
   const [seasonalDishes, setSeasonalDishes] = useState<SeasonalDish[]>(INITIAL_SEASONAL_DISHES);
   const [restaurants, setRestaurants] = useState<RestaurantSpot[]>(INITIAL_RESTAURANTS);
-  const [posts, setPosts] = useState<CommunityPost[]>(INITIAL_POSTS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [dmThreads, setDmThreads] = useState<DirectMessageThread[]>(INITIAL_DM_THREADS);
+  const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [dmThreads, setDmThreads] = useState<DirectMessageThread[]>([]);
   const [activeDmPeer, setActiveDmPeer] = useState<string | null>(null);
   const [marketItems] = useState<MarketItem[]>(INITIAL_MARKET_ITEMS);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [orders, setOrders] = useState<OrderItem[]>([]);
-  const [drafts, setDrafts] = useState<DraftItem[]>(INITIAL_DRAFTS);
-  const [favorites, setFavorites] = useState<FavoriteBucket>(DEFAULT_FAVORITES);
-  const [likes, setLikes] = useState<FavoriteBucket>(DEFAULT_LIKES);
+  const [drafts, setDrafts] = useState<DraftItem[]>([]);
+  const [favorites, setFavorites] = useState<FavoriteBucket>(createEmptyBucket);
+  const [likes, setLikes] = useState<FavoriteBucket>(createEmptyBucket);
   const [likedSeasonalIds, setLikedSeasonalIds] = useState<string[]>([]);
-  const [checkIns, setCheckIns] = useState<CheckInRecord[]>(INITIAL_CHECKINS);
+  const [checkIns, setCheckIns] = useState<CheckInRecord[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT);
-
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [sqliteStatus, setSqliteStatus] = useState<SqliteDbStatus>(INITIAL_DB_STATUS);
 
-  const showToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-2), { id, text, type }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 2400);
+  // 会话代数：每次登出 / 401 / 切号 / 重置递增，防止旧账号在途请求污染新会话
+  const sessionGenRef = useRef<number>(0);
+
+  // 最新值 refs（避免闭包陈旧值 & 支持并发 PUT 串行化）
+  const authUserRef = useRef<AuthUser | null>(authUser);
+  authUserRef.current = authUser;
+  const profileRef = useRef<UserProfile>(profile);
+  profileRef.current = profile;
+  const routeStackRef = useRef<RouteView[]>(routeStack);
+  routeStackRef.current = routeStack;
+  const fridgeItemsRef = useRef<FridgeItem[]>(fridgeItems);
+  fridgeItemsRef.current = fridgeItems;
+  const recentRecipeIdsRef = useRef<string[]>(recentRecipeIds);
+  recentRecipeIdsRef.current = recentRecipeIds;
+  const basketRef = useRef<string[]>(basketNames);
+  basketRef.current = basketNames;
+  const cartRef = useRef<CartItem[]>(cart);
+  cartRef.current = cart;
+  const activeMealPlansRef = useRef<Record<FitnessGoalType, DailyMealPlan>>(activeMealPlans);
+  activeMealPlansRef.current = activeMealPlans;
+  const savedMealPlanRecordsRef = useRef<Record<string, DailyMealPlan>>(savedMealPlanRecords);
+  savedMealPlanRecordsRef.current = savedMealPlanRecords;
+  const favoritesRef = useRef<FavoriteBucket>(favorites);
+  favoritesRef.current = favorites;
+  const likesRef = useRef<FavoriteBucket>(likes);
+  likesRef.current = likes;
+  const likedSeasonalIdsRef = useRef<string[]>(likedSeasonalIds);
+  likedSeasonalIdsRef.current = likedSeasonalIds;
+  const dmThreadsRef = useRef<DirectMessageThread[]>(dmThreads);
+  dmThreadsRef.current = dmThreads;
+  const activeDmPeerRef = useRef<string | null>(activeDmPeer);
+  activeDmPeerRef.current = activeDmPeer;
+  const postsRef = useRef<CommunityPost[]>(posts);
+  postsRef.current = posts;
+  const draftsRef = useRef<DraftItem[]>(drafts);
+  draftsRef.current = drafts;
+  const creativesRef = useRef<CreativeItem[]>(creatives);
+  creativesRef.current = creatives;
+
+  // 按资源串行队列（解决全量 PUT 并发乱序覆盖问题）
+  const serialQueuesRef = useRef<Record<string, Promise<unknown>>>({});
+  // 按资源本地乐观修改版本号：仅当响应回来时本地未发生新修改，才允许用服务端回写覆盖本地 ref/state
+  const serialVersionRef = useRef<Record<string, number>>({});
+  const bumpSerialVersion = useCallback((queueKey: string): number => {
+    const next = (serialVersionRef.current[queueKey] ?? 0) + 1;
+    serialVersionRef.current[queueKey] = next;
+    return next;
+  }, []);
+  // 在途乐观创建的 tempId -> realId（失败返回 null）映射，供后续编辑/删除/评论/点赞等待真实 ID
+  const pendingCreatesRef = useRef<Map<string, Promise<string | null>>>(new Map());
+  const registerPendingCreate = useCallback(
+    (tempId: string, promise: Promise<string | null>): void => {
+      pendingCreatesRef.current.set(tempId, promise);
+      void promise.finally(() => {
+        if (pendingCreatesRef.current.get(tempId) === promise) {
+          pendingCreatesRef.current.delete(tempId);
+        }
+      });
+    },
+    []
+  );
+  const resolvePendingId = useCallback(
+    async (id: string): Promise<{ resolvedId: string | null; wasPending: boolean }> => {
+      const pending = pendingCreatesRef.current.get(id);
+      if (!pending) return { resolvedId: id, wasPending: false };
+      const realId = await pending;
+      return { resolvedId: realId, wasPending: true };
+    },
+    []
+  );
+  const enqueueSerial = useCallback(
+    <T,>(queueKey: string, task: () => Promise<T>): Promise<T> => {
+      const prev = serialQueuesRef.current[queueKey] ?? Promise.resolve();
+      const next = prev.catch(() => undefined).then(task);
+      serialQueuesRef.current[queueKey] = next.catch(() => undefined);
+      return next;
+    },
+    []
+  );
+
+  // 彻底清空全部用户内存状态（用于登出、401 失效与切换账号）
+  const resetAllUserState = useCallback(() => {
+    setProfile(DEFAULT_USER_PROFILE);
+    setCustomIngredients([]);
+    setBaseIngredients(INITIAL_INGREDIENTS);
+    setRecipes(INITIAL_RECIPES);
+    setRecipeVideos(RECIPE_VIDEO_CATALOG);
+    setFridgeItems([]);
+    fridgeItemsRef.current = [];
+    setRecentRecipeIds([]);
+    recentRecipeIdsRef.current = [];
+    setBasketNamesState([]);
+    basketRef.current = [];
+    setRecipeIngredientFilter(null);
+    setSelectedMoodId('happy');
+    setGestureEnabledState(false);
+    setIsLandscapeMode(false);
+    const defaultPlans = buildInitialMealPlans();
+    setActiveMealPlans(defaultPlans);
+    activeMealPlansRef.current = defaultPlans;
+    setSavedMealPlanRecords({});
+    savedMealPlanRecordsRef.current = {};
+    setChallenges(INITIAL_CHALLENGES);
+    setCreatives(INITIAL_CREATIVES);
+    setSeasonalDishes(INITIAL_SEASONAL_DISHES);
+    setRestaurants(INITIAL_RESTAURANTS);
+    setPosts([]);
+    postsRef.current = [];
+    setNotifications([]);
+    setDmThreads([]);
+    dmThreadsRef.current = [];
+    setActiveDmPeer(null);
+    activeDmPeerRef.current = null;
+    setCart([]);
+    cartRef.current = [];
+    setOrders([]);
+    setDrafts([]);
+    draftsRef.current = [];
+    const emptyFav = createEmptyBucket();
+    const emptyLikes = createEmptyBucket();
+    setFavorites(emptyFav);
+    favoritesRef.current = emptyFav;
+    setLikes(emptyLikes);
+    likesRef.current = emptyLikes;
+    setLikedSeasonalIds([]);
+    likedSeasonalIdsRef.current = [];
+    setCheckIns([]);
+    setChatMessages(INITIAL_CHAT);
+    setSqliteStatus(INITIAL_DB_STATUS);
+    setRouteStack([{ name: 'tab', tab: 'home' }]);
+    serialQueuesRef.current = {};
+    serialVersionRef.current = {};
+    pendingCreatesRef.current.clear();
   }, []);
 
   const applyHydratedState = useCallback((next: HydratedAppState) => {
-    setProfile(next.profile ?? DEFAULT_USER_PROFILE);
+    const nextProfile = next.profile ?? DEFAULT_USER_PROFILE;
+    setProfile(nextProfile);
+    profileRef.current = nextProfile;
+
     setCustomIngredients(next.customIngredients ?? []);
     if (next.ingredients && next.ingredients.length > 0) {
       setBaseIngredients(next.ingredients.filter((i) => !i.isCustom));
+    } else {
+      setBaseIngredients(INITIAL_INGREDIENTS);
     }
-    setFridgeItems(next.fridgeItems ?? []);
-    setRecentRecipeIds(next.recentRecipeIds ?? []);
-    setBasketNamesState(next.basketNames ?? []);
-    setMoodTags(next.moodTags && next.moodTags.length > 0 ? next.moodTags : DEFAULT_MOOD_TAGS);
-    setHomeFilterTags(
-      next.homeFilterTags && next.homeFilterTags.length > 0 ? next.homeFilterTags : DEFAULT_HOME_FILTER_TAGS
-    );
+
+    const nextFridge = next.fridgeItems ?? [];
+    setFridgeItems(nextFridge);
+    fridgeItemsRef.current = nextFridge;
+
+    const nextRecent = next.recentRecipeIds ?? [];
+    setRecentRecipeIds(nextRecent);
+    recentRecipeIdsRef.current = nextRecent;
+
+    const nextBasket = next.basketNames ?? [];
+    setBasketNamesState(nextBasket);
+    basketRef.current = nextBasket;
+
     const defaultPlans = buildInitialMealPlans();
-    setActiveMealPlans(next.activeMealPlans ?? defaultPlans);
-    setSavedMealPlanRecords(next.savedMealPlanRecords ?? {});
+    const nextActivePlans = next.activeMealPlans ?? defaultPlans;
+    const nextSavedPlans = next.savedMealPlanRecords ?? {};
+    setActiveMealPlans(nextActivePlans);
+    activeMealPlansRef.current = nextActivePlans;
+    setSavedMealPlanRecords(nextSavedPlans);
+    savedMealPlanRecordsRef.current = nextSavedPlans;
+
     setChallenges(next.challenges ?? INITIAL_CHALLENGES);
     setCreatives(next.creatives ?? INITIAL_CREATIVES);
     setSeasonalDishes(next.seasonalDishes ?? INITIAL_SEASONAL_DISHES);
     setRestaurants(next.restaurants ?? INITIAL_RESTAURANTS);
-    setPosts(next.posts ?? []);
+
+    const nextPosts = next.posts ?? [];
+    setPosts(nextPosts);
+    postsRef.current = nextPosts;
+
     setNotifications(next.notifications ?? []);
-    setDmThreads(next.dmThreads && next.dmThreads.length > 0 ? next.dmThreads : INITIAL_DM_THREADS);
+
+    // 不再在服务端返回空数组时误回退 INITIAL_DM_THREADS
+    const nextDmThreads = Array.isArray(next.dmThreads) ? next.dmThreads : [];
+    setDmThreads(nextDmThreads);
+    dmThreadsRef.current = nextDmThreads;
     setActiveDmPeer(null);
-    setCart(next.cart ?? []);
+    activeDmPeerRef.current = null;
+
+    const nextCart = next.cart ?? [];
+    setCart(nextCart);
+    cartRef.current = nextCart;
+
     setOrders(next.orders ?? []);
-    setDrafts(next.drafts ?? []);
-    setFavorites(next.favorites ?? { notes: [], recipes: [], challenges: [], mealPlans: [] });
-    setLikes(next.likes ?? { notes: [], recipes: [], challenges: [], mealPlans: [] });
-    setLikedSeasonalIds(next.likedSeasonalIds ?? []);
+    const nextDrafts = next.drafts ?? [];
+    setDrafts(nextDrafts);
+    draftsRef.current = nextDrafts;
+
+    const nextFav = next.favorites ?? createEmptyBucket();
+    const nextLikes = next.likes ?? createEmptyBucket();
+    setFavorites(nextFav);
+    favoritesRef.current = nextFav;
+    setLikes(nextLikes);
+    likesRef.current = nextLikes;
+
+    const nextLikedSeasonal = next.likedSeasonalIds ?? [];
+    setLikedSeasonalIds(nextLikedSeasonal);
+    likedSeasonalIdsRef.current = nextLikedSeasonal;
+
     setCheckIns(next.checkIns ?? []);
-    setChatMessages(next.chatMessages && next.chatMessages.length > 0 ? next.chatMessages : INITIAL_CHAT);
+    setChatMessages(
+      next.chatMessages && next.chatMessages.length > 0 ? next.chatMessages : INITIAL_CHAT
+    );
     if (next.recipes && next.recipes.length > 0) {
       setRecipes(next.recipes);
     }
     if (next.recipeVideos && next.recipeVideos.length > 0) {
       setRecipeVideos(next.recipeVideos);
     }
+
+    // 重置会话级临时 UI 状态，避免沿用上一账号偏好
+    setSelectedMoodId('happy');
+    setGestureEnabledState(false);
     setRecipeIngredientFilter(null);
     setIsLandscapeMode(false);
-    setRouteStack(next.profile?.onboarded ? [{ name: 'tab', tab: 'home' }] : [{ name: 'onboarding' }]);
+    setBootstrapError(null);
+    setRouteStack(nextProfile.onboarded ? [{ name: 'tab', tab: 'home' }] : [{ name: 'onboarding' }]);
   }, []);
 
   const refreshSqliteStats = useCallback(async () => {
     if (!getAuthToken()) return;
+    const gen = sessionGenRef.current;
     try {
       const stats = await apiClient.getDbStats();
+      if (gen !== sessionGenRef.current) return;
       setSqliteStatus({
         ...stats,
         engine: stats.engine ?? 'node:sqlite',
         persistedOnServer: stats.persistedOnServer ?? true,
       });
     } catch (err) {
+      if (gen !== sessionGenRef.current) return;
       setSqliteStatus((prev) => ({
         ...prev,
         ready: false,
@@ -516,46 +728,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const authUserRef = useRef<AuthUser | null>(null);
-  authUserRef.current = authUser;
-
-  // 注册全局 401 自动登出回调
+  // 注册全局 401 自动登出回调（彻底清理全部内存态）
   useEffect(() => {
     setUnauthorizedHandler(() => {
       if (authUserRef.current) {
+        sessionGenRef.current += 1;
         setAuthUser(null);
-        setSqliteStatus(INITIAL_DB_STATUS);
+        setBootstrapError(null);
+        resetAllUserState();
         showToast('登录凭证已失效，请重新登录', 'warning');
       }
     });
     return () => setUnauthorizedHandler(null);
-  }, [showToast]);
+  }, [resetAllUserState, showToast]);
 
-  // 首次启动时检查本地 JWT Token 并水合用户数据
+  const retryBootstrap = useCallback(() => {
+    setBootstrapError(null);
+    setAuthLoading(true);
+    setBootstrapAttempt((n) => n + 1);
+  }, []);
+
+  // 首次启动或重试时检查本地 JWT Token 并水合用户数据
   useEffect(() => {
     let cancelled = false;
     const token = getAuthToken();
     if (!token) {
       setAuthLoading(false);
+      setBootstrapError(null);
       return () => {
         cancelled = true;
       };
     }
 
+    const gen = sessionGenRef.current;
+    setAuthLoading(true);
+    setBootstrapError(null);
+
     Promise.all([apiClient.getMe(), apiClient.getBootstrap()])
       .then(([meRes, state]) => {
-        if (cancelled) return;
+        if (cancelled || gen !== sessionGenRef.current) return;
         setAuthUser(meRes.user);
         applyHydratedState(state);
         void refreshSqliteStats();
       })
-      .catch(() => {
-        if (cancelled) return;
-        clearAuthToken();
-        setAuthUser(null);
+      .catch((err) => {
+        if (cancelled || gen !== sessionGenRef.current) return;
+        // 仅 401 才销毁本地 JWT；网络异常/5xx 保留凭证并允许用户重试
+        if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
+          setAuthUser(null);
+          resetAllUserState();
+          return;
+        }
+        setBootstrapError(
+          getApiErrorMessage(err, '无法连接服务器，请检查网络或稍后重试')
+        );
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!cancelled && gen === sessionGenRef.current) {
           setAuthLoading(false);
         }
       });
@@ -563,17 +793,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       cancelled = true;
     };
-  }, [applyHydratedState, refreshSqliteStats]);
+  }, [applyHydratedState, bootstrapAttempt, refreshSqliteStats, resetAllUserState]);
 
   const finishAuthSuccess = useCallback(
     (token: string, user: AuthUser, state: HydratedAppState, toastText: string) => {
+      sessionGenRef.current += 1;
+      resetAllUserState();
       setAuthToken(token);
       setAuthUser(user);
       applyHydratedState(state);
       void refreshSqliteStats();
       showToast(toastText, 'success');
     },
-    [applyHydratedState, refreshSqliteStats, showToast]
+    [applyHydratedState, refreshSqliteStats, resetAllUserState, showToast]
   );
 
   const login = useCallback(
@@ -598,17 +830,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [finishAuthSuccess]);
 
   const logout = useCallback(() => {
+    sessionGenRef.current += 1;
     clearAuthToken();
     setAuthUser(null);
-    setLikedSeasonalIds([]);
-    setDmThreads(INITIAL_DM_THREADS);
-    setActiveDmPeer(null);
-    setGestureEnabledState(false);
-    setIsLandscapeMode(false);
-    setSqliteStatus(INITIAL_DB_STATUS);
-    setRouteStack([{ name: 'tab', tab: 'home' }]);
+    setBootstrapError(null);
+    resetAllUserState();
     showToast('已退出登录', 'info');
-  }, [showToast]);
+  }, [resetAllUserState, showToast]);
 
   // 同步 HTML 统一奶油鼠尾草主题属性与状态栏颜色
   useEffect(() => {
@@ -662,107 +890,140 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const updateProfile = useCallback(
-    (patch: Partial<UserProfile>) => {
-      const prevProfile = profile;
+    async (patch: Partial<UserProfile>): Promise<UserProfile> => {
+      const gen = sessionGenRef.current;
+      const prevFields: Partial<UserProfile> = {};
+      (Object.keys(patch) as Array<keyof UserProfile>).forEach((k) => {
+        (prevFields as Record<string, unknown>)[k] = profileRef.current[k];
+      });
       setProfile((prev) => ({ ...prev, ...patch }));
-      void apiClient
-        .patchProfile(patch)
-        .then((res) => {
-          if (res.profile) setProfile(res.profile);
-        })
-        .catch((err) => {
-          setProfile(prevProfile);
+      try {
+        const res = await apiClient.patchProfile(patch);
+        if (gen !== sessionGenRef.current) return profileRef.current;
+        const nextProfile = res.profile ?? { ...profileRef.current, ...patch };
+        setProfile(nextProfile);
+        return nextProfile;
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setProfile((prev) => ({ ...prev, ...prevFields }));
           showToast(getApiErrorMessage(err, '资料保存失败，已恢复原设置'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [profile, showToast]
+    [showToast]
   );
 
   const completeOnboarding = useCallback(
-    (patch?: Partial<UserProfile>) => {
-      const prevProfile = profile;
-      const prevRouteStack = routeStack;
+    async (patch?: Partial<UserProfile>): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const prevRouteStack = routeStackRef.current;
       const nextPatch: Partial<UserProfile> = {
         ...patch,
         themeId: 'chef-sage',
         uiStyleId: 'chef',
         onboarded: true,
       };
+      const prevFields: Partial<UserProfile> = {};
+      (Object.keys(nextPatch) as Array<keyof UserProfile>).forEach((k) => {
+        (prevFields as Record<string, unknown>)[k] = profileRef.current[k];
+      });
       setProfile((prev) => ({ ...prev, ...nextPatch }));
       setRouteStack([{ name: 'tab', tab: 'home' }]);
-      void apiClient
-        .patchProfile(nextPatch)
-        .then((res) => {
-          if (res.profile) setProfile(res.profile);
-          showToast('专属厨房已就绪，开始今日美味吧！', 'success');
-        })
-        .catch((err) => {
-          setProfile(prevProfile);
+      try {
+        const res = await apiClient.patchProfile(nextPatch);
+        if (gen !== sessionGenRef.current) return;
+        if (res.profile) setProfile(res.profile);
+        showToast('专属厨房已就绪，开始今日美味吧！', 'success');
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setProfile((prev) => ({ ...prev, ...prevFields }));
           setRouteStack(prevRouteStack);
           showToast(getApiErrorMessage(err, '引导信息同步失败，请稍后重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [profile, routeStack, showToast]
+    [showToast]
   );
 
-  const resetOnboarding = useCallback(() => {
-    const prevProfile = profile;
-    const prevRouteStack = routeStack;
+  const resetOnboarding = useCallback(async (): Promise<void> => {
+    const gen = sessionGenRef.current;
+    const prevOnboarded = profileRef.current.onboarded;
+    const prevRouteStack = routeStackRef.current;
     setProfile((prev) => ({ ...prev, onboarded: false }));
     setRouteStack([{ name: 'onboarding' }]);
-    void apiClient
-      .patchProfile({ onboarded: false })
-      .then((res) => {
-        if (res.profile) setProfile(res.profile);
-      })
-      .catch((err) => {
-        setProfile(prevProfile);
+    try {
+      const res = await apiClient.patchProfile({ onboarded: false });
+      if (gen !== sessionGenRef.current) return;
+      if (res.profile) setProfile(res.profile);
+    } catch (err) {
+      if (gen === sessionGenRef.current) {
+        setProfile((prev) => ({ ...prev, onboarded: prevOnboarded }));
         setRouteStack(prevRouteStack);
         showToast(getApiErrorMessage(err, '重置引导状态失败，请稍后重试'), 'warning');
-      });
-  }, [profile, routeStack, showToast]);
+      }
+      throw err;
+    }
+  }, [showToast]);
 
   const toggleFriend = useCallback(
-    (friendId: string) => {
-      const prevProfile = profile;
+    async (friendId: string): Promise<void> => {
+      const gen = sessionGenRef.current;
       setProfile((prev) => {
         const friends = prev.friends.map((f) =>
           f.id === friendId ? { ...f, isAdded: !f.isAdded } : f
         );
-        const friendsCount = friends.filter((f) => f.isAdded).length;
-        return { ...prev, friends, friendsCount };
+        return { ...prev, friends, friendsCount: friends.filter((f) => f.isAdded).length };
       });
-      void apiClient
-        .toggleFriend(friendId)
-        .then((res) => {
-          if (res.profile) setProfile(res.profile);
-          showToast('好友状态已更新', 'success');
-        })
-        .catch((err) => {
-          setProfile(prevProfile);
+      try {
+        const res = await apiClient.toggleFriend(friendId);
+        if (gen !== sessionGenRef.current) return;
+        if (res.profile) {
+          setProfile((prev) => ({
+            ...prev,
+            friends: res.profile!.friends,
+            friendsCount: res.profile!.friendsCount,
+          }));
+        }
+        showToast('好友状态已更新', 'success');
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          // 局部翻转回滚
+          setProfile((prev) => {
+            const friends = prev.friends.map((f) =>
+              f.id === friendId ? { ...f, isAdded: !f.isAdded } : f
+            );
+            return { ...prev, friends, friendsCount: friends.filter((f) => f.isAdded).length };
+          });
           showToast(getApiErrorMessage(err, '好友状态更新失败，请重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [profile, showToast]
+    [showToast]
   );
 
   const addFriendBySearch = useCallback(
-    (nicknameOrId: string) => {
+    async (nicknameOrId: string): Promise<void> => {
       const clean = nicknameOrId.trim();
       if (!clean) return;
-      const prevProfile = profile;
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('frd');
+      const existing = profileRef.current.friends.find(
+        (f) => f.nickname === clean || f.id.toLowerCase() === clean.toLowerCase()
+      );
+      const prevAdded = existing?.isAdded ?? false;
+
       setProfile((prev) => {
-        const exists = prev.friends.find(
-          (f) => f.nickname === clean || f.id.toLowerCase() === clean.toLowerCase()
-        );
-        if (exists) {
+        if (existing) {
           const friends = prev.friends.map((f) =>
-            f.id === exists.id ? { ...f, isAdded: true } : f
+            f.id === existing.id ? { ...f, isAdded: true } : f
           );
           return { ...prev, friends, friendsCount: friends.filter((f) => f.isAdded).length };
         }
         const newFriend = {
-          id: makeClientId('frd'),
+          id: tempId,
           nickname: clean,
           avatar: '🍽️',
           personaLabel: '掌饭饭搭子',
@@ -772,68 +1033,95 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const friends = [newFriend, ...prev.friends];
         return { ...prev, friends, friendsCount: friends.filter((f) => f.isAdded).length };
       });
-      void apiClient
-        .addFriend(clean)
-        .then((res) => {
-          if (res.profile) setProfile(res.profile);
-          showToast(`已添加「${clean}」为饭搭子好友`, 'success');
-        })
-        .catch((err) => {
-          setProfile(prevProfile);
+
+      try {
+        const res = await apiClient.addFriend(clean);
+        if (gen !== sessionGenRef.current) return;
+        if (res.profile) {
+          setProfile((prev) => ({
+            ...prev,
+            friends: res.profile!.friends,
+            friendsCount: res.profile!.friendsCount,
+          }));
+        }
+        showToast(`已添加「${clean}」为饭搭子好友`, 'success');
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setProfile((prev) => {
+            const friends = existing
+              ? prev.friends.map((f) =>
+                  f.id === existing.id ? { ...f, isAdded: prevAdded } : f
+                )
+              : prev.friends.filter((f) => f.id !== tempId);
+            return { ...prev, friends, friendsCount: friends.filter((f) => f.isAdded).length };
+          });
           showToast(getApiErrorMessage(err, `添加好友「${clean}」失败，请重试`), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [profile, showToast]
+    [showToast]
   );
 
   const addShowcaseItem = useCallback(
-    (item: Omit<ShowcaseItem, 'id'>) => {
-      const prevProfile = profile;
+    async (item: Omit<ShowcaseItem, 'id'>): Promise<ShowcaseItem> => {
+      const gen = sessionGenRef.current;
       const tempId = makeClientId('sc');
+      const optimistic: ShowcaseItem = { ...item, id: tempId };
       setProfile((prev) => ({
         ...prev,
-        showcaseItems: [{ ...item, id: tempId }, ...prev.showcaseItems],
+        showcaseItems: [optimistic, ...prev.showcaseItems],
       }));
-      void apiClient
-        .addShowcaseItem({ ...item, id: tempId })
-        .then((res) => {
-          if (res.profile) {
-            setProfile(res.profile);
-          } else if (res.item && res.item.id !== tempId) {
-            setProfile((prev) => ({
-              ...prev,
-              showcaseItems: prev.showcaseItems.map((s) => (s.id === tempId ? res.item! : s)),
-            }));
-          }
-          showToast('已上架到我的橱窗', 'success');
-        })
-        .catch((err) => {
-          setProfile(prevProfile);
+      try {
+        const res = await apiClient.addShowcaseItem(item);
+        if (gen !== sessionGenRef.current) return res.item ?? optimistic;
+        const resolved = res.item ?? optimistic;
+        if (res.profile) {
+          setProfile((prev) => ({ ...prev, showcaseItems: res.profile!.showcaseItems }));
+        } else if (res.item && res.item.id !== tempId) {
+          setProfile((prev) => ({
+            ...prev,
+            showcaseItems: prev.showcaseItems.map((s) => (s.id === tempId ? res.item! : s)),
+          }));
+        }
+        showToast('已上架到我的橱窗', 'success');
+        return resolved;
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setProfile((prev) => ({
+            ...prev,
+            showcaseItems: prev.showcaseItems.filter((s) => s.id !== tempId),
+          }));
           showToast(getApiErrorMessage(err, '上架橱窗失败，请稍后重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [profile, showToast]
+    [showToast]
   );
 
-  const getRecipeById = useCallback(
-    (id: string) => recipes.find((r) => r.id === id),
-    [recipes]
+  const getRecipeById = useCallback((id: string) => recipes.find((r) => r.id === id), [recipes]);
+
+  const recordRecipeView = useCallback(
+    (recipeId: string) => {
+      const gen = sessionGenRef.current;
+      const prevRecent = recentRecipeIdsRef.current;
+      if (prevRecent[0] === recipeId) return;
+      const next = [recipeId, ...prevRecent.filter((id) => id !== recipeId)].slice(0, 15);
+      recentRecipeIdsRef.current = next;
+      setRecentRecipeIds(next);
+      void enqueueSerial('recentRecipes', async () => {
+        if (gen !== sessionGenRef.current) return;
+        const payload = recentRecipeIdsRef.current;
+        try {
+          await apiClient.putRecentRecipes(payload);
+        } catch {
+          // 浏览历史属于非关键指标，保留本地顺序并在下次同步覆盖
+        }
+      });
+    },
+    [enqueueSerial]
   );
-
-  const recentRecipeIdsRef = useRef(recentRecipeIds);
-  recentRecipeIdsRef.current = recentRecipeIds;
-
-  const recordRecipeView = useCallback((recipeId: string) => {
-    const prevRecent = recentRecipeIdsRef.current;
-    if (prevRecent[0] === recipeId) return;
-    const next = [recipeId, ...prevRecent.filter((id) => id !== recipeId)].slice(0, 15);
-    recentRecipeIdsRef.current = next;
-    setRecentRecipeIds(next);
-    void apiClient.putRecentRecipes(next).catch(() => {
-      recentRecipeIdsRef.current = prevRecent;
-      setRecentRecipeIds(prevRecent);
-    });
-  }, []);
 
   const getFridgeMatchForRecipe = useCallback(
     (recipe: Recipe) => {
@@ -855,7 +1143,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addCustomIngredient = useCallback(
-    (data: {
+    async (data: {
       name: string;
       category?: IngredientCategory;
       emoji?: string;
@@ -863,17 +1151,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unit?: string;
       nutritionHint?: string;
       relatedRecipeIds?: string[];
-    }): Ingredient => {
+    }): Promise<Ingredient> => {
       const cleanName = data.name.trim();
       const existing = ingredients.find((item) => item.name === cleanName);
       if (existing) {
         showToast(`食材大全中已有「${cleanName}」`, 'info');
         return existing;
       }
-      const prevCustom = customIngredients;
+      const gen = sessionGenRef.current;
       const inferred = inferIngredientCategory(cleanName);
+      const tempId = makeClientId('ing-custom');
       const created: Ingredient = {
-        id: makeClientId('ing-custom'),
+        id: tempId,
         name: cleanName || '自定义食材',
         category: data.category ?? inferred.category,
         emoji: data.emoji?.trim() || inferred.emoji,
@@ -884,120 +1173,168 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isCustom: true,
       };
       setCustomIngredients((prev) => [created, ...prev]);
-      void apiClient
-        .addCustomIngredient(created)
-        .then((res) => {
-          if (res.ingredient && res.ingredient.id !== created.id) {
-            setCustomIngredients((prev) =>
-              prev.map((i) => (i.id === created.id ? res.ingredient! : i))
-            );
-          }
-          showToast(`已将「${created.name}」收录进食材大全`, 'success');
-        })
-        .catch((err) => {
-          setCustomIngredients(prevCustom);
+      try {
+        const res = await apiClient.addCustomIngredient(created);
+        if (gen !== sessionGenRef.current) return res.ingredient ?? created;
+        const resolved = res.ingredient ?? created;
+        setCustomIngredients((prev) =>
+          prev.map((i) => (i.id === tempId ? resolved : i))
+        );
+        showToast(`已将「${resolved.name}」收录进食材大全`, 'success');
+        return resolved;
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setCustomIngredients((prev) => prev.filter((i) => i.id !== tempId));
           showToast(getApiErrorMessage(err, `收录食材「${created.name}」失败，请重试`), 'warning');
-        });
-      return created;
+        }
+        throw err;
+      }
     },
-    [customIngredients, ingredients, showToast]
+    [ingredients, showToast]
   );
 
   const addFridgeItem = useCallback(
-    (item: Omit<FridgeItem, 'id' | 'addedAt'>) => {
-      const prevFridge = fridgeItems;
+    async (item: Omit<FridgeItem, 'id' | 'addedAt'>): Promise<FridgeItem> => {
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('fr');
       const created: FridgeItem = {
         ...item,
-        quantity: item.quantity?.trim() ?? '',
-        id: makeClientId('fr'),
+        quantity: item.quantity?.trim() || undefined,
+        id: tempId,
         addedAt: '刚刚',
       };
-      setFridgeItems((prev) => [created, ...prev]);
-      void apiClient
-        .addFridgeItem(created)
-        .then((res) => {
-          if (res.item && res.item.id !== created.id) {
-            setFridgeItems((prev) => prev.map((it) => (it.id === created.id ? res.item! : it)));
-          }
-          showToast(`已将「${item.name}」放进冰箱`, 'success');
-        })
-        .catch((err) => {
-          setFridgeItems(prevFridge);
-          showToast(getApiErrorMessage(err, `添加食材「${item.name}」失败，请重试`), 'warning');
+      setFridgeItems((prev) => {
+        const next = [created, ...prev];
+        fridgeItemsRef.current = next;
+        return next;
+      });
+      let resolveCreate!: (realId: string | null) => void;
+      const createPromise = new Promise<string | null>((resolve) => {
+        resolveCreate = resolve;
+      });
+      registerPendingCreate(tempId, createPromise);
+      try {
+        const res = await apiClient.addFridgeItem(created);
+        const resolved = res.item ?? created;
+        resolveCreate(resolved.id);
+        if (gen !== sessionGenRef.current) return resolved;
+        setFridgeItems((prev) => {
+          const next = prev.map((it) => (it.id === tempId ? resolved : it));
+          fridgeItemsRef.current = next;
+          return next;
         });
+        showToast(`已将「${resolved.name}」放进冰箱`, 'success');
+        return resolved;
+      } catch (err) {
+        resolveCreate(null);
+        if (gen === sessionGenRef.current) {
+          setFridgeItems((prev) => {
+            const next = prev.filter((it) => it.id !== tempId);
+            fridgeItemsRef.current = next;
+            return next;
+          });
+          showToast(getApiErrorMessage(err, `添加食材「${item.name}」失败，请重试`), 'warning');
+        }
+        throw err;
+      }
     },
-    [fridgeItems, showToast]
+    [registerPendingCreate, showToast]
   );
 
   const updateFridgeItem = useCallback(
-    (id: string, patch: Partial<FridgeItem>) => {
-      const prevFridge = fridgeItems;
-      setFridgeItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
-      void apiClient
-        .updateFridgeItem(id, patch)
-        .then((res) => {
-          if (res.item) {
-            setFridgeItems((prev) => prev.map((it) => (it.id === id ? res.item! : it)));
-          }
-          showToast('食材保质期已更新', 'success');
-        })
-        .catch((err) => {
-          setFridgeItems(prevFridge);
+    async (id: string, patch: FridgeItemPatch): Promise<FridgeItem> => {
+      const gen = sessionGenRef.current;
+      const prevItem = fridgeItemsRef.current.find((it) => it.id === id);
+      setFridgeItems((prev) => {
+        const next = prev.map((it) => (it.id === id ? applyFridgePatchLocally(it, patch) : it));
+        fridgeItemsRef.current = next;
+        return next;
+      });
+      const { resolvedId, wasPending } = await resolvePendingId(id);
+      if (gen !== sessionGenRef.current) {
+        return prevItem ? applyFridgePatchLocally(prevItem, patch) : ({} as FridgeItem);
+      }
+      if (wasPending && !resolvedId) {
+        return prevItem ? applyFridgePatchLocally(prevItem, patch) : ({} as FridgeItem);
+      }
+      const targetId = resolvedId ?? id;
+      try {
+        const res = await apiClient.updateFridgeItem(targetId, patch);
+        if (gen !== sessionGenRef.current) {
+          return res.item ?? (prevItem ? applyFridgePatchLocally(prevItem, patch) : ({} as FridgeItem));
+        }
+        const resolved =
+          res.item ?? (prevItem ? applyFridgePatchLocally(prevItem, patch) : undefined);
+        if (resolved) {
+          setFridgeItems((prev) => {
+            const next = prev.map((it) =>
+              it.id === targetId || it.id === id ? resolved : it
+            );
+            fridgeItemsRef.current = next;
+            return next;
+          });
+        }
+        showToast('食材保质期已更新', 'success');
+        if (!resolved) throw new Error('食材更新结果为空');
+        return resolved;
+      } catch (err) {
+        if (gen === sessionGenRef.current && prevItem) {
+          const rollbackItem = wasPending ? { ...prevItem, id: targetId } : prevItem;
+          setFridgeItems((prev) => {
+            const next = prev.map((it) =>
+              it.id === targetId || it.id === id ? rollbackItem : it
+            );
+            fridgeItemsRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '更新食材失败，已恢复原状态'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [fridgeItems, showToast]
+    [resolvePendingId, showToast]
   );
 
   const removeFridgeItem = useCallback(
-    (id: string) => {
-      const prevFridge = fridgeItems;
-      setFridgeItems((prev) => prev.filter((it) => it.id !== id));
-      void apiClient
-        .deleteFridgeItem(id)
-        .then(() => {
-          showToast('已从冰箱移除该食材', 'info');
-        })
-        .catch((err) => {
-          setFridgeItems(prevFridge);
-          showToast(getApiErrorMessage(err, '移除食材失败，已恢复'), 'warning');
-        });
-    },
-    [fridgeItems, showToast]
-  );
-
-  const addMoodTag = useCallback(
-    (label: string, hint?: string): MoodTagItem | null => {
-      const cleanLabel = label.trim();
-      if (!cleanLabel) return null;
-      if (moodTags.some((t) => t.label === cleanLabel)) {
-        showToast(`心情标签「${cleanLabel}」已存在`, 'info');
-        return null;
-      }
-      const prevMoods = moodTags;
-      const created: MoodTagItem = {
-        id: makeClientId('mood-custom'),
-        label: cleanLabel,
-        hint: hint?.trim() || `按「${cleanLabel}」此刻状态，为你挑选合拍的家常治愈菜`,
-        keywords: [cleanLabel],
-        isCustom: true,
-      };
-      setMoodTags((prev) => [...prev, created]);
-      void apiClient
-        .addMoodTag(created)
-        .then((res) => {
-          if (res.tag && res.tag.id !== created.id) {
-            setMoodTags((prev) => prev.map((t) => (t.id === created.id ? res.tag! : t)));
+    async (id: string): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const prevIndex = fridgeItemsRef.current.findIndex((it) => it.id === id);
+      const removedItem = prevIndex >= 0 ? fridgeItemsRef.current[prevIndex] : null;
+      setFridgeItems((prev) => {
+        const next = prev.filter((it) => it.id !== id);
+        fridgeItemsRef.current = next;
+        return next;
+      });
+      const { resolvedId, wasPending } = await resolvePendingId(id);
+      if (gen !== sessionGenRef.current) return;
+      if (wasPending && !resolvedId) return;
+      const targetId = resolvedId ?? id;
+      try {
+        await apiClient.deleteFridgeItem(targetId);
+        if (gen !== sessionGenRef.current) return;
+        showToast('已从冰箱移除该食材', 'info');
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          if (gen === sessionGenRef.current) {
+            showToast('已从冰箱移除该食材', 'info');
           }
-          showToast(`已添加心情标签「${cleanLabel}」`, 'success');
-        })
-        .catch((err) => {
-          setMoodTags(prevMoods);
-          showToast(getApiErrorMessage(err, `添加心情标签「${cleanLabel}」失败`), 'warning');
-        });
-      return created;
+          return;
+        }
+        if (gen === sessionGenRef.current && removedItem) {
+          const rollbackItem = wasPending ? { ...removedItem, id: targetId } : removedItem;
+          setFridgeItems((prev) => {
+            if (prev.some((it) => it.id === targetId || it.id === id)) return prev;
+            const copy = [...prev];
+            copy.splice(Math.min(Math.max(0, prevIndex), copy.length), 0, rollbackItem);
+            fridgeItemsRef.current = copy;
+            return copy;
+          });
+          showToast(getApiErrorMessage(err, '移除食材失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [moodTags, showToast]
+    [resolvePendingId, showToast]
   );
 
   const setGestureEnabled = useCallback((enabled: boolean) => {
@@ -1013,28 +1350,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const toggleBasketItem = useCallback(
-    (name: string) => {
-      const prevBasket = basketNames;
-      const next = prevBasket.includes(name)
-        ? prevBasket.filter((n) => n !== name)
-        : [...prevBasket, name];
+    async (name: string): Promise<boolean> => {
+      const gen = sessionGenRef.current;
+      const existed = basketRef.current.includes(name);
+      const next = existed
+        ? basketRef.current.filter((n) => n !== name)
+        : [...basketRef.current, name];
+      bumpSerialVersion('basket');
+      basketRef.current = next;
       setBasketNamesState(next);
-      void apiClient.putBasket(next).catch((err) => {
-        setBasketNamesState(prevBasket);
-        showToast(getApiErrorMessage(err, '菜篮子同步失败，已恢复'), 'warning');
-      });
+
+      try {
+        await enqueueSerial('basket', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const sentVersion = serialVersionRef.current['basket'] ?? 0;
+          const snapshot = [...basketRef.current];
+          const res = await apiClient.putBasket(snapshot);
+          if (
+            gen === sessionGenRef.current &&
+            (serialVersionRef.current['basket'] ?? 0) === sentVersion &&
+            Array.isArray(res.basketNames)
+          ) {
+            basketRef.current = res.basketNames;
+            setBasketNamesState(res.basketNames);
+          }
+        });
+        return !existed;
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          bumpSerialVersion('basket');
+          setBasketNamesState((prev) => {
+            const reverted = existed
+              ? prev.includes(name)
+                ? prev
+                : [...prev, name]
+              : prev.filter((n) => n !== name);
+            basketRef.current = reverted;
+            return reverted;
+          });
+          showToast(getApiErrorMessage(err, '菜篮子同步失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [basketNames, showToast]
+    [bumpSerialVersion, enqueueSerial, showToast]
   );
 
-  const clearBasket = useCallback(() => {
-    const prevBasket = basketNames;
+  const clearBasket = useCallback(async (): Promise<void> => {
+    const gen = sessionGenRef.current;
+    const prevSnapshot = [...basketRef.current];
+    bumpSerialVersion('basket');
+    basketRef.current = [];
     setBasketNamesState([]);
-    void apiClient.putBasket([]).catch((err) => {
-      setBasketNamesState(prevBasket);
-      showToast(getApiErrorMessage(err, '清空菜篮子失败，已恢复'), 'warning');
-    });
-  }, [basketNames, showToast]);
+    try {
+      await enqueueSerial('basket', async () => {
+        if (gen !== sessionGenRef.current) return;
+        await apiClient.putBasket([]);
+      });
+    } catch (err) {
+      if (gen === sessionGenRef.current) {
+        bumpSerialVersion('basket');
+        basketRef.current = prevSnapshot;
+        setBasketNamesState(prevSnapshot);
+        showToast(getApiErrorMessage(err, '清空菜篮子失败，已恢复'), 'warning');
+      }
+      throw err;
+    }
+  }, [bumpSerialVersion, enqueueSerial, showToast]);
 
   const getMealPlan = useCallback(
     (goal: FitnessGoalType, planId?: string) => {
@@ -1047,45 +1429,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const swapSingleMeal = useCallback(
-    (goal: FitnessGoalType, slot: MealSlot) => {
-      const prevActive = activeMealPlans;
-      const curr = prevActive[goal];
+    async (
+      goal: FitnessGoalType,
+      slot: MealSlot,
+      sourcePlanId?: string
+    ): Promise<DailyMealPlan> => {
+      const gen = sessionGenRef.current;
+      const prevActiveGoal = activeMealPlansRef.current[goal];
+      const basePlan =
+        sourcePlanId && savedMealPlanRecordsRef.current[sourcePlanId]
+          ? savedMealPlanRecordsRef.current[sourcePlanId]
+          : prevActiveGoal;
+
       const pool = FITNESS_MEAL_POOL[goal][slot];
-      const idx = pool.findIndex((opt) => opt.id === curr.meals[slot].id);
+      const idx = pool.findIndex((opt) => opt.id === basePlan.meals[slot].id);
       const nextOption = pool[(idx + 1) % pool.length];
-      const nextMeals = { ...curr.meals, [slot]: nextOption };
+      const nextMeals = { ...basePlan.meals, [slot]: nextOption };
       const totalCalories =
         nextMeals.breakfast.calories +
         nextMeals.lunch.calories +
         nextMeals.snack.calories +
         nextMeals.dinner.calories;
-      const nextActive = {
-        ...prevActive,
-        [goal]: {
-          ...curr,
-          meals: nextMeals,
-          totalCalories,
-        },
+
+      // 若原方案已被收藏/点赞或来自 savedMealPlanRecords，派生新 planId，避免篡改已保存副本
+      const isProtectedSaved =
+        Boolean(savedMealPlanRecordsRef.current[basePlan.id]) ||
+        favoritesRef.current.mealPlans.includes(basePlan.id) ||
+        likesRef.current.mealPlans.includes(basePlan.id);
+
+      const nextPlan: DailyMealPlan = {
+        ...basePlan,
+        id: isProtectedSaved ? makeClientId(`plan-${goal}`) : basePlan.id,
+        goal,
+        title: FITNESS_GOAL_META[goal].title,
+        meals: nextMeals,
+        totalCalories,
+        createdAt: isProtectedSaved ? new Date().toLocaleDateString('zh-CN') : basePlan.createdAt,
       };
+
+      const nextActive = {
+        ...activeMealPlansRef.current,
+        [goal]: nextPlan,
+      };
+      activeMealPlansRef.current = nextActive;
       setActiveMealPlans(nextActive);
-      void apiClient
-        .putMealPlans({ activeMealPlans: nextActive, savedMealPlanRecords })
-        .then(() => {
-          showToast('已为你换好本餐搭配', 'success');
-        })
-        .catch((err) => {
-          setActiveMealPlans(prevActive);
-          showToast(getApiErrorMessage(err, '更换餐食保存失败，已恢复'), 'warning');
+
+      try {
+        await enqueueSerial('mealPlans', async () => {
+          if (gen !== sessionGenRef.current) return;
+          await apiClient.putMealPlans({
+            activeMealPlans: activeMealPlansRef.current,
+            savedMealPlanRecords: savedMealPlanRecordsRef.current,
+          });
         });
+        if (gen === sessionGenRef.current) {
+          showToast('已为你换好本餐搭配', 'success');
+        }
+        return nextPlan;
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setActiveMealPlans((prev) => {
+            const reverted = { ...prev, [goal]: prevActiveGoal };
+            activeMealPlansRef.current = reverted;
+            return reverted;
+          });
+          showToast(getApiErrorMessage(err, '更换餐食保存失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [activeMealPlans, savedMealPlanRecords, showToast]
+    [enqueueSerial, showToast]
   );
 
   const regenerateDailyMealPlan = useCallback(
-    (goal: FitnessGoalType) => {
-      const prevActive = activeMealPlans;
+    async (goal: FitnessGoalType): Promise<DailyMealPlan> => {
+      const gen = sessionGenRef.current;
+      const prevActiveGoal = activeMealPlansRef.current[goal];
       const seed = Math.floor(Math.random() * 10) + 1;
-      const current = prevActive[goal];
+      const current = prevActiveGoal;
       const pool = FITNESS_MEAL_POOL[goal];
       const pickDifferent = (slot: MealSlot, offset: number): MealOption => {
         const list = pool[slot];
@@ -1106,40 +1527,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         totalCalories: breakfast.calories + lunch.calories + snack.calories + dinner.calories,
         createdAt: new Date().toLocaleDateString('zh-CN'),
       };
-      const nextActive = { ...prevActive, [goal]: nextPlan };
+      const nextActive = { ...activeMealPlansRef.current, [goal]: nextPlan };
+      activeMealPlansRef.current = nextActive;
       setActiveMealPlans(nextActive);
-      void apiClient
-        .putMealPlans({ activeMealPlans: nextActive, savedMealPlanRecords })
-        .then(() => {
-          showToast('已为你重新生成一套营养一日食谱！', 'success');
-        })
-        .catch((err) => {
-          setActiveMealPlans(prevActive);
-          showToast(getApiErrorMessage(err, '重新生成食谱同步失败，已恢复'), 'warning');
+      try {
+        await enqueueSerial('mealPlans', async () => {
+          if (gen !== sessionGenRef.current) return;
+          await apiClient.putMealPlans({
+            activeMealPlans: activeMealPlansRef.current,
+            savedMealPlanRecords: savedMealPlanRecordsRef.current,
+          });
         });
-      return nextPlan;
+        if (gen === sessionGenRef.current) {
+          showToast('已为你重新生成一套营养一日食谱！', 'success');
+        }
+        return nextPlan;
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setActiveMealPlans((prev) => {
+            const reverted = { ...prev, [goal]: prevActiveGoal };
+            activeMealPlansRef.current = reverted;
+            return reverted;
+          });
+          showToast(getApiErrorMessage(err, '重新生成食谱同步失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [activeMealPlans, savedMealPlanRecords, showToast]
+    [enqueueSerial, showToast]
   );
 
   const addChallenge = useCallback(
-    (data: {
+    async (data: {
       title: string;
       subtitle: string;
       description: string;
       rules: string;
       prizes: string[];
       art?: FoodArtKind;
-    }) => {
-      const prevChallenges = challenges;
+    }): Promise<Challenge> => {
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('ch');
       const created: Challenge = {
-        id: makeClientId('ch'),
+        id: tempId,
         title: data.title,
-        subtitle: data.subtitle || `由 ${profile.nickname} 发起`,
+        subtitle: data.subtitle || `由 ${profileRef.current.nickname} 发起`,
         description: data.description,
         rules: data.rules,
         isOfficial: false,
-        author: profile.nickname,
+        author: profileRef.current.nickname,
         participants: 1,
         likes: 1,
         prizes: data.prizes.length > 0 ? data.prizes : ['一等奖：掌饭荣誉小厨称号'],
@@ -1149,26 +1585,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         endDate: '30天后截止',
       };
       setChallenges((prev) => [created, ...prev]);
-      void apiClient
-        .addChallenge(created)
-        .then((res) => {
-          if (res.challenge && res.challenge.id !== created.id) {
-            setChallenges((prev) => prev.map((c) => (c.id === created.id ? res.challenge! : c)));
-          }
-          showToast('挑战发布成功，快邀请饭搭子来玩吧！', 'success');
-        })
-        .catch((err) => {
-          setChallenges(prevChallenges);
+      let resolveCreate!: (realId: string | null) => void;
+      const createPromise = new Promise<string | null>((resolve) => {
+        resolveCreate = resolve;
+      });
+      registerPendingCreate(tempId, createPromise);
+      try {
+        const res = await apiClient.addChallenge(created);
+        const resolved = res.challenge ?? created;
+        resolveCreate(resolved.id);
+        if (gen !== sessionGenRef.current) return resolved;
+        setChallenges((prev) => prev.map((c) => (c.id === tempId ? resolved : c)));
+        showToast('挑战发布成功，快邀请饭搭子来玩吧！', 'success');
+        return resolved;
+      } catch (err) {
+        resolveCreate(null);
+        if (gen === sessionGenRef.current) {
+          setChallenges((prev) => prev.filter((c) => c.id !== tempId));
           showToast(getApiErrorMessage(err, '发布挑战失败，请稍后重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [challenges, profile.nickname, showToast]
+    [registerPendingCreate, showToast]
   );
 
   const unlockCreative = useCallback(
-    (id: string) => {
-      const prevCreatives = creatives;
-      const target = prevCreatives.find((item) => item.id === id);
+    async (id: string): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const target = creativesRef.current.find((item) => item.id === id);
       if (!target) return;
       if (!target.isPaid || target.unlocked) {
         showToast('该配方已解锁，可直接学习', 'info');
@@ -1179,26 +1624,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           item.id === id ? { ...item, unlocked: true, learners: item.learners + 1 } : item
         )
       );
-      void apiClient
-        .unlockCreative(id)
-        .then((res) => {
-          if (res.creative) {
-            setCreatives((prev) =>
-              prev.map((item) => (item.id === id ? res.creative! : item))
-            );
-          }
-          showToast('已解锁该创意配方，立即开练！', 'success');
-        })
-        .catch((err) => {
-          setCreatives(prevCreatives);
+      const { resolvedId, wasPending } = await resolvePendingId(id);
+      if (gen !== sessionGenRef.current) return;
+      if (wasPending && !resolvedId) return;
+      const targetId = resolvedId ?? id;
+      try {
+        const res = await apiClient.unlockCreative(targetId);
+        if (gen !== sessionGenRef.current) return;
+        if (res.creative) {
+          setCreatives((prev) =>
+            prev.map((item) =>
+              item.id === targetId || item.id === id ? res.creative! : item
+            )
+          );
+        }
+        showToast('已解锁该创意配方，立即开练！', 'success');
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setCreatives((prev) =>
+            prev.map((item) =>
+              item.id === targetId || item.id === id
+                ? { ...item, unlocked: false, learners: Math.max(0, item.learners - 1) }
+                : item
+            )
+          );
           showToast(getApiErrorMessage(err, '解锁创意配方失败，请重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [creatives, showToast]
+    [resolvePendingId, showToast]
   );
 
   const addCreative = useCallback(
-    (
+    async (
       data: Omit<
         CreativeItem,
         'id' | 'likes' | 'learners' | 'author' | 'authorAvatar' | 'ingredients' | 'steps'
@@ -1206,72 +1665,115 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ingredients: string[] | string;
         steps: string[] | string;
       }
-    ) => {
-      const prevCreatives = creatives;
+    ): Promise<CreativeItem> => {
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('cr');
       const parsedIngredients = parseNaturalList(data.ingredients, 'ingredients');
       const parsedSteps = parseNaturalList(data.steps, 'steps');
+      const rawVideo = data.videoUrl?.trim() || undefined;
+      const safeVideoUrl =
+        rawVideo && !rawVideo.toLowerCase().startsWith('blob:') ? rawVideo : undefined;
+
       const created: CreativeItem = {
         ...data,
         ingredients: parsedIngredients,
         steps: parsedSteps,
-        videoUrl: data.videoUrl?.trim() || undefined,
-        id: makeClientId('cr'),
-        author: profile.nickname,
-        authorAvatar: profile.avatarEmoji,
+        videoUrl: safeVideoUrl,
+        id: tempId,
+        author: profileRef.current.nickname,
+        authorAvatar: profileRef.current.avatarEmoji,
         likes: 1,
         learners: 1,
         unlocked: true,
       };
       setCreatives((prev) => [created, ...prev]);
-      void apiClient
-        .addCreative(created)
-        .then((res) => {
-          if (res.creative && res.creative.id !== created.id) {
-            setCreatives((prev) => prev.map((c) => (c.id === created.id ? res.creative! : c)));
-          }
-          showToast('自创作品已发布到创意广场！', 'success');
-        })
-        .catch((err) => {
-          setCreatives(prevCreatives);
+      let resolveCreate!: (realId: string | null) => void;
+      const createPromise = new Promise<string | null>((resolve) => {
+        resolveCreate = resolve;
+      });
+      registerPendingCreate(tempId, createPromise);
+      try {
+        const res = await apiClient.addCreative(created);
+        const resolved = res.creative ?? created;
+        resolveCreate(resolved.id);
+        if (gen !== sessionGenRef.current) return resolved;
+        setCreatives((prev) => prev.map((c) => (c.id === tempId ? resolved : c)));
+        showToast('自创作品已发布到创意广场！', 'success');
+        return resolved;
+      } catch (err) {
+        resolveCreate(null);
+        if (gen === sessionGenRef.current) {
+          setCreatives((prev) => prev.filter((c) => c.id !== tempId));
           showToast(getApiErrorMessage(err, '发布创意作品失败，请重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [creatives, profile.avatarEmoji, profile.nickname, showToast]
+    [registerPendingCreate, showToast]
   );
 
   const addSeasonalDish = useCallback(
-    (data: Omit<SeasonalDish, 'id' | 'likes' | 'isOfficial' | 'author' | 'comments'>) => {
-      const prevDishes = seasonalDishes;
+    async (
+      data: Omit<SeasonalDish, 'id' | 'likes' | 'isOfficial' | 'author' | 'comments'>
+    ): Promise<SeasonalDish> => {
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('sd');
       const created: SeasonalDish = {
         ...data,
-        id: makeClientId('sd'),
+        id: tempId,
         isOfficial: false,
-        author: profile.nickname,
+        author: profileRef.current.nickname,
         likes: 1,
         comments: [],
       };
       setSeasonalDishes((prev) => [created, ...prev]);
-      void apiClient
-        .addSeasonalDish(created)
-        .then((res) => {
-          if (res.dish && res.dish.id !== created.id) {
-            setSeasonalDishes((prev) => prev.map((d) => (d.id === created.id ? res.dish! : d)));
-          }
-          showToast(`已推荐时令美食「${created.name}」！`, 'success');
-        })
-        .catch((err) => {
-          setSeasonalDishes(prevDishes);
+      let resolveCreate!: (realId: string | null) => void;
+      const createPromise = new Promise<string | null>((resolve) => {
+        resolveCreate = resolve;
+      });
+      registerPendingCreate(tempId, createPromise);
+      try {
+        const res = await apiClient.addSeasonalDish(created);
+        const resolved = res.dish ?? created;
+        resolveCreate(resolved.id);
+        if (gen !== sessionGenRef.current) return resolved;
+        setSeasonalDishes((prev) =>
+          prev.map((d) => {
+            if (d.id !== tempId) return d;
+            // 保留创建在途期间本地新增的风评，避免被服务端空评论列表覆盖
+            const serverComments = resolved.comments ?? [];
+            const localComments = d.comments ?? [];
+            const mergedComments =
+              localComments.length > 0
+                ? [
+                    ...serverComments,
+                    ...localComments.filter(
+                      (lc) => !serverComments.some((rc) => rc.id === lc.id)
+                    ),
+                  ]
+                : serverComments;
+            return { ...resolved, comments: mergedComments };
+          })
+        );
+        showToast(`已推荐时令美食「${resolved.name}」！`, 'success');
+        return resolved;
+      } catch (err) {
+        resolveCreate(null);
+        if (gen === sessionGenRef.current) {
+          setSeasonalDishes((prev) => prev.filter((d) => d.id !== tempId));
           showToast(getApiErrorMessage(err, `推荐时令美食「${created.name}」失败`), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [profile.nickname, seasonalDishes, showToast]
+    [registerPendingCreate, showToast]
   );
 
   const addSeasonalDishComment = useCallback(
-    (dishId: string, content: string) => {
+    async (dishId: string, content: string): Promise<void> => {
       const clean = content.trim();
       if (!clean) return;
-      const prevDishes = seasonalDishes;
+      const gen = sessionGenRef.current;
       const tempId = makeClientId('sc');
       setSeasonalDishes((prev) =>
         prev.map((dish) =>
@@ -1282,8 +1784,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   ...(dish.comments ?? []),
                   {
                     id: tempId,
-                    author: profile.nickname,
-                    avatar: profile.avatarEmoji,
+                    author: profileRef.current.nickname,
+                    avatar: profileRef.current.avatarEmoji,
                     content: clean,
                     createdAt: '刚刚',
                   },
@@ -1292,31 +1794,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : dish
         )
       );
-      void apiClient
-        .addSeasonalDishComment(dishId, clean)
-        .then((res) => {
-          if (res.comment) {
-            setSeasonalDishes((prev) =>
-              prev.map((dish) =>
-                dish.id === dishId
-                  ? {
-                      ...dish,
-                      comments: (dish.comments ?? []).map((c) =>
-                        c.id === tempId ? res.comment! : c
-                      ),
-                    }
-                  : dish
-              )
-            );
-          }
-          showToast('风评已发布', 'success');
-        })
-        .catch((err) => {
-          setSeasonalDishes(prevDishes);
+      const { resolvedId, wasPending } = await resolvePendingId(dishId);
+      if (gen !== sessionGenRef.current) return;
+      if (wasPending && !resolvedId) return;
+      const targetDishId = resolvedId ?? dishId;
+      try {
+        const res = await apiClient.addSeasonalDishComment(targetDishId, clean);
+        if (gen !== sessionGenRef.current) return;
+        if (res.comment) {
+          setSeasonalDishes((prev) =>
+            prev.map((dish) =>
+              dish.id === targetDishId || dish.id === dishId
+                ? {
+                    ...dish,
+                    comments: (dish.comments ?? []).map((c) =>
+                      c.id === tempId ? res.comment! : c
+                    ),
+                  }
+                : dish
+            )
+          );
+        }
+        showToast('风评已发布', 'success');
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setSeasonalDishes((prev) =>
+            prev.map((dish) =>
+              dish.id === targetDishId || dish.id === dishId
+                ? {
+                    ...dish,
+                    comments: (dish.comments ?? []).filter((c) => c.id !== tempId),
+                  }
+                : dish
+            )
+          );
           showToast(getApiErrorMessage(err, '风评发布失败，请重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [profile.avatarEmoji, profile.nickname, seasonalDishes, showToast]
+    [resolvePendingId, showToast]
   );
 
   const isSeasonalDishLiked = useCallback(
@@ -1325,76 +1842,120 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const toggleSeasonalDishLike = useCallback(
-    (dishId: string) => {
-      const prevLiked = likedSeasonalIds;
-      const prevDishes = seasonalDishes;
-      const exists = prevLiked.includes(dishId);
-      setLikedSeasonalIds(
-        exists ? prevLiked.filter((id) => id !== dishId) : [dishId, ...prevLiked]
-      );
+    async (dishId: string): Promise<void> => {
+      const gen = sessionGenRef.current;
+      let targetDishId = dishId;
+      if (pendingCreatesRef.current.has(dishId)) {
+        const { resolvedId, wasPending } = await resolvePendingId(dishId);
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolvedId) return;
+        targetDishId = resolvedId ?? dishId;
+      }
+      const exists = likedSeasonalIdsRef.current.includes(targetDishId);
+      const opVersion = bumpSerialVersion('seasonalLikes');
+      setLikedSeasonalIds((prev) => {
+        const next = exists ? prev.filter((id) => id !== targetDishId) : [targetDishId, ...prev];
+        likedSeasonalIdsRef.current = next;
+        return next;
+      });
       setSeasonalDishes((prev) =>
         prev.map((dish) =>
-          dish.id === dishId
+          dish.id === targetDishId
             ? { ...dish, likes: Math.max(0, dish.likes + (exists ? -1 : 1)) }
             : dish
         )
       );
-      void apiClient
-        .toggleFavoriteOrLike({
-          kind: 'like',
-          category: 'seasonal',
-          targetId: dishId,
-        })
-        .then((res) => {
-          if (typeof res.active === 'boolean') {
+      try {
+        await enqueueSerial('seasonalLikes', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const res = await apiClient.toggleFavoriteOrLike({
+            kind: 'like',
+            category: 'seasonal',
+            targetId: targetDishId,
+          });
+          if (
+            gen !== sessionGenRef.current ||
+            (serialVersionRef.current['seasonalLikes'] ?? 0) !== opVersion
+          ) {
+            return;
+          }
+          if (Array.isArray(res.likedSeasonalIds)) {
+            likedSeasonalIdsRef.current = res.likedSeasonalIds;
+            setLikedSeasonalIds(res.likedSeasonalIds);
+          } else if (typeof res.active === 'boolean') {
             setLikedSeasonalIds((prev) => {
-              const has = prev.includes(dishId);
-              if (res.active && !has) return [dishId, ...prev];
-              if (!res.active && has) return prev.filter((id) => id !== dishId);
-              return prev;
+              const has = prev.includes(targetDishId);
+              const next =
+                res.active && !has
+                  ? [targetDishId, ...prev]
+                  : !res.active && has
+                    ? prev.filter((id) => id !== targetDishId)
+                    : prev;
+              likedSeasonalIdsRef.current = next;
+              return next;
             });
           }
-          const serverLikes = res.likesCount;
-          if (typeof serverLikes === 'number') {
+          if (typeof res.likesCount === 'number') {
             setSeasonalDishes((prev) =>
-              prev.map((dish) => (dish.id === dishId ? { ...dish, likes: serverLikes } : dish))
+              prev.map((dish) =>
+                dish.id === targetDishId ? { ...dish, likes: res.likesCount! } : dish
+              )
             );
           }
-        })
-        .catch((err) => {
-          setLikedSeasonalIds(prevLiked);
-          setSeasonalDishes(prevDishes);
-          showToast(getApiErrorMessage(err, '时令点赞同步失败，请稍后重试'), 'warning');
         });
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          bumpSerialVersion('seasonalLikes');
+          setLikedSeasonalIds((prev) => {
+            const next = exists
+              ? prev.includes(targetDishId)
+                ? prev
+                : [targetDishId, ...prev]
+              : prev.filter((id) => id !== targetDishId);
+            likedSeasonalIdsRef.current = next;
+            return next;
+          });
+          setSeasonalDishes((prev) =>
+            prev.map((dish) =>
+              dish.id === targetDishId
+                ? { ...dish, likes: Math.max(0, dish.likes + (exists ? 1 : -1)) }
+                : dish
+            )
+          );
+          showToast(getApiErrorMessage(err, '时令点赞同步失败，请稍后重试'), 'warning');
+        }
+        throw err;
+      }
     },
-    [likedSeasonalIds, seasonalDishes, showToast]
+    [bumpSerialVersion, enqueueSerial, resolvePendingId, showToast]
   );
 
   const addRestaurant = useCallback(
-    (data: Omit<RestaurantSpot, 'id'>) => {
-      const prevRestaurants = restaurants;
-      const created: RestaurantSpot = { ...data, id: makeClientId('rest') };
+    async (data: Omit<RestaurantSpot, 'id'>): Promise<RestaurantSpot> => {
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('rest');
+      const created: RestaurantSpot = { ...data, id: tempId };
       setRestaurants((prev) => [created, ...prev]);
-      void apiClient
-        .addRestaurant(created)
-        .then((res) => {
-          if (res.restaurant && res.restaurant.id !== created.id) {
-            setRestaurants((prev) =>
-              prev.map((r) => (r.id === created.id ? res.restaurant! : r))
-            );
-          }
-          showToast('感谢分享！你的宝藏店铺已收录', 'success');
-        })
-        .catch((err) => {
-          setRestaurants(prevRestaurants);
+      try {
+        const res = await apiClient.addRestaurant(created);
+        if (gen !== sessionGenRef.current) return res.restaurant ?? created;
+        const resolved = res.restaurant ?? created;
+        setRestaurants((prev) => prev.map((r) => (r.id === tempId ? resolved : r)));
+        showToast('感谢分享！你的宝藏店铺已收录', 'success');
+        return resolved;
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setRestaurants((prev) => prev.filter((r) => r.id !== tempId));
           showToast(getApiErrorMessage(err, '推荐店铺保存失败，请重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [restaurants, showToast]
+    [showToast]
   );
 
   const addPost = useCallback(
-    (data: {
+    async (data: {
       title: string;
       content: string;
       tags: string[];
@@ -1402,16 +1963,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       imageUrl?: string;
       recipeId?: string;
       challengeId?: string;
-    }) => {
-      const prevPosts = posts;
-      const prevChallenges = challenges;
+    }): Promise<CommunityPost> => {
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('post');
       const created: CommunityPost = {
-        id: makeClientId('post'),
-        author: profile.nickname,
-        authorId: profile.id,
-        authorAvatar: profile.avatarEmoji,
+        id: tempId,
+        author: profileRef.current.nickname,
+        authorId: profileRef.current.id,
+        authorAvatar: profileRef.current.avatarEmoji,
         isFollowed: true,
-        city: profile.city,
+        city: profileRef.current.city,
         title: data.title,
         content: data.content,
         art: data.art,
@@ -1425,23 +1986,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         encouragementBadge: data.challengeId ? '大赛参赛作品 🏆' : '新鲜出炉 ✨',
         isMine: true,
       };
-      setPosts((prev) => [created, ...prev]);
+
+      let incrementedChallengeId: string | null = null;
+      setPosts((prev) => {
+        const next = [created, ...prev];
+        postsRef.current = next;
+        return next;
+      });
       if (data.challengeId) {
         setChallenges((prev) =>
-          prev.map((ch) =>
-            ch.id === data.challengeId
-              ? {
-                  ...ch,
-                  joined: true,
-                  participants: ch.joined ? ch.participants : ch.participants + 1,
-                }
-              : ch
-          )
+          prev.map((ch) => {
+            if (ch.id !== data.challengeId) return ch;
+            if (!ch.joined) incrementedChallengeId = ch.id;
+            return {
+              ...ch,
+              joined: true,
+              participants: ch.joined ? ch.participants : ch.participants + 1,
+            };
+          })
         );
       }
-      void apiClient
-        .addPost({
-          id: created.id,
+
+      let resolveCreate!: (realId: string | null) => void;
+      const createPromise = new Promise<string | null>((resolve) => {
+        resolveCreate = resolve;
+      });
+      registerPendingCreate(tempId, createPromise);
+      try {
+        const res = await apiClient.addPost({
           title: created.title,
           content: created.content,
           tags: created.tags,
@@ -1449,36 +2021,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           imageUrl: created.imageUrl,
           recipeId: created.recipeId,
           challengeId: created.challengeId,
-        })
-        .then((res) => {
-          if (res.post && res.post.id !== created.id) {
-            setPosts((prev) => prev.map((p) => (p.id === created.id ? res.post! : p)));
-          }
-          if (data.challengeId) {
-            showToast('参赛帖子发布成功！已自动计入大赛点赞排行', 'success');
-          } else {
-            showToast('作品发布成功！已同步到社区与我的作品', 'success');
-          }
-        })
-        .catch((err) => {
-          setPosts(prevPosts);
-          if (data.challengeId) {
-            setChallenges(prevChallenges);
+        });
+        const resolved = res.post ?? created;
+        resolveCreate(resolved.id);
+        if (gen !== sessionGenRef.current) return resolved;
+        setPosts((prev) => {
+          const next = prev.map((p) => {
+            if (p.id !== tempId) return p;
+            // 保留创建在途期间本地新增的乐观评论，避免被服务端空评论列表覆盖
+            const pendingComments = p.comments;
+            const mergedComments =
+              pendingComments.length > 0
+                ? [
+                    ...resolved.comments,
+                    ...pendingComments.filter(
+                      (lc) => !resolved.comments.some((rc) => rc.id === lc.id)
+                    ),
+                  ]
+                : resolved.comments;
+            return { ...resolved, comments: mergedComments };
+          });
+          postsRef.current = next;
+          return next;
+        });
+        if (data.challengeId) {
+          showToast('参赛帖子发布成功！已自动计入大赛点赞排行', 'success');
+        } else {
+          showToast('作品发布成功！已同步到社区与我的作品', 'success');
+        }
+        return resolved;
+      } catch (err) {
+        resolveCreate(null);
+        if (gen === sessionGenRef.current) {
+          setPosts((prev) => {
+            const next = prev.filter((p) => p.id !== tempId);
+            postsRef.current = next;
+            return next;
+          });
+          if (incrementedChallengeId) {
+            const rollbackId = incrementedChallengeId;
+            setChallenges((prev) =>
+              prev.map((ch) =>
+                ch.id === rollbackId
+                  ? {
+                      ...ch,
+                      joined: false,
+                      participants: Math.max(0, ch.participants - 1),
+                    }
+                  : ch
+              )
+            );
           }
           showToast(getApiErrorMessage(err, '作品发布失败，请稍后重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [challenges, posts, profile.avatarEmoji, profile.city, profile.id, profile.nickname, showToast]
+    [registerPendingCreate, showToast]
   );
 
   const addPostComment = useCallback(
-    (postId: string, content: string) => {
+    async (postId: string, content: string): Promise<void> => {
       const clean = content.trim();
       if (!clean) return;
-      const prevPosts = posts;
+      const gen = sessionGenRef.current;
       const tempId = makeClientId('cmt');
-      setPosts((prev) =>
-        prev.map((post) =>
+      setPosts((prev) => {
+        const next = prev.map((post) =>
           post.id === postId
             ? {
                 ...post,
@@ -1486,56 +2095,136 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   ...post.comments,
                   {
                     id: tempId,
-                    author: profile.nickname,
-                    avatar: profile.avatarEmoji,
+                    author: profileRef.current.nickname,
+                    avatar: profileRef.current.avatarEmoji,
                     content: clean,
                     createdAt: '刚刚',
                   },
                 ],
               }
             : post
-        )
-      );
-      void apiClient
-        .addPostComment(postId, clean)
-        .then((res) => {
-          if (res.comment) {
-            setPosts((prev) =>
-              prev.map((post) =>
-                post.id === postId
-                  ? {
-                      ...post,
-                      comments: post.comments.map((c) => (c.id === tempId ? res.comment! : c)),
-                    }
-                  : post
-              )
+        );
+        postsRef.current = next;
+        return next;
+      });
+      const { resolvedId, wasPending } = await resolvePendingId(postId);
+      if (gen !== sessionGenRef.current) return;
+      if (wasPending && !resolvedId) return;
+      const targetPostId = resolvedId ?? postId;
+      try {
+        const res = await apiClient.addPostComment(targetPostId, clean);
+        if (gen !== sessionGenRef.current) return;
+        if (res.comment) {
+          setPosts((prev) => {
+            const next = prev.map((post) =>
+              post.id === targetPostId || post.id === postId
+                ? {
+                    ...post,
+                    comments: post.comments.map((c) => (c.id === tempId ? res.comment! : c)),
+                  }
+                : post
             );
-          }
-          showToast('评论已发送，温暖互动 +1', 'success');
-        })
-        .catch((err) => {
-          setPosts(prevPosts);
+            postsRef.current = next;
+            return next;
+          });
+        }
+        showToast('评论已发送，温暖互动 +1', 'success');
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setPosts((prev) => {
+            const next = prev.map((post) =>
+              post.id === targetPostId || post.id === postId
+                ? { ...post, comments: post.comments.filter((c) => c.id !== tempId) }
+                : post
+            );
+            postsRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '评论发送失败，请重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [posts, profile.avatarEmoji, profile.nickname, showToast]
+    [resolvePendingId, showToast]
   );
 
   const deletePost = useCallback(
-    (postId: string) => {
-      const prevPosts = posts;
-      setPosts((prev) => prev.filter((p) => p.id !== postId));
-      void apiClient
-        .deletePost(postId)
-        .then(() => {
-          showToast('已删除该作品', 'info');
-        })
-        .catch((err) => {
-          setPosts(prevPosts);
-          showToast(getApiErrorMessage(err, '删除帖子失败，已恢复'), 'warning');
+    async (postId: string): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const prevIdx = postsRef.current.findIndex((p) => p.id === postId);
+      const removedPost = prevIdx >= 0 ? postsRef.current[prevIdx] : null;
+      const wasFavorited = favoritesRef.current.notes.includes(postId);
+      const wasLiked = likesRef.current.notes.includes(postId);
+
+      setPosts((prev) => {
+        const next = prev.filter((p) => p.id !== postId);
+        postsRef.current = next;
+        return next;
+      });
+      if (wasFavorited) {
+        setFavorites((prev) => {
+          const next = { ...prev, notes: prev.notes.filter((id) => id !== postId) };
+          favoritesRef.current = next;
+          return next;
         });
+      }
+      if (wasLiked) {
+        setLikes((prev) => {
+          const next = { ...prev, notes: prev.notes.filter((id) => id !== postId) };
+          likesRef.current = next;
+          return next;
+        });
+      }
+
+      const { resolvedId, wasPending } = await resolvePendingId(postId);
+      if (gen !== sessionGenRef.current) return;
+      if (wasPending && !resolvedId) return;
+      const targetPostId = resolvedId ?? postId;
+
+      try {
+        await apiClient.deletePost(targetPostId);
+        if (gen !== sessionGenRef.current) return;
+        showToast('已删除该作品', 'info');
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          if (gen === sessionGenRef.current) {
+            showToast('已删除该作品', 'info');
+          }
+          return;
+        }
+        if (gen === sessionGenRef.current) {
+          if (removedPost) {
+            const rollbackPost = wasPending ? { ...removedPost, id: targetPostId } : removedPost;
+            setPosts((prev) => {
+              if (prev.some((p) => p.id === targetPostId || p.id === postId)) return prev;
+              const copy = [...prev];
+              copy.splice(Math.min(Math.max(0, prevIdx), copy.length), 0, rollbackPost);
+              postsRef.current = copy;
+              return copy;
+            });
+          }
+          if (wasFavorited) {
+            setFavorites((prev) => {
+              if (prev.notes.includes(targetPostId)) return prev;
+              const next = { ...prev, notes: [targetPostId, ...prev.notes] };
+              favoritesRef.current = next;
+              return next;
+            });
+          }
+          if (wasLiked) {
+            setLikes((prev) => {
+              if (prev.notes.includes(targetPostId)) return prev;
+              const next = { ...prev, notes: [targetPostId, ...prev.notes] };
+              likesRef.current = next;
+              return next;
+            });
+          }
+          showToast(getApiErrorMessage(err, '删除帖子失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [posts, showToast]
+    [resolvePendingId, showToast]
   );
 
   const unreadNotificationCount = useMemo(
@@ -1543,13 +2232,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [notifications]
   );
 
-  const markAllNotificationsRead = useCallback(() => {
-    const prevNotifications = notifications;
+  const markAllNotificationsRead = useCallback(async (): Promise<void> => {
+    const gen = sessionGenRef.current;
+    const prevUnreadIds = new Set(notifications.filter((n) => !n.read).map((n) => n.id));
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    void apiClient.markAllNotificationsRead().catch((err) => {
-      setNotifications(prevNotifications);
-      showToast(getApiErrorMessage(err, '标记通知已读失败，请重试'), 'warning');
-    });
+    try {
+      await apiClient.markAllNotificationsRead();
+    } catch (err) {
+      if (gen === sessionGenRef.current) {
+        setNotifications((prev) =>
+          prev.map((n) => (prevUnreadIds.has(n.id) ? { ...n, read: false } : n))
+        );
+        showToast(getApiErrorMessage(err, '标记通知已读失败，请重试'), 'warning');
+      }
+      throw err;
+    }
   }, [notifications, showToast]);
 
   const unreadDmCount = useMemo(
@@ -1559,60 +2256,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshDirectMessages = useCallback(async () => {
     if (!getAuthToken()) return;
+    const gen = sessionGenRef.current;
     try {
       const res = await apiClient.getDirectMessages();
+      if (gen !== sessionGenRef.current) return;
       if (Array.isArray(res.threads)) {
-        setDmThreads(res.threads);
-      }
-    } catch {
-      // 离线或服务暂不可用时保留本地私信列表
-    }
-  }, []);
-
-  const markDmRead = useCallback((peerName: string) => {
-    const cleanPeer = peerName.trim();
-    if (!cleanPeer) return;
-    setDmThreads((prev) =>
-      prev.map((thread) =>
-        thread.peerName === cleanPeer
-          ? {
-              ...thread,
-              unreadCount: 0,
-              messages: thread.messages.map((m) => ({ ...m, read: true })),
-            }
-          : thread
-      )
-    );
-    if (getAuthToken()) {
-      void apiClient
-        .markDirectMessageRead(cleanPeer)
-        .then((res) => {
-          if (Array.isArray(res.threads)) {
-            setDmThreads(res.threads);
-          }
-        })
-        .catch(() => {
-          // 离线兜底保持本地已读状态
+        // 合并服务端会话时，保留当前正在打开但尚未发消息的本地临时空会话
+        setDmThreads((prev) => {
+          const activePeer = activeDmPeerRef.current;
+          const serverNames = new Set(res.threads.map((t) => t.peerName));
+          const preserved = activePeer
+            ? prev.find(
+                (t) =>
+                  t.peerName === activePeer &&
+                  t.messages.length === 0 &&
+                  !serverNames.has(t.peerName)
+              )
+            : undefined;
+          const next = preserved ? [preserved, ...res.threads] : res.threads;
+          dmThreadsRef.current = next;
+          return next;
         });
+      }
+    } catch (err) {
+      if (gen === sessionGenRef.current) {
+        showToast(getApiErrorMessage(err, '同步私信列表失败，请稍后重试'), 'warning');
+      }
     }
-  }, []);
+  }, [showToast]);
+
+  const markDmRead = useCallback(
+    async (peerName: string): Promise<void> => {
+      const cleanPeer = peerName.trim();
+      if (!cleanPeer) return;
+      const gen = sessionGenRef.current;
+      const prevThread = dmThreadsRef.current.find((t) => t.peerName === cleanPeer);
+
+      setDmThreads((prev) => {
+        const next = prev.map((thread) =>
+          thread.peerName === cleanPeer
+            ? {
+                ...thread,
+                unreadCount: 0,
+                messages: thread.messages.map((m) => ({ ...m, read: true })),
+              }
+            : thread
+        );
+        dmThreadsRef.current = next;
+        return next;
+      });
+
+      if (!getAuthToken() || !prevThread || prevThread.messages.length === 0) return;
+
+      try {
+        const res = await apiClient.markDirectMessageRead(cleanPeer);
+        if (gen !== sessionGenRef.current) return;
+        if (Array.isArray(res.threads)) {
+          setDmThreads((prev) => {
+            const activePeer = activeDmPeerRef.current;
+            const serverNames = new Set(res.threads!.map((t) => t.peerName));
+            const preserved = activePeer
+              ? prev.find(
+                  (t) =>
+                    t.peerName === activePeer &&
+                    t.messages.length === 0 &&
+                    !serverNames.has(t.peerName)
+                )
+              : undefined;
+            const next = preserved ? [preserved, ...res.threads!] : res.threads!;
+            dmThreadsRef.current = next;
+            return next;
+          });
+        }
+      } catch (err) {
+        if (gen === sessionGenRef.current && prevThread) {
+          setDmThreads((prev) => {
+            const next = prev.map((t) => (t.peerName === cleanPeer ? prevThread : t));
+            dmThreadsRef.current = next;
+            return next;
+          });
+          showToast(getApiErrorMessage(err, '标记私信已读失败，请重试'), 'warning');
+        }
+      }
+    },
+    [showToast]
+  );
 
   const sendDirectMessage = useCallback(
-    async (peerName: string, content: string, peerAvatar?: string) => {
+    async (peerName: string, content: string, peerAvatar?: string): Promise<void> => {
       const cleanPeer = peerName.trim();
       const cleanContent = content.trim();
       if (!cleanPeer || !cleanContent) return;
 
+      const gen = sessionGenRef.current;
       const nowLabel = new Date().toLocaleTimeString('zh-CN', {
         hour: '2-digit',
         minute: '2-digit',
       });
-      const existingThread = dmThreads.find((t) => t.peerName === cleanPeer);
+      const existingThread = dmThreadsRef.current.find((t) => t.peerName === cleanPeer);
       const avatar = peerAvatar?.trim() || existingThread?.peerAvatar || '🧑‍🍳';
       const color = existingThread?.peerColor || pickDmPeerColor(cleanPeer);
 
+      const optimisticId = makeClientId('dm');
       const optimisticMsg: DirectMessage = {
-        id: makeClientId('dm'),
+        id: optimisticId,
         peerName: cleanPeer,
         peerAvatar: avatar,
         sender: 'me',
@@ -1623,29 +2370,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setDmThreads((prev) => {
         const hit = prev.find((t) => t.peerName === cleanPeer);
-        if (hit) {
-          const updated: DirectMessageThread = {
-            ...hit,
-            lastMessage: cleanContent,
-            lastTime: nowLabel,
-            unreadCount: 0,
-            messages: [...hit.messages.map((m) => ({ ...m, read: true })), optimisticMsg],
-          };
-          return [updated, ...prev.filter((t) => t.peerName !== cleanPeer)];
-        }
-        const created: DirectMessageThread = {
-          peerName: cleanPeer,
-          peerAvatar: avatar,
-          peerColor: color,
-          lastMessage: cleanContent,
-          lastTime: nowLabel,
-          unreadCount: 0,
-          messages: [optimisticMsg],
-        };
-        return [created, ...prev];
+        const next = hit
+          ? [
+              {
+                ...hit,
+                lastMessage: cleanContent,
+                lastTime: nowLabel,
+                unreadCount: 0,
+                messages: [...hit.messages.map((m) => ({ ...m, read: true })), optimisticMsg],
+              },
+              ...prev.filter((t) => t.peerName !== cleanPeer),
+            ]
+          : [
+              {
+                peerName: cleanPeer,
+                peerAvatar: avatar,
+                peerColor: color,
+                lastMessage: cleanContent,
+                lastTime: nowLabel,
+                unreadCount: 0,
+                messages: [optimisticMsg],
+              },
+              ...prev,
+            ];
+        dmThreadsRef.current = next;
+        return next;
       });
-
-      if (!getAuthToken()) return;
 
       try {
         const res = await apiClient.sendDirectMessage({
@@ -1654,168 +2404,385 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           peerAvatar: avatar,
           peerColor: color,
         });
+        if (gen !== sessionGenRef.current) return;
         if (Array.isArray(res.threads)) {
+          dmThreadsRef.current = res.threads;
           setDmThreads(res.threads);
         }
-      } catch {
-        // 离线兜底：保留本地已发送消息，不打断用户演示
-        showToast('私信已在本地发出（离线模式）', 'info');
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          // 回滚本地乐观消息，不再假成功
+          setDmThreads((prev) => {
+            const next = prev
+              .map((t) => {
+                if (t.peerName !== cleanPeer) return t;
+                const remaining = t.messages.filter((m) => m.id !== optimisticId);
+                if (remaining.length === 0 && !existingThread) return null;
+                const last = remaining[remaining.length - 1];
+                return {
+                  ...t,
+                  messages: remaining,
+                  lastMessage: last?.content ?? existingThread?.lastMessage ?? '',
+                  lastTime: last?.createdAt ?? existingThread?.lastTime ?? '刚刚',
+                };
+              })
+              .filter((t): t is DirectMessageThread => Boolean(t));
+            dmThreadsRef.current = next;
+            return next;
+          });
+          showToast(getApiErrorMessage(err, '私信发送失败，请检查网络后重试'), 'warning');
+        }
+        throw err;
       }
     },
-    [dmThreads, showToast]
+    [showToast]
   );
 
   const openDmWith = useCallback(
-    (peerName: string, peerAvatar?: string) => {
+    (peerName: string, peerAvatar?: string, options?: { skipNavigate?: boolean }) => {
       const cleanPeer = peerName.trim();
       if (!cleanPeer) return;
       setDmThreads((prev) => {
         const exists = prev.find((t) => t.peerName === cleanPeer);
-        if (exists) {
-          return prev.map((t) =>
-            t.peerName === cleanPeer
-              ? {
-                  ...t,
-                  unreadCount: 0,
-                  messages: t.messages.map((m) => ({ ...m, read: true })),
-                }
-              : t
-          );
-        }
-        const created: DirectMessageThread = {
-          peerName: cleanPeer,
-          peerAvatar: peerAvatar?.trim() || '🧑‍🍳',
-          peerColor: pickDmPeerColor(cleanPeer),
-          lastMessage: '打个招呼，交换拿手好菜吧～',
-          lastTime: '刚刚',
-          unreadCount: 0,
-          messages: [],
-        };
-        return [created, ...prev];
+        const next = exists
+          ? prev.map((t) =>
+              t.peerName === cleanPeer
+                ? {
+                    ...t,
+                    unreadCount: 0,
+                    messages: t.messages.map((m) => ({ ...m, read: true })),
+                  }
+                : t
+            )
+          : [
+              {
+                peerName: cleanPeer,
+                peerAvatar: peerAvatar?.trim() || '🧑‍🍳',
+                peerColor: pickDmPeerColor(cleanPeer),
+                lastMessage: '打个招呼，交换拿手好菜吧～',
+                lastTime: '刚刚',
+                unreadCount: 0,
+                messages: [],
+              },
+              ...prev,
+            ];
+        dmThreadsRef.current = next;
+        return next;
       });
       setActiveDmPeer(cleanPeer);
-      markDmRead(cleanPeer);
-      navigate({ name: 'messages', peerName: cleanPeer });
+      activeDmPeerRef.current = cleanPeer;
+      void markDmRead(cleanPeer);
+
+      if (options?.skipNavigate) return;
+      const current = routeStackRef.current[routeStackRef.current.length - 1];
+      if (current?.name === 'messages') {
+        replaceRoute({ name: 'messages', peerName: cleanPeer });
+      } else {
+        navigate({ name: 'messages', peerName: cleanPeer });
+      }
     },
-    [markDmRead, navigate]
+    [markDmRead, navigate, replaceRoute]
   );
 
   const addToCart = useCallback(
-    (item: MarketItem) => {
-      const prevCart = cart;
-      const exists = prevCart.find((c) => c.item.id === item.id);
+    async (item: MarketItem): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const exists = cartRef.current.find((c) => c.item.id === item.id);
       const next = exists
-        ? prevCart.map((c) => (c.item.id === item.id ? { ...c, quantity: c.quantity + 1 } : c))
-        : [...prevCart, { item, quantity: 1 }];
+        ? cartRef.current.map((c) =>
+            c.item.id === item.id ? { ...c, quantity: Math.min(99, c.quantity + 1) } : c
+          )
+        : [...cartRef.current, { item, quantity: 1 }];
+      bumpSerialVersion('cart');
+      cartRef.current = next;
       setCart(next);
-      void apiClient
-        .putCart(next)
-        .then(() => {
-          showToast(`已将「${item.name.slice(0, 12)}…」加入购物车`, 'success');
-        })
-        .catch((err) => {
-          setCart(prevCart);
-          showToast(getApiErrorMessage(err, '加入购物车失败，请重试'), 'warning');
+
+      try {
+        await enqueueSerial('cart', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const sentVersion = serialVersionRef.current['cart'] ?? 0;
+          const snapshot = [...cartRef.current];
+          const res = await apiClient.putCart(snapshot);
+          if (
+            gen === sessionGenRef.current &&
+            (serialVersionRef.current['cart'] ?? 0) === sentVersion &&
+            Array.isArray(res.cart)
+          ) {
+            cartRef.current = res.cart;
+            setCart(res.cart);
+          }
         });
+        if (gen === sessionGenRef.current) {
+          showToast(`已将「${item.name.slice(0, 12)}…」加入购物车`, 'success');
+        }
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          bumpSerialVersion('cart');
+          setCart((prev) => {
+            const reverted = prev
+              .map((c) => (c.item.id === item.id ? { ...c, quantity: c.quantity - 1 } : c))
+              .filter((c) => c.quantity > 0);
+            cartRef.current = reverted;
+            return reverted;
+          });
+          showToast(getApiErrorMessage(err, '加入购物车失败，请重试'), 'warning');
+        }
+        throw err;
+      }
     },
-    [cart, showToast]
+    [bumpSerialVersion, enqueueSerial, showToast]
   );
 
   const updateCartQty = useCallback(
-    (itemId: string, delta: number) => {
-      const prevCart = cart;
-      const next = prevCart
-        .map((c) => (c.item.id === itemId ? { ...c, quantity: c.quantity + delta } : c))
+    async (itemId: string, delta: number): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const prevEntry = cartRef.current.find((c) => c.item.id === itemId);
+      if (!prevEntry) return;
+      const next = cartRef.current
+        .map((c) =>
+          c.item.id === itemId
+            ? { ...c, quantity: Math.min(99, c.quantity + delta) }
+            : c
+        )
         .filter((c) => c.quantity > 0);
+      bumpSerialVersion('cart');
+      cartRef.current = next;
       setCart(next);
-      void apiClient.putCart(next).catch((err) => {
-        setCart(prevCart);
-        showToast(getApiErrorMessage(err, '更新购物车数量失败，已恢复'), 'warning');
-      });
+
+      try {
+        await enqueueSerial('cart', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const sentVersion = serialVersionRef.current['cart'] ?? 0;
+          const snapshot = [...cartRef.current];
+          const res = await apiClient.putCart(snapshot);
+          if (
+            gen === sessionGenRef.current &&
+            (serialVersionRef.current['cart'] ?? 0) === sentVersion &&
+            Array.isArray(res.cart)
+          ) {
+            cartRef.current = res.cart;
+            setCart(res.cart);
+          }
+        });
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          bumpSerialVersion('cart');
+          setCart((prev) => {
+            const has = prev.some((c) => c.item.id === itemId);
+            const reverted = has
+              ? prev.map((c) => (c.item.id === itemId ? prevEntry : c))
+              : [...prev, prevEntry];
+            cartRef.current = reverted;
+            return reverted;
+          });
+          showToast(getApiErrorMessage(err, '更新购物车数量失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [cart, showToast]
+    [bumpSerialVersion, enqueueSerial, showToast]
   );
 
   const removeFromCart = useCallback(
-    (itemId: string) => {
-      const prevCart = cart;
-      const next = prevCart.filter((c) => c.item.id !== itemId);
+    async (itemId: string): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const prevIdx = cartRef.current.findIndex((c) => c.item.id === itemId);
+      const removed = prevIdx >= 0 ? cartRef.current[prevIdx] : null;
+      const next = cartRef.current.filter((c) => c.item.id !== itemId);
+      bumpSerialVersion('cart');
+      cartRef.current = next;
       setCart(next);
-      void apiClient.putCart(next).catch((err) => {
-        setCart(prevCart);
-        showToast(getApiErrorMessage(err, '移除商品失败，已恢复'), 'warning');
-      });
+
+      try {
+        await enqueueSerial('cart', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const sentVersion = serialVersionRef.current['cart'] ?? 0;
+          const snapshot = [...cartRef.current];
+          const res = await apiClient.putCart(snapshot);
+          if (
+            gen === sessionGenRef.current &&
+            (serialVersionRef.current['cart'] ?? 0) === sentVersion &&
+            Array.isArray(res.cart)
+          ) {
+            cartRef.current = res.cart;
+            setCart(res.cart);
+          }
+        });
+      } catch (err) {
+        if (gen === sessionGenRef.current && removed) {
+          bumpSerialVersion('cart');
+          setCart((prev) => {
+            if (prev.some((c) => c.item.id === itemId)) return prev;
+            const copy = [...prev];
+            copy.splice(Math.min(Math.max(0, prevIdx), copy.length), 0, removed);
+            cartRef.current = copy;
+            return copy;
+          });
+          showToast(getApiErrorMessage(err, '移除商品失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [cart, showToast]
+    [bumpSerialVersion, enqueueSerial, showToast]
   );
 
-  const checkoutCart = useCallback(() => {
-    if (cart.length === 0) return null;
-    const prevOrders = orders;
-    const prevCart = cart;
-    const total = Number(
-      cart.reduce((sum, c) => sum + c.item.price * c.quantity, 0).toFixed(2)
-    );
-    const order: OrderItem = {
-      id: `ZF${Date.now().toString().slice(-6)}${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
-      items: cart,
-      total,
-      status: '已下单',
-      createdAt: new Date().toLocaleString('zh-CN', { hour12: false }).slice(0, 16),
-    };
-    setOrders((prev) => [order, ...prev]);
-    setCart([]);
-    void apiClient
-      .checkoutOrder(prevCart)
-      .then((res) => {
-        if (res.order && res.order.id !== order.id) {
-          setOrders((prev) => prev.map((o) => (o.id === order.id ? res.order! : o)));
+  const checkoutCart = useCallback(async (): Promise<OrderItem | null> => {
+    const snapshotCart = cartRef.current.map((entry) => ({
+      item: entry.item,
+      quantity: entry.quantity,
+    }));
+    if (snapshotCart.length === 0) return null;
+    const gen = sessionGenRef.current;
+
+    try {
+      // 等待在途购物车 PUT 同步完成后再结账；在队列内扣减快照数量，防止后续在途加购 PUT 把已下单商品传回服务端
+      const checkoutResult = await enqueueSerial('cart', async () => {
+        if (gen !== sessionGenRef.current) return null;
+        const res = await apiClient.checkoutOrder(snapshotCart);
+        if (!res.order) {
+          throw new Error('服务端未返回有效订单');
         }
-        showToast(`模拟下单成功！合计 ¥${res.order?.total ?? total}`, 'success');
-      })
-      .catch((err) => {
-        setOrders(prevOrders);
-        setCart(prevCart);
-        showToast(getApiErrorMessage(err, '下单失败，购物车已恢复'), 'warning');
+        if (gen !== sessionGenRef.current) {
+          return { order: res.order, remaining: [] as CartItem[] };
+        }
+        const deductedQty = new Map<string, number>();
+        for (const entry of snapshotCart) {
+          deductedQty.set(entry.item.id, (deductedQty.get(entry.item.id) ?? 0) + entry.quantity);
+        }
+        const remaining: CartItem[] = [];
+        for (const entry of cartRef.current) {
+          const toSubtract = deductedQty.get(entry.item.id) ?? 0;
+          if (toSubtract <= 0) {
+            remaining.push(entry);
+          } else if (entry.quantity > toSubtract) {
+            remaining.push({ ...entry, quantity: entry.quantity - toSubtract });
+            deductedQty.set(entry.item.id, 0);
+          } else {
+            deductedQty.set(entry.item.id, toSubtract - entry.quantity);
+          }
+        }
+        bumpSerialVersion('cart');
+        cartRef.current = remaining;
+        setCart(remaining);
+        return { order: res.order, remaining };
       });
-    return order;
-  }, [cart, orders, showToast]);
+      if (!checkoutResult) return null;
+      const { order, remaining } = checkoutResult;
+      if (gen !== sessionGenRef.current) return order;
+      setOrders((prev) => [order, ...prev]);
+
+      // 后端结账时会清空整张购物车；若结账在途期间本地仍有新加购商品，立即补一次 PUT 同步回服务端
+      if (remaining.length > 0) {
+        void enqueueSerial('cart', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const sentVersion = serialVersionRef.current['cart'] ?? 0;
+          const snapshot = [...cartRef.current];
+          const syncRes = await apiClient.putCart(snapshot);
+          if (
+            gen === sessionGenRef.current &&
+            (serialVersionRef.current['cart'] ?? 0) === sentVersion &&
+            Array.isArray(syncRes.cart)
+          ) {
+            cartRef.current = syncRes.cart;
+            setCart(syncRes.cart);
+          }
+        }).catch(() => {
+          // 补偿同步失败不回滚已生成订单，保留本地剩余商品供下次购物车操作覆盖同步
+        });
+      }
+
+      showToast(`模拟下单成功！合计 ¥${order.total}`, 'success');
+      return order;
+    } catch (err) {
+      if (gen === sessionGenRef.current) {
+        showToast(getApiErrorMessage(err, '下单失败，请稍后重试'), 'warning');
+      }
+      throw err;
+    }
+  }, [bumpSerialVersion, enqueueSerial, showToast]);
 
   const saveDraft = useCallback(
-    (data: Omit<DraftItem, 'id' | 'savedAt'>) => {
-      const prevDrafts = drafts;
+    async (data: Omit<DraftItem, 'id' | 'savedAt'>): Promise<DraftItem> => {
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('dr');
       const draft: DraftItem = {
         ...data,
-        id: makeClientId('dr'),
+        id: tempId,
         savedAt: '刚刚',
       };
-      setDrafts((prev) => [draft, ...prev]);
-      void apiClient
-        .saveDraft(draft)
-        .then((res) => {
-          if (res.draft && res.draft.id !== draft.id) {
-            setDrafts((prev) => prev.map((d) => (d.id === draft.id ? res.draft! : d)));
-          }
-          showToast('已保存到我的草稿', 'info');
-        })
-        .catch((err) => {
-          setDrafts(prevDrafts);
-          showToast(getApiErrorMessage(err, '保存草稿失败，请重试'), 'warning');
+      setDrafts((prev) => {
+        const next = [draft, ...prev];
+        draftsRef.current = next;
+        return next;
+      });
+      let resolveCreate!: (realId: string | null) => void;
+      const createPromise = new Promise<string | null>((resolve) => {
+        resolveCreate = resolve;
+      });
+      registerPendingCreate(tempId, createPromise);
+      try {
+        const res = await apiClient.saveDraft(draft);
+        const resolved = res.draft ?? draft;
+        resolveCreate(resolved.id);
+        if (gen !== sessionGenRef.current) return resolved;
+        setDrafts((prev) => {
+          const next = prev.map((d) => (d.id === tempId ? resolved : d));
+          draftsRef.current = next;
+          return next;
         });
+        showToast('已保存到我的草稿', 'info');
+        return resolved;
+      } catch (err) {
+        resolveCreate(null);
+        if (gen === sessionGenRef.current) {
+          setDrafts((prev) => {
+            const next = prev.filter((d) => d.id !== tempId);
+            draftsRef.current = next;
+            return next;
+          });
+          showToast(getApiErrorMessage(err, '保存草稿失败，请重试'), 'warning');
+        }
+        throw err;
+      }
     },
-    [drafts, showToast]
+    [registerPendingCreate, showToast]
   );
 
   const deleteDraft = useCallback(
-    (id: string) => {
-      const prevDrafts = drafts;
-      setDrafts((prev) => prev.filter((d) => d.id !== id));
-      void apiClient.deleteDraft(id).catch((err) => {
-        setDrafts(prevDrafts);
-        showToast(getApiErrorMessage(err, '删除草稿失败，已恢复'), 'warning');
+    async (id: string): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const prevIdx = draftsRef.current.findIndex((d) => d.id === id);
+      const removed = prevIdx >= 0 ? draftsRef.current[prevIdx] : null;
+      setDrafts((prev) => {
+        const next = prev.filter((d) => d.id !== id);
+        draftsRef.current = next;
+        return next;
       });
+      const { resolvedId, wasPending } = await resolvePendingId(id);
+      if (gen !== sessionGenRef.current) return;
+      if (wasPending && !resolvedId) return;
+      const targetId = resolvedId ?? id;
+      try {
+        await apiClient.deleteDraft(targetId);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          return;
+        }
+        if (gen === sessionGenRef.current && removed) {
+          const rollbackDraft = wasPending ? { ...removed, id: targetId } : removed;
+          setDrafts((prev) => {
+            if (prev.some((d) => d.id === targetId || d.id === id)) return prev;
+            const copy = [...prev];
+            copy.splice(Math.min(Math.max(0, prevIdx), copy.length), 0, rollbackDraft);
+            draftsRef.current = copy;
+            return copy;
+          });
+          showToast(getApiErrorMessage(err, '删除草稿失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [drafts, showToast]
+    [resolvePendingId, showToast]
   );
 
   const isFavorited = useCallback(
@@ -1824,45 +2791,104 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const toggleFavorite = useCallback(
-    (category: FavoriteCategory, id: string, extraPlan?: DailyMealPlan) => {
-      const prevFavorites = favorites;
-      const prevSavedPlans = savedMealPlanRecords;
-      const exists = prevFavorites[category].includes(id);
-      setFavorites((prev) => ({
-        ...prev,
-        [category]: exists ? prev[category].filter((x) => x !== id) : [id, ...prev[category]],
-      }));
+    async (
+      category: FavoriteCategory,
+      id: string,
+      extraPlan?: DailyMealPlan
+    ): Promise<void> => {
+      const gen = sessionGenRef.current;
+      let targetId = id;
+      if (pendingCreatesRef.current.has(id)) {
+        const { resolvedId, wasPending } = await resolvePendingId(id);
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolvedId) return;
+        targetId = resolvedId ?? id;
+      }
+      const exists = favoritesRef.current[category].includes(targetId);
+      const prevSavedPlan = savedMealPlanRecordsRef.current[targetId];
+      const opVersion = bumpSerialVersion('favorites');
+
+      setFavorites((prev) => {
+        const next = {
+          ...prev,
+          [category]: exists
+            ? prev[category].filter((x) => x !== targetId)
+            : [targetId, ...prev[category]],
+        };
+        favoritesRef.current = next;
+        return next;
+      });
       if (category === 'mealPlans') {
-        if (!exists) {
-          if (extraPlan) {
-            setSavedMealPlanRecords((prev) => ({ ...prev, [id]: extraPlan }));
-          }
-        } else if (!likes.mealPlans.includes(id)) {
+        if (!exists && extraPlan) {
           setSavedMealPlanRecords((prev) => {
-            if (!prev[id]) return prev;
+            const next = { ...prev, [targetId]: extraPlan };
+            savedMealPlanRecordsRef.current = next;
+            return next;
+          });
+        } else if (exists && !likesRef.current.mealPlans.includes(targetId)) {
+          setSavedMealPlanRecords((prev) => {
+            if (!prev[targetId]) return prev;
             const next = { ...prev };
-            delete next[id];
+            delete next[targetId];
+            savedMealPlanRecordsRef.current = next;
             return next;
           });
         }
       }
-      void apiClient
-        .toggleFavoriteOrLike({
-          kind: 'favorite',
-          category,
-          targetId: id,
-          extraPlan,
-        })
-        .then(() => {
-          showToast(exists ? '已取消收藏' : '已加入「我的-收藏」', 'success');
-        })
-        .catch((err) => {
-          setFavorites(prevFavorites);
-          setSavedMealPlanRecords(prevSavedPlans);
-          showToast(getApiErrorMessage(err, '收藏状态同步失败，已恢复'), 'warning');
+
+      try {
+        await enqueueSerial('favorites', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const res = await apiClient.toggleFavoriteOrLike({
+            kind: 'favorite',
+            category,
+            targetId,
+            extraPlan,
+          });
+          if (
+            gen !== sessionGenRef.current ||
+            (serialVersionRef.current['favorites'] ?? 0) !== opVersion
+          ) {
+            return;
+          }
+          if (res.favorites) {
+            favoritesRef.current = res.favorites;
+            setFavorites(res.favorites);
+          }
         });
+        if (gen === sessionGenRef.current) {
+          showToast(exists ? '已取消收藏' : '已加入「我的-收藏」', 'success');
+        }
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          bumpSerialVersion('favorites');
+          setFavorites((prev) => {
+            const next = {
+              ...prev,
+              [category]: exists
+                ? prev[category].includes(targetId)
+                  ? prev[category]
+                  : [targetId, ...prev[category]]
+                : prev[category].filter((x) => x !== targetId),
+            };
+            favoritesRef.current = next;
+            return next;
+          });
+          if (category === 'mealPlans') {
+            setSavedMealPlanRecords((prev) => {
+              const next = { ...prev };
+              if (prevSavedPlan) next[targetId] = prevSavedPlan;
+              else delete next[targetId];
+              savedMealPlanRecordsRef.current = next;
+              return next;
+            });
+          }
+          showToast(getApiErrorMessage(err, '收藏状态同步失败，已恢复'), 'warning');
+        }
+        throw err;
+      }
     },
-    [favorites, likes, savedMealPlanRecords, showToast]
+    [bumpSerialVersion, enqueueSerial, resolvePendingId, showToast]
   );
 
   const isLiked = useCallback(
@@ -1871,75 +2897,168 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const toggleLike = useCallback(
-    (category: FavoriteCategory, id: string, extraPlan?: DailyMealPlan) => {
-      const prevLikes = likes;
-      const prevSavedPlans = savedMealPlanRecords;
-      const prevPosts = posts;
-      const prevChallenges = challenges;
-      const exists = prevLikes[category].includes(id);
-      setLikes((prev) => ({
-        ...prev,
-        [category]: exists ? prev[category].filter((x) => x !== id) : [id, ...prev[category]],
-      }));
+    async (
+      category: FavoriteCategory,
+      id: string,
+      extraPlan?: DailyMealPlan
+    ): Promise<void> => {
+      const gen = sessionGenRef.current;
+      let targetId = id;
+      if (pendingCreatesRef.current.has(id)) {
+        const { resolvedId, wasPending } = await resolvePendingId(id);
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolvedId) return;
+        targetId = resolvedId ?? id;
+      }
+      const exists = likesRef.current[category].includes(targetId);
+      const prevSavedPlan = savedMealPlanRecordsRef.current[targetId];
+      const delta = exists ? -1 : 1;
+      const opVersion = bumpSerialVersion('likes');
+
+      setLikes((prev) => {
+        const next = {
+          ...prev,
+          [category]: exists
+            ? prev[category].filter((x) => x !== targetId)
+            : [targetId, ...prev[category]],
+        };
+        likesRef.current = next;
+        return next;
+      });
       if (category === 'mealPlans') {
-        if (!exists) {
-          if (extraPlan) {
-            setSavedMealPlanRecords((prev) => ({ ...prev, [id]: extraPlan }));
-          }
-        } else if (!favorites.mealPlans.includes(id)) {
+        if (!exists && extraPlan) {
           setSavedMealPlanRecords((prev) => {
-            if (!prev[id]) return prev;
+            const next = { ...prev, [targetId]: extraPlan };
+            savedMealPlanRecordsRef.current = next;
+            return next;
+          });
+        } else if (exists && !favoritesRef.current.mealPlans.includes(targetId)) {
+          setSavedMealPlanRecords((prev) => {
+            if (!prev[targetId]) return prev;
             const next = { ...prev };
-            delete next[id];
+            delete next[targetId];
+            savedMealPlanRecordsRef.current = next;
             return next;
           });
         }
       }
       if (category === 'notes') {
-        setPosts((prev) =>
-          prev.map((p) =>
-            p.id === id ? { ...p, likes: Math.max(0, p.likes + (exists ? -1 : 1)) } : p
-          )
+        setPosts((prev) => {
+          const next = prev.map((p) =>
+            p.id === targetId ? { ...p, likes: Math.max(0, p.likes + delta) } : p
+          );
+          postsRef.current = next;
+          return next;
+        });
+      } else if (category === 'recipes') {
+        setRecipes((prev) =>
+          prev.map((r) => (r.id === targetId ? { ...r, likes: Math.max(0, r.likes + delta) } : r))
         );
-      }
-      if (category === 'challenges') {
+      } else if (category === 'challenges') {
         setChallenges((prev) =>
           prev.map((ch) =>
-            ch.id === id ? { ...ch, likes: Math.max(0, ch.likes + (exists ? -1 : 1)) } : ch
+            ch.id === targetId ? { ...ch, likes: Math.max(0, ch.likes + delta) } : ch
           )
         );
       }
-      void apiClient
-        .toggleFavoriteOrLike({
-          kind: 'like',
-          category,
-          targetId: id,
-          extraPlan,
-        })
-        .then((res) => {
-          if (category === 'challenges' && typeof res.likesCount === 'number') {
+
+      try {
+        await enqueueSerial('likes', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const res = await apiClient.toggleFavoriteOrLike({
+            kind: 'like',
+            category,
+            targetId,
+            extraPlan,
+          });
+          if (
+            gen !== sessionGenRef.current ||
+            (serialVersionRef.current['likes'] ?? 0) !== opVersion
+          ) {
+            return;
+          }
+          if (res.likes) {
+            likesRef.current = res.likes;
+            setLikes(res.likes);
+          }
+          if (typeof res.likesCount === 'number') {
+            const serverLikes = res.likesCount;
+            if (category === 'notes') {
+              setPosts((prev) => {
+                const next = prev.map((p) =>
+                  p.id === targetId ? { ...p, likes: serverLikes } : p
+                );
+                postsRef.current = next;
+                return next;
+              });
+            } else if (category === 'recipes') {
+              setRecipes((prev) =>
+                prev.map((r) => (r.id === targetId ? { ...r, likes: serverLikes } : r))
+              );
+            } else if (category === 'challenges') {
+              setChallenges((prev) =>
+                prev.map((ch) =>
+                  ch.id === targetId ? { ...ch, likes: serverLikes } : ch
+                )
+              );
+            }
+          }
+        });
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          bumpSerialVersion('likes');
+          setLikes((prev) => {
+            const next = {
+              ...prev,
+              [category]: exists
+                ? prev[category].includes(targetId)
+                  ? prev[category]
+                  : [targetId, ...prev[category]]
+                : prev[category].filter((x) => x !== targetId),
+            };
+            likesRef.current = next;
+            return next;
+          });
+          if (category === 'mealPlans') {
+            setSavedMealPlanRecords((prev) => {
+              const next = { ...prev };
+              if (prevSavedPlan) next[targetId] = prevSavedPlan;
+              else delete next[targetId];
+              savedMealPlanRecordsRef.current = next;
+              return next;
+            });
+          }
+          if (category === 'notes') {
+            setPosts((prev) => {
+              const next = prev.map((p) =>
+                p.id === targetId ? { ...p, likes: Math.max(0, p.likes - delta) } : p
+              );
+              postsRef.current = next;
+              return next;
+            });
+          } else if (category === 'recipes') {
+            setRecipes((prev) =>
+              prev.map((r) =>
+                r.id === targetId ? { ...r, likes: Math.max(0, r.likes - delta) } : r
+              )
+            );
+          } else if (category === 'challenges') {
             setChallenges((prev) =>
-              prev.map((ch) => (ch.id === id ? { ...ch, likes: res.likesCount! } : ch))
+              prev.map((ch) =>
+                ch.id === targetId ? { ...ch, likes: Math.max(0, ch.likes - delta) } : ch
+              )
             );
           }
-        })
-        .catch((err) => {
-          setLikes(prevLikes);
-          setSavedMealPlanRecords(prevSavedPlans);
-          if (category === 'notes') {
-            setPosts(prevPosts);
-          }
-          if (category === 'challenges') {
-            setChallenges(prevChallenges);
-          }
           showToast(getApiErrorMessage(err, '点赞同步失败，请稍后重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [challenges, favorites, likes, posts, savedMealPlanRecords, showToast]
+    [bumpSerialVersion, enqueueSerial, resolvePendingId, showToast]
   );
 
   const addCheckIn = useCallback(
-    (data: {
+    async (data: {
       recipeId: string;
       recipeName: string;
       art: FoodArtKind;
@@ -1948,8 +3067,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       moodEmoji?: string;
       moodId?: string;
       moodLabel?: string;
-    }) => {
-      const prevCheckIns = checkIns;
+    }): Promise<CheckInRecord> => {
+      const gen = sessionGenRef.current;
+      const tempId = makeClientId('chk');
       const mood = resolveCheckInMood({
         moodId: data.moodId,
         moodLabel: data.moodLabel,
@@ -1957,7 +3077,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fallbackMoodId: selectedMoodId,
       });
       const rec: CheckInRecord = {
-        id: makeClientId('chk'),
+        id: tempId,
         recipeId: data.recipeId,
         recipeName: data.recipeName,
         art: data.art,
@@ -1966,25 +3086,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         moodEmoji: mood.moodEmoji,
         moodId: mood.moodId,
         moodLabel: mood.moodLabel,
-        createdAt: '刚刚',
+        createdAt: new Date().toLocaleDateString('zh-CN'),
       };
       setCheckIns((prev) => [rec, ...prev]);
-      void apiClient
-        .addCheckIn(rec)
-        .then((res) => {
-          if (res.checkIn && res.checkIn.id !== rec.id) {
-            setCheckIns((prev) => prev.map((c) => (c.id === rec.id ? res.checkIn! : c)));
-          }
-          showToast(`做饭打卡成功！已记录「${mood.moodLabel}」好心情`, 'success');
-        })
-        .catch((err) => {
-          setCheckIns(prevCheckIns);
+      let resolveCreate!: (realId: string | null) => void;
+      const createPromise = new Promise<string | null>((resolve) => {
+        resolveCreate = resolve;
+      });
+      registerPendingCreate(tempId, createPromise);
+      try {
+        const res = await apiClient.addCheckIn(rec);
+        const resolved = res.checkIn ?? rec;
+        resolveCreate(resolved.id);
+        if (gen !== sessionGenRef.current) return resolved;
+        setCheckIns((prev) => prev.map((c) => (c.id === tempId ? resolved : c)));
+        showToast(`做饭打卡成功！已记录「${mood.moodLabel}」好心情`, 'success');
+        return resolved;
+      } catch (err) {
+        resolveCreate(null);
+        if (gen === sessionGenRef.current) {
+          setCheckIns((prev) => prev.filter((c) => c.id !== tempId));
           showToast(getApiErrorMessage(err, '打卡保存失败，请稍后重试'), 'warning');
-        });
+        }
+        throw err;
+      }
     },
-    [checkIns, selectedMoodId, showToast]
+    [registerPendingCreate, selectedMoodId, showToast]
   );
 
+  // 内部辅助函数（不对外暴露到 Context）
   const appendChatMessage = useCallback((msg: Omit<ChatMessage, 'id' | 'timestamp'>) => {
     const created: ChatMessage = {
       ...msg,
@@ -2038,7 +3168,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (/油溅|溅油|翻车|少许|盐|火候|糊锅|怎么切|怎么办/.test(q)) {
         return {
-          content: `别怕！新手最容易被「溅油」和「少许盐」劝退，记住小厨 3 条保命口诀：\n1️⃣ 下锅前用厨房纸吸干食材表面水分，油里遇水才会噼啪响；\n2️⃣ 放食材前先把火拧小，贴着锅边轻轻滑入；\n3️⃣ 忘记“少许”这个词！2人份家常炒菜，盐固定放 **半瓷勺（约 3g）**、生抽 **1 瓷勺**，稳稳好吃不咸！\n下面这两道零风险快手菜最适合先练练手：`,
+          content: `别怕！新手最容易被「溅油」和「少许盐」劝退，记住小厨 3 条保命口诀：\n1️⃣ 下锅前用厨房纸吸干食材表面水分，油里遇水才会噼啪响；\n2️⃣ 放食材前先把火拧小，贴着锅边轻轻滑入；\n3️⃣ 忘记“少许”这个词！2人份家常炒菜，盐固定放 **1 小勺（约 3g）**、生抽 **1 大勺（约 15ml）**，稳稳好吃不咸！\n下面这两道零风险快手菜最适合先练练手：`,
           recommendedRecipeIds: ['r-tomato-egg', 'r-garlic-broccoli'],
         };
       }
@@ -2084,6 +3214,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const text = rawMessage.trim();
       if (!text) return;
 
+      const gen = sessionGenRef.current;
       const tempUserMsg = appendChatMessage({
         role: 'user',
         content: text,
@@ -2095,31 +3226,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           message: text,
           imageLabel,
         });
+        if (gen !== sessionGenRef.current) return;
         setChatMessages((prev) => {
-          const replaced = prev.map((m) => (m.id === tempUserMsg.id && res.userMessage ? res.userMessage : m));
+          const replaced = prev.map((m) =>
+            m.id === tempUserMsg.id && res.userMessage ? res.userMessage : m
+          );
           return res.assistantMessage ? [...replaced, res.assistantMessage] : replaced;
         });
       } catch (err) {
+        if (gen !== sessionGenRef.current) return;
         const offline = buildOfflineAssistantReply(text);
         appendChatMessage({
           role: 'assistant',
           content: `（后端小厨路由暂不可达，已切换为本地离线推荐为你解答）\n\n${offline.content}`,
           recommendedRecipeIds: offline.recommendedRecipeIds,
         });
-        showToast(err instanceof Error ? err.message : '小厨连接失败，已使用离线兜底回答', 'warning');
+        showToast(
+          err instanceof Error ? err.message : '小厨连接失败，已使用离线兜底回答',
+          'warning'
+        );
       }
     },
     [appendChatMessage, buildOfflineAssistantReply, showToast]
   );
 
   const clearChat = useCallback(async () => {
+    const gen = sessionGenRef.current;
     try {
       const res = await apiClient.clearAssistantChat();
-      setChatMessages(res.chatMessages && res.chatMessages.length > 0 ? res.chatMessages : INITIAL_CHAT);
-    } catch {
-      setChatMessages(INITIAL_CHAT);
+      if (gen !== sessionGenRef.current) return;
+      setChatMessages(
+        res.chatMessages && res.chatMessages.length > 0 ? res.chatMessages : INITIAL_CHAT
+      );
+      showToast('已重置小厨对话记录', 'info');
+    } catch (err) {
+      if (gen === sessionGenRef.current) {
+        showToast(getApiErrorMessage(err, '重置小厨对话记录失败，请稍后重试'), 'warning');
+      }
+      throw err;
     }
-    showToast('已重置小厨对话记录', 'info');
   }, [showToast]);
 
   const getVideosForRecipe = useCallback(
@@ -2145,131 +3290,244 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [showToast]);
 
   const resetSqliteDatabase = useCallback(async () => {
+    const gen = sessionGenRef.current;
     try {
       const res = await apiClient.resetDb();
+      if (gen !== sessionGenRef.current) return;
+      sessionGenRef.current += 1;
+      serialQueuesRef.current = {};
+      serialVersionRef.current = {};
+      pendingCreatesRef.current.clear();
       if (res.state) {
         applyHydratedState(res.state);
       }
       await refreshSqliteStats();
       showToast('当前账号数据已重置为初始种子数据', 'info');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '重置账号数据失败，请稍后重试', 'warning');
+      if (gen === sessionGenRef.current) {
+        showToast(getApiErrorMessage(err, '重置账号数据失败，请稍后重试'), 'warning');
+      }
+      throw err;
     }
   }, [applyHydratedState, refreshSqliteStats, showToast]);
 
-  const value: AppContextValue = {
-    authUser,
-    authLoading,
-    login,
-    register,
-    loginDemo,
-    logout,
-    currentRoute,
-    activeTab,
-    canGoBack: routeStack.length > 1,
-    navigate,
-    replaceRoute,
-    switchTab,
-    goBack,
-    isLandscapeMode,
-    setIsLandscapeMode,
-    profile,
-    updateProfile,
-    completeOnboarding,
-    resetOnboarding,
-    toggleFriend,
-    addFriendBySearch,
-    addShowcaseItem,
-    recipes,
-    ingredients,
-    addCustomIngredient,
-    fridgeItems,
-    recentRecipeIds,
-    basketNames,
-    recipeIngredientFilter,
-    setRecipeIngredientFilter,
-    openRecipesByIngredient,
-    getRecipeById,
-    recordRecipeView,
-    getFridgeMatchForRecipe,
-    addFridgeItem,
-    updateFridgeItem,
-    removeFridgeItem,
-    toggleBasketItem,
-    clearBasket,
-    selectedMoodId,
-    setSelectedMoodId,
-    moodTags,
-    addMoodTag,
-    homeFilterTags,
-    gestureEnabled,
-    setGestureEnabled,
-    setGestureMode,
-    reportGestureFeedback,
-    activeMealPlans,
-    savedMealPlanRecords,
-    getMealPlan,
-    swapSingleMeal,
-    regenerateDailyMealPlan,
-    challenges,
-    addChallenge,
-    creatives,
-    unlockCreative,
-    addCreative,
-    seasonalDishes,
-    addSeasonalDish,
-    addSeasonalDishComment,
-    isSeasonalDishLiked,
-    toggleSeasonalDishLike,
-    restaurants,
-    addRestaurant,
-    posts,
-    addPost,
-    addPostComment,
-    deletePost,
-    notifications,
-    unreadNotificationCount,
-    markAllNotificationsRead,
-    dmThreads,
-    unreadDmCount,
-    activeDmPeer,
-    setActiveDmPeer,
-    refreshDirectMessages,
-    sendDirectMessage,
-    markDmRead,
-    openDmWith,
-    marketItems,
-    cart,
-    addToCart,
-    updateCartQty,
-    removeFromCart,
-    checkoutCart,
-    orders,
-    drafts,
-    saveDraft,
-    deleteDraft,
-    favorites,
-    likes,
-    isFavorited,
-    toggleFavorite,
-    isLiked,
-    toggleLike,
-    checkIns,
-    addCheckIn,
-    chatMessages,
-    sendAssistantMessage,
-    appendChatMessage,
-    clearChat,
-    buildOfflineAssistantReply,
-    toasts,
-    showToast,
-    sqliteStatus,
-    recipeVideos,
-    getVideosForRecipe,
-    exportSqliteDatabase,
-    refreshSqliteStats,
-    resetSqliteDatabase,
-  };
+  const value = useMemo<AppContextValue>(
+    () => ({
+      authUser,
+      authLoading,
+      bootstrapError,
+      retryBootstrap,
+      login,
+      register,
+      loginDemo,
+      logout,
+      currentRoute,
+      activeTab,
+      canGoBack: routeStack.length > 1,
+      navigate,
+      replaceRoute,
+      switchTab,
+      goBack,
+      isLandscapeMode,
+      setIsLandscapeMode,
+      profile,
+      updateProfile,
+      completeOnboarding,
+      resetOnboarding,
+      toggleFriend,
+      addFriendBySearch,
+      addShowcaseItem,
+      recipes,
+      ingredients,
+      addCustomIngredient,
+      fridgeItems,
+      recentRecipeIds,
+      basketNames,
+      recipeIngredientFilter,
+      setRecipeIngredientFilter,
+      openRecipesByIngredient,
+      getRecipeById,
+      recordRecipeView,
+      getFridgeMatchForRecipe,
+      addFridgeItem,
+      updateFridgeItem,
+      removeFridgeItem,
+      toggleBasketItem,
+      clearBasket,
+      selectedMoodId,
+      setSelectedMoodId,
+      gestureEnabled,
+      setGestureEnabled,
+      setGestureMode,
+      reportGestureFeedback,
+      activeMealPlans,
+      savedMealPlanRecords,
+      getMealPlan,
+      swapSingleMeal,
+      regenerateDailyMealPlan,
+      challenges,
+      addChallenge,
+      creatives,
+      unlockCreative,
+      addCreative,
+      seasonalDishes,
+      addSeasonalDish,
+      addSeasonalDishComment,
+      isSeasonalDishLiked,
+      toggleSeasonalDishLike,
+      restaurants,
+      addRestaurant,
+      posts,
+      addPost,
+      addPostComment,
+      deletePost,
+      notifications,
+      unreadNotificationCount,
+      markAllNotificationsRead,
+      dmThreads,
+      unreadDmCount,
+      activeDmPeer,
+      setActiveDmPeer,
+      refreshDirectMessages,
+      sendDirectMessage,
+      markDmRead,
+      openDmWith,
+      marketItems,
+      cart,
+      addToCart,
+      updateCartQty,
+      removeFromCart,
+      checkoutCart,
+      orders,
+      drafts,
+      saveDraft,
+      deleteDraft,
+      favorites,
+      likes,
+      isFavorited,
+      toggleFavorite,
+      isLiked,
+      toggleLike,
+      checkIns,
+      addCheckIn,
+      chatMessages,
+      sendAssistantMessage,
+      clearChat,
+      toasts: EMPTY_TOASTS,
+      showToast,
+      sqliteStatus,
+      recipeVideos,
+      getVideosForRecipe,
+      exportSqliteDatabase,
+      refreshSqliteStats,
+      resetSqliteDatabase,
+    }),
+    [
+      authUser,
+      authLoading,
+      bootstrapError,
+      retryBootstrap,
+      login,
+      register,
+      loginDemo,
+      logout,
+      currentRoute,
+      activeTab,
+      routeStack.length,
+      navigate,
+      replaceRoute,
+      switchTab,
+      goBack,
+      isLandscapeMode,
+      profile,
+      updateProfile,
+      completeOnboarding,
+      resetOnboarding,
+      toggleFriend,
+      addFriendBySearch,
+      addShowcaseItem,
+      recipes,
+      ingredients,
+      addCustomIngredient,
+      fridgeItems,
+      recentRecipeIds,
+      basketNames,
+      recipeIngredientFilter,
+      openRecipesByIngredient,
+      getRecipeById,
+      recordRecipeView,
+      getFridgeMatchForRecipe,
+      addFridgeItem,
+      updateFridgeItem,
+      removeFridgeItem,
+      toggleBasketItem,
+      clearBasket,
+      selectedMoodId,
+      gestureEnabled,
+      setGestureEnabled,
+      setGestureMode,
+      reportGestureFeedback,
+      activeMealPlans,
+      savedMealPlanRecords,
+      getMealPlan,
+      swapSingleMeal,
+      regenerateDailyMealPlan,
+      challenges,
+      addChallenge,
+      creatives,
+      unlockCreative,
+      addCreative,
+      seasonalDishes,
+      addSeasonalDish,
+      addSeasonalDishComment,
+      isSeasonalDishLiked,
+      toggleSeasonalDishLike,
+      restaurants,
+      addRestaurant,
+      posts,
+      addPost,
+      addPostComment,
+      deletePost,
+      notifications,
+      unreadNotificationCount,
+      markAllNotificationsRead,
+      dmThreads,
+      unreadDmCount,
+      activeDmPeer,
+      refreshDirectMessages,
+      sendDirectMessage,
+      markDmRead,
+      openDmWith,
+      marketItems,
+      cart,
+      addToCart,
+      updateCartQty,
+      removeFromCart,
+      checkoutCart,
+      orders,
+      drafts,
+      saveDraft,
+      deleteDraft,
+      favorites,
+      likes,
+      isFavorited,
+      toggleFavorite,
+      isLiked,
+      toggleLike,
+      checkIns,
+      addCheckIn,
+      chatMessages,
+      sendAssistantMessage,
+      clearChat,
+      showToast,
+      sqliteStatus,
+      recipeVideos,
+      getVideosForRecipe,
+      exportSqliteDatabase,
+      refreshSqliteStats,
+      resetSqliteDatabase,
+    ]
+  );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };

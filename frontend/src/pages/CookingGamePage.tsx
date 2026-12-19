@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -78,9 +78,15 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
     showToast,
   } = useApp();
 
-  // 退出页面时恢复竖屏画框
+  const cookingTimerRef = useRef<number | null>(null);
+
+  // 退出页面时清理烹饪定时器并恢复竖屏画框
   useEffect(() => {
     return () => {
+      if (cookingTimerRef.current !== null) {
+        window.clearTimeout(cookingTimerRef.current);
+        cookingTimerRef.current = null;
+      }
       setIsLandscapeMode(false);
     };
   }, [setIsLandscapeMode]);
@@ -157,6 +163,16 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
     alternatives: Recipe[];
   } | null>(null);
 
+  // 通过 ref 持有最新烹饪输入，避免 setTimeout 回调读到旧闭包
+  const inPotNamesRef = useRef(inPotNames);
+  inPotNamesRef.current = inPotNames;
+  const selectedSeasoningsRef = useRef(selectedSeasonings);
+  selectedSeasoningsRef.current = selectedSeasonings;
+  const currentCookwareRef = useRef(currentCookware);
+  currentCookwareRef.current = currentCookware;
+  const recipesRef = useRef(recipes);
+  recipesRef.current = recipes;
+
   const droppedItems = useMemo(
     () =>
       inPotNames.map((name) => {
@@ -192,16 +208,19 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
   };
 
   const togglePotIngredient = (name: string) => {
+    if (isCooking) return;
     setInPotNames((prev) =>
       prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]
     );
   };
 
   const cycleCookware = (dir: -1 | 1) => {
+    if (isCooking) return;
     setCookwareIndex((idx) => (idx + dir + COOKWARES.length) % COOKWARES.length);
   };
 
   const openSeasoningModal = (presetId: string) => {
+    if (isCooking) return;
     const existing = selectedSeasonings[presetId];
     setCustomSpoonInput(existing ? String(existing.spoons) : '1');
     setActiveSeasoningId(presetId);
@@ -211,6 +230,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
     preset: (typeof SEASONING_PRESETS)[number],
     opt: (typeof SEASONING_PRESETS)[number]['options'][number]
   ) => {
+    if (isCooking) return;
     setSelectedSeasonings((prev) => ({
       ...prev,
       [preset.id]: {
@@ -229,15 +249,16 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
   };
 
   const handleApplyCustomSpoon = (preset: (typeof SEASONING_PRESETS)[number]) => {
+    if (isCooking) return;
     const parsed = Number(customSpoonInput);
     const safeSpoons = Number.isFinite(parsed) ? Math.min(6, Math.max(0.5, Math.round(parsed * 2) / 2)) : 1;
     const firstOpt = preset.options[0];
     const spoonType = firstOpt?.spoonType ?? 'tsp';
     const isLiquid = /ml/.test(firstOpt?.gramHint ?? '');
-    const perSpoonUnit = spoonType === 'tbsp' ? (isLiquid ? 10 : 12) : isLiquid ? 5 : 3;
+    const perSpoonUnit = spoonType === 'tbsp' ? (isLiquid ? 15 : 12) : isLiquid ? 5 : 3;
     const estWeight = Math.round(safeSpoons * perSpoonUnit * 10) / 10;
     const unitLabel = spoonType === 'tbsp' ? '大勺' : '小勺';
-    const gramHint = `约${estWeight}${isLiquid ? 'ml' : 'g'}`;
+    const gramHint = `约${estWeight}${isLiquid ? '毫升' : '克'}`;
     const amount = `${safeSpoons}${unitLabel}（${gramHint}）`;
 
     setSelectedSeasonings((prev) => ({
@@ -258,6 +279,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
   };
 
   const handleRemoveSeasoning = (id: string) => {
+    if (isCooking) return;
     setSelectedSeasonings((prev) => {
       const next = { ...prev };
       delete next[id];
@@ -267,9 +289,14 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
   };
 
   const handleStartCooking = () => {
+    if (isCooking) return;
     if (inPotNames.length === 0) {
       showToast('请先向锅中投入至少 1 样食材', 'warning');
       return;
+    }
+    if (cookingTimerRef.current !== null) {
+      window.clearTimeout(cookingTimerRef.current);
+      cookingTimerRef.current = null;
     }
     setIsCooking(true);
     setCookingHint(
@@ -280,23 +307,28 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
           : '热锅快炒融合调味中，正在生成专属食谱…'
     );
 
-    window.setTimeout(() => {
-      const scored = recipes
+    cookingTimerRef.current = window.setTimeout(() => {
+      cookingTimerRef.current = null;
+      const latestInPot = inPotNamesRef.current;
+      const latestSeasonings = selectedSeasoningsRef.current;
+      const latestCookware = currentCookwareRef.current;
+      const latestRecipes = recipesRef.current;
+      const scored = latestRecipes
         .map((r) => {
           const matched = r.ingredients
             .filter((ing) => !ing.isSeasoning)
-            .filter((ing) => inPotNames.some((p) => ing.name.includes(p) || p.includes(ing.name)))
+            .filter((ing) => latestInPot.some((p) => ing.name.includes(p) || p.includes(ing.name)))
             .map((i) => i.name);
 
           let score = 58 + matched.length * 16;
-          if (r.cookMethod === currentCookware) score += 12;
-          if (selectedSeasonings.chili && (r.flavors.includes('香辣') || r.spiceLevel !== '不辣')) {
+          if (r.cookMethod === latestCookware) score += 12;
+          if (latestSeasonings.chili && (r.flavors.includes('香辣') || r.spiceLevel !== '不辣')) {
             score += 6;
           }
-          if (selectedSeasonings.sugar && r.flavors.includes('酸甜')) {
+          if (latestSeasonings.sugar && r.flavors.includes('酸甜')) {
             score += 6;
           }
-          if (selectedSeasonings.pepper && r.ingredients.some((i) => i.name.includes('黑胡椒'))) {
+          if (latestSeasonings.pepper && r.ingredients.some((i) => i.name.includes('黑胡椒'))) {
             score += 8;
           }
           const clamped = Math.min(99, Math.max(72, score));
@@ -306,6 +338,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
 
       const top = scored[0];
       setIsCooking(false);
+      if (!top) return;
       setResultData({
         recipe: top.recipe,
         matchScore: top.matchScore,
@@ -376,8 +409,9 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
         <button
           type="button"
           aria-label="上一个锅具"
+          disabled={isCooking}
           onClick={() => cycleCookware(-1)}
-          className="w-7 h-7 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] flex items-center justify-center shrink-0 cursor-pointer z-10 transition-colors"
+          className="w-7 h-7 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] disabled:opacity-40 disabled:cursor-not-allowed text-[#42483F] flex items-center justify-center shrink-0 cursor-pointer z-10 transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -387,7 +421,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
             cookware={currentCookware}
             droppedItems={droppedItems}
             isCooking={isCooking}
-            onRemoveItem={togglePotIngredient}
+            onRemoveItem={isCooking ? undefined : togglePotIngredient}
             compact={compact}
           />
         </div>
@@ -395,8 +429,9 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
         <button
           type="button"
           aria-label="下一个锅具"
+          disabled={isCooking}
           onClick={() => cycleCookware(1)}
-          className="w-7 h-7 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] flex items-center justify-center shrink-0 cursor-pointer z-10 transition-colors"
+          className="w-7 h-7 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] disabled:opacity-40 disabled:cursor-not-allowed text-[#42483F] flex items-center justify-center shrink-0 cursor-pointer z-10 transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -410,8 +445,12 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
             <button
               key={cw.id}
               type="button"
-              onClick={() => setCookwareIndex(idx)}
-              className={`py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+              disabled={isCooking}
+              onClick={() => {
+                if (isCooking) return;
+                setCookwareIndex(idx);
+              }}
+              className={`py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
                 active
                   ? 'bg-white text-[#42483F] shadow-xs'
                   : 'text-[#687063] hover:text-[#42483F]'
@@ -452,8 +491,12 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
         {inPotNames.length > 0 && (
           <button
             type="button"
-            onClick={() => setInPotNames([])}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8A9185] hover:text-[#C8643B] cursor-pointer shrink-0"
+            disabled={isCooking}
+            onClick={() => {
+              if (isCooking) return;
+              setInPotNames([]);
+            }}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8A9185] hover:text-[#C8643B] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3 h-3" /> 清空
           </button>
@@ -474,19 +517,21 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                   type="button"
                   aria-label={`移除食材 ${item.name}`}
                   title={`移除 ${item.name}`}
+                  disabled={isCooking}
                   onClick={(e) => {
                     e.stopPropagation();
                     togglePotIngredient(item.name);
                   }}
-                  className="absolute -top-1.5 -left-1.5 z-10 w-4 h-4 rounded-full bg-[#D96B52] text-white flex items-center justify-center cursor-pointer transition-transform active:scale-90 shadow-xs"
+                  className="absolute -top-1.5 -left-1.5 z-10 w-4 h-4 rounded-full bg-[#D96B52] text-white flex items-center justify-center cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-transform active:scale-90 shadow-xs"
                 >
                   <X className="w-2.5 h-2.5" strokeWidth={2.8} />
                 </button>
               )}
               <button
                 type="button"
+                disabled={isCooking}
                 onClick={() => togglePotIngredient(item.name)}
-                className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer border transition-all ${
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed border transition-all ${
                   picked
                     ? 'bg-[#91A982] text-white border-[#91A982] pl-3 shadow-xs'
                     : 'bg-[#FAFAF6] text-[#42483F] border-[#E8EFE3] hover:border-[#91A982]/60'
@@ -536,8 +581,9 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                   <button
                     key={preset.id}
                     type="button"
+                    disabled={isCooking}
                     onClick={() => openSeasoningModal(preset.id)}
-                    className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
+                    className="group relative flex flex-col items-center cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed focus:outline-none"
                   >
                     {chosen && (
                       <span className="absolute -top-1.5 right-1 z-20 px-1.5 h-4 rounded-full bg-[#E99A68] text-white text-[9px] font-bold flex items-center justify-center shadow-xs border border-white">
@@ -604,8 +650,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
     <div className="relative flex flex-col h-full overflow-hidden bg-[#FAFAF6]">
       {/* 统一二级页顶栏（单一标准 ChevronLeft 返回按钮） */}
       <SubPageHeader
-        title="趣味烹饪搭配实验台"
-        subtitle={isLandscapeMode ? undefined : '选锅具 · 投食材 · 调克数 · 匹配专属食谱'}
+        title="趣味烹饪实验台"
         onBack={goBack}
         rightSlot={
           <button
@@ -683,9 +728,6 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl">{activeSeasoning.emoji}</span>
                 <div>
-                  <div className="text-[10px] font-semibold tracking-wider text-[#8A9185]">
-                    精准双标注调味
-                  </div>
                   <h3 className="text-[15.5px] font-bold text-[#42483F]">
                     {activeSeasoning.name} · 勺量与克数
                   </h3>
@@ -708,8 +750,9 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                   <button
                     key={opt.label}
                     type="button"
+                    disabled={isCooking}
                     onClick={() => handleSelectSeasoningOption(activeSeasoning, opt)}
-                    className={`w-full p-3 rounded-[16px] text-left flex items-center justify-between gap-2 transition-colors cursor-pointer border ${
+                    className={`w-full p-3 rounded-[16px] text-left flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed border ${
                       isSelected
                         ? 'bg-[#E8EFE3] border-[#91A982]'
                         : 'bg-white border-[#E8EFE3] hover:border-[#91A982]/60'
@@ -733,7 +776,15 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
             {/* 自定义勺数输入 */}
             <div className="bg-white rounded-[16px] border border-[#E8EFE3] p-2.5 flex items-center justify-between gap-2">
               <div className="text-[11.5px] font-semibold text-[#42483F]">
-                自定义勺数（{activeSeasoning.options[0]?.spoonType === 'tbsp' ? '大勺' : '小勺'}）
+                自定义勺数（
+                {activeSeasoning.options[0]?.spoonType === 'tbsp'
+                  ? /ml/.test(activeSeasoning.options[0]?.gramHint ?? '')
+                    ? '大勺 · 1大勺=15毫升'
+                    : '大勺 · 1大勺≈12克'
+                  : /ml/.test(activeSeasoning.options[0]?.gramHint ?? '')
+                    ? '小勺 · 1小勺=5毫升'
+                    : '小勺 · 1小勺≈3克'}
+                ）
               </div>
               <div className="flex items-center gap-1.5">
                 <input
@@ -747,8 +798,9 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                 />
                 <button
                   type="button"
+                  disabled={isCooking}
                   onClick={() => handleApplyCustomSpoon(activeSeasoning)}
-                  className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[11px] font-bold cursor-pointer"
+                  className="px-3 py-1.5 rounded-full bg-[#91A982] hover:bg-[#829b72] disabled:opacity-55 disabled:cursor-not-allowed text-white text-[11px] font-bold cursor-pointer"
                 >
                   应用
                 </button>
@@ -758,8 +810,9 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
             {selectedSeasonings[activeSeasoning.id] && (
               <button
                 type="button"
+                disabled={isCooking}
                 onClick={() => handleRemoveSeasoning(activeSeasoning.id)}
-                className="w-full py-2 rounded-full bg-[#FCECE8] text-[#C8643B] text-xs font-bold cursor-pointer"
+                className="w-full py-2 rounded-full bg-[#FCECE8] text-[#C8643B] disabled:opacity-55 disabled:cursor-not-allowed text-xs font-bold cursor-pointer"
               >
                 本次不放{activeSeasoning.name}
               </button>
@@ -781,7 +834,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
             <div className="flex items-center justify-between pb-2 border-b border-[#E8EFE3]">
               <div>
                 <div className="text-[10px] font-semibold tracking-wider text-[#8A9185]">
-                  MATCHED RECIPE
+                  推荐搭配
                 </div>
                 <span className="zf-num text-xs font-bold text-[#5B7350]">
                   风味契合度 {resultData.matchScore}%
@@ -808,7 +861,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                 <button
                   type="button"
                   aria-label="点赞"
-                  onClick={() => toggleLike('recipes', resultData.recipe.id)}
+                  onClick={() => void toggleLike('recipes', resultData.recipe.id).catch(() => {})}
                   className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
                     isLiked('recipes', resultData.recipe.id)
                       ? 'bg-[#FDF0EA] text-[#E99A68]'
@@ -823,7 +876,7 @@ export const CookingGamePage: React.FC<CookingGamePageProps> = ({ initialIngredi
                 <button
                   type="button"
                   aria-label="收藏"
-                  onClick={() => toggleFavorite('recipes', resultData.recipe.id)}
+                  onClick={() => void toggleFavorite('recipes', resultData.recipe.id).catch(() => {})}
                   className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
                     isFavorited('recipes', resultData.recipe.id)
                       ? 'bg-[#91A982] text-white'

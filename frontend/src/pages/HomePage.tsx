@@ -92,6 +92,33 @@ export const HomePage: React.FC = () => {
 
   const touchStartXRef = useRef<number | null>(null);
   const pointerDraggedRef = useRef(false);
+  const resumeTimerRef = useRef<number | null>(null);
+  const autoplayTimerRef = useRef<number | null>(null);
+
+  const clearResumeTimer = () => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+  };
+
+  const scheduleCarouselResume = () => {
+    clearResumeTimer();
+    resumeTimerRef.current = window.setTimeout(() => {
+      resumeTimerRef.current = null;
+      setCarouselPaused(false);
+    }, 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearResumeTimer();
+      if (autoplayTimerRef.current !== null) {
+        window.clearInterval(autoplayTimerRef.current);
+        autoplayTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const cityWeather = useMemo(
     () =>
@@ -156,14 +183,23 @@ export const HomePage: React.FC = () => {
     [cityWeather.seasonNote, profile.city]
   );
 
-  // 自动轮播（每 4 秒切换，悬停或手动点击暂停时停止）
+  // 自动轮播（每 4 秒切换，悬停、拖拽或手动点击暂停时停止）
   const isCarouselStopped = carouselPaused || manualPaused;
   useEffect(() => {
+    if (autoplayTimerRef.current !== null) {
+      window.clearInterval(autoplayTimerRef.current);
+      autoplayTimerRef.current = null;
+    }
     if (isCarouselStopped || carouselSlides.length <= 1) return;
-    const timer = window.setInterval(() => {
+    autoplayTimerRef.current = window.setInterval(() => {
       setCarouselIndex((prev) => (prev + 1) % carouselSlides.length);
     }, 4000);
-    return () => window.clearInterval(timer);
+    return () => {
+      if (autoplayTimerRef.current !== null) {
+        window.clearInterval(autoplayTimerRef.current);
+        autoplayTimerRef.current = null;
+      }
+    };
   }, [isCarouselStopped, carouselSlides.length]);
 
   const activeMoodOption = useMemo(
@@ -263,6 +299,7 @@ export const HomePage: React.FC = () => {
   };
 
   const handleBannerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    clearResumeTimer();
     setCarouselPaused(true);
     touchStartXRef.current = e.clientX;
     pointerDraggedRef.current = false;
@@ -287,7 +324,13 @@ export const HomePage: React.FC = () => {
       }
     }
     touchStartXRef.current = null;
-    window.setTimeout(() => setCarouselPaused(false), 1800);
+    scheduleCarouselResume();
+  };
+
+  const handleBannerPointerCancel = () => {
+    touchStartXRef.current = null;
+    pointerDraggedRef.current = false;
+    scheduleCarouselResume();
   };
 
   const fitnessGoal: FitnessGoalType =
@@ -376,7 +419,6 @@ export const HomePage: React.FC = () => {
                   {activeMoodOption.label}
                 </span>
               </div>
-              <span className="text-[10.5px] text-[#788274]">点一点，挑一道应景好菜</span>
             </div>
 
             <div className="grid grid-cols-5 gap-1">
@@ -444,13 +486,20 @@ export const HomePage: React.FC = () => {
           <section
             aria-label="精选活动与特色板块"
             className="space-y-1.5"
-            onMouseEnter={() => setCarouselPaused(true)}
-            onMouseLeave={() => setCarouselPaused(false)}
+            onMouseEnter={() => {
+              clearResumeTimer();
+              setCarouselPaused(true);
+            }}
+            onMouseLeave={() => {
+              clearResumeTimer();
+              setCarouselPaused(false);
+            }}
           >
             <div
               onPointerDown={handleBannerPointerDown}
               onPointerMove={handleBannerPointerMove}
               onPointerUp={handleBannerPointerUp}
+              onPointerCancel={handleBannerPointerCancel}
               onClick={() => {
                 if (pointerDraggedRef.current) return;
                 navigate(currentSlide.route);
@@ -640,7 +689,7 @@ export const HomePage: React.FC = () => {
                       </span>
                       <span className="inline-flex items-center gap-0.5">
                         <Flame className="w-3 h-3 text-[#E99A68]" />
-                        {recipe.calories} kcal
+                        {recipe.calories} 千卡
                       </span>
                       <span className="text-[#8A9185] truncate">{recipe.difficulty}</span>
                     </div>
@@ -674,7 +723,7 @@ export const HomePage: React.FC = () => {
                 {unreadNotificationCount > 0 && (
                   <button
                     type="button"
-                    onClick={markAllNotificationsRead}
+                    onClick={() => void markAllNotificationsRead().catch(() => {})}
                     className="text-[11.5px] font-semibold text-[#5B7350] bg-[#E8EFE3] px-2.5 py-1 rounded-full cursor-pointer"
                   >
                     全部已读

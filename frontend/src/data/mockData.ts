@@ -149,7 +149,7 @@ export const FITNESS_GOAL_META: Record<
   'fat-loss': {
     title: '减脂 · 一日食谱',
     shortTitle: '减脂',
-    targetKcal: '约 1450–1650 kcal',
+    targetKcal: '约 1450–1650 千卡',
     badge: '轻盈控卡',
     subtitle: '高纤饱腹不挨饿，温和制造热量缺口',
     art: 'shrimp-salad',
@@ -157,7 +157,7 @@ export const FITNESS_GOAL_META: Record<
   'muscle-gain': {
     title: '增肌塑形 · 一日食谱',
     shortTitle: '增肌塑形',
-    targetKcal: '约 1950–2250 kcal',
+    targetKcal: '约 1950–2250 千卡',
     badge: '高蛋白充能',
     subtitle: '优质蛋白配慢碳，助力训练后恢复塑形',
     art: 'chicken-grain-bowl',
@@ -165,7 +165,7 @@ export const FITNESS_GOAL_META: Record<
   maintain: {
     title: '维持 · 一日食谱',
     shortTitle: '维持',
-    targetKcal: '约 1700–1900 kcal',
+    targetKcal: '约 1700–1900 千卡',
     badge: '均衡稳态',
     subtitle: '营养全面好坚持，吃出稳定好状态',
     art: 'oat-egg-plate',
@@ -198,7 +198,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '番茄', baseAmount: 300, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 2 },
       { name: '鸡蛋', baseAmount: 3, unit: '个', friendlyUnit: '个', friendlyPerBase: 3 },
       { name: '小葱', baseAmount: 10, unit: 'g', friendlyUnit: '根', friendlyPerBase: 1 },
-      { name: '食用油', baseAmount: 20, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约20ml）' },
+      { name: '食用油', baseAmount: 30, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约30ml）' },
       { name: '食盐', baseAmount: 3, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约3g）', note: '1平小勺约3g，咸淡刚好不手抖' },
       { name: '白砂糖', baseAmount: 5, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约5g）', note: '中和酸味提鲜' },
     ],
@@ -262,7 +262,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '鸡蛋', baseAmount: 3, unit: '个', friendlyUnit: '个', friendlyPerBase: 3 },
       { name: '蒜末', baseAmount: 10, unit: 'g', friendlyUnit: '瓣', friendlyPerBase: 2 },
       { name: '食用油', baseAmount: 45, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 3, isSeasoning: true, spoonCount: 3, spoonType: 'tbsp', gramHint: '3大勺（约45ml）' },
-      { name: '生抽', baseAmount: 10, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10ml）' },
+      { name: '生抽', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
       { name: '番茄酱', baseAmount: 15, unit: 'g', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15g）' },
     ],
     steps: [
@@ -276,7 +276,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 2,
         title: '制作酥脆蜂窝炸蛋',
-        detail: '锅中倒 3 瓷勺半油，中小火烧至放一根木筷周围冒细密小泡。保持中火将蛋液绕圈倒入，等底部鼓泡金黄后小心翻面煎 20 秒，夹出放在吸油纸上。',
+        detail: '锅中倒 3 大勺食用油（约 45ml），中小火烧至放一根木筷周围冒细密小泡。保持中火将蛋液绕圈倒入，等底部鼓泡金黄后小心翻面煎 20 秒，夹出放在吸油纸上。',
         brief: '宽油中火炸蓬松蛋饼至两面金黄捞出。',
         durationSec: 90,
         warning: '蛋液接触热油会瞬间膨胀，请站在锅侧面、身体离锅一臂距离，切勿把水滴进油锅！',
@@ -322,15 +322,15 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '鲈鱼', baseAmount: 500, unit: 'g', friendlyUnit: '条', friendlyPerBase: 1, note: '请摊主刮鳞去内脏' },
       { name: '生姜', baseAmount: 15, unit: 'g', friendlyUnit: '片', friendlyPerBase: 5 },
       { name: '大葱丝', baseAmount: 20, unit: 'g', friendlyUnit: '小把', friendlyPerBase: 1 },
-      { name: '蒸鱼豉油', baseAmount: 25, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2.5, isSeasoning: true, spoonCount: 2.5, spoonType: 'tbsp', gramHint: '2.5大勺（约25ml）' },
-      { name: '料酒', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
-      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
+      { name: '蒸鱼豉油', baseAmount: 30, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约30ml）' },
+      { name: '料酒', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
+      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
     ],
     steps: [
       {
         stepNumber: 1,
         title: '去腥划刀与垫姜片',
-        detail: '鲈鱼冲净腹腔黑膜和贴骨血块，擦干水分在鱼背斜划 3 刀；盘底放两根筷子或姜片架空鱼身，鱼腹塞入姜片并抹上 1 瓷勺半料酒静置 5 分钟。',
+        detail: '鲈鱼冲净腹腔黑膜和贴骨血块，擦干水分在鱼背斜划 3 刀；盘底放两根筷子或姜片架空鱼身，鱼腹塞入姜片并抹上 1 大勺料酒（约 15ml）静置 5 分钟。',
         brief: '洗净黑膜划花刀，垫姜片抹料酒腌 5 分钟。',
         durationSec: 180,
       },
@@ -345,14 +345,14 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 3,
         title: '倒掉腥汤摆葱丝淋豉油',
-        detail: '取出鱼盘，小心扶住鱼身把盘底发白的蒸鱼水全部倒干净，捡去旧姜片，铺上新鲜葱丝，沿盘边淋 2 瓷勺半蒸鱼豉油。',
+        detail: '取出鱼盘，小心扶住鱼身把盘底发白的蒸鱼水全部倒干净，捡去旧姜片，铺上新鲜葱丝，沿盘边淋 2 大勺蒸鱼豉油（约 30ml）。',
         brief: '倒弃腥水，铺新鲜葱丝并沿盘边淋豉油。',
         durationSec: 60,
       },
       {
         stepNumber: 4,
         title: '热油激香上桌',
-        detail: '小锅把 1 瓷勺半食用油烧到微微冒烟，均匀浇在葱丝上听见“滋啦”香气四溢即可开动。',
+        detail: '小锅把 1 大勺食用油（约 15ml）烧到微微冒烟，均匀浇在葱丝上听见“滋啦”香气四溢即可开动。',
         brief: '浇热油激香葱丝即成。',
         durationSec: 45,
         warning: '淋热油时动作要稳且贴近鱼面，防止热油飞溅！',
@@ -384,15 +384,15 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '鸡胸肉', baseAmount: 160, unit: 'g', friendlyUnit: '块', friendlyPerBase: 1 },
       { name: '糙米杂粮饭', baseAmount: 150, unit: 'g', friendlyUnit: '小碗', friendlyPerBase: 1 },
       { name: '西兰花', baseAmount: 100, unit: 'g', friendlyUnit: '小把', friendlyPerBase: 1 },
-      { name: '生抽', baseAmount: 10, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10ml）' },
+      { name: '生抽', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
       { name: '黑胡椒碎', baseAmount: 2, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约2g）' },
-      { name: '橄榄油', baseAmount: 8, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 0.8, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '约1大勺（8ml）' },
+      { name: '橄榄油', baseAmount: 8, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tbsp', gramHint: '半大勺（约8ml）' },
     ],
     steps: [
       {
         stepNumber: 1,
         title: '横片鸡胸抓腌 10 分钟',
-        detail: '把厚鸡胸横向片成 1.5 厘米均匀薄片，用刀背轻轻敲松；加入 1 大勺生抽（约 10ml）、半小勺黑胡椒（约 2g）和 1 大勺清水（约 15ml）抓揉至水分吸收。',
+        detail: '把厚鸡胸横向片成 1.5 厘米均匀薄片，用刀背轻轻敲松；加入 1 大勺生抽（约 15ml）、半小勺黑胡椒（约 2g）和 1 大勺清水（约 15ml）抓揉至水分吸收。',
         brief: '鸡胸片薄加生抽、黑胡椒与清水抓腌。',
         durationSec: 180,
       },
@@ -406,7 +406,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 3,
         title: '中小火煎焖锁汁',
-        detail: '平底锅刷不到 1 大勺橄榄油（约 8ml），中小火放鸡胸肉单面煎 2 分钟至微焦，翻面加 2 大勺温水（约 30ml）立即盖锅盖小火焖 2 分钟，开盖收干即可。',
+        detail: '平底锅刷半大勺橄榄油（约 8ml），中小火放鸡胸肉单面煎 2 分钟至微焦，翻面加 2 大勺温水（约 30ml）立即盖锅盖小火焖 2 分钟，开盖收干即可。',
         brief: '单面煎 2 分钟，翻面加 2 大勺温水（约 30ml）盖盖焖 2 分钟。',
         durationSec: 240,
         warning: '翻面加温水时先调最小火，避免水珠遇热油噼啪溅出。',
@@ -500,7 +500,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '鸡腿肉', baseAmount: 400, unit: 'g', friendlyUnit: '只大鸡腿', friendlyPerBase: 2 },
       { name: '板栗仁', baseAmount: 180, unit: 'g', friendlyUnit: '小碗', friendlyPerBase: 1 },
       { name: '生姜', baseAmount: 15, unit: 'g', friendlyUnit: '片', friendlyPerBase: 4 },
-      { name: '生抽', baseAmount: 20, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约20ml）' },
+      { name: '生抽', baseAmount: 30, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约30ml）' },
       { name: '老抽', baseAmount: 5, unit: 'ml', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约5ml）' },
       { name: '冰糖', baseAmount: 10, unit: 'g', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10g，约5颗）' },
     ],
@@ -619,7 +619,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '番茄', baseAmount: 350, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 2 },
       { name: '土豆', baseAmount: 180, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 1 },
       { name: '生姜', baseAmount: 12, unit: 'g', friendlyUnit: '片', friendlyPerBase: 4 },
-      { name: '生抽', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
+      { name: '生抽', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
       { name: '食盐', baseAmount: 4, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约4g）' },
     ],
     steps: [
@@ -633,7 +633,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 2,
         title: '炒香一半番茄做红汤底',
-        detail: '汤锅放 1 瓷勺油，小火煸炒一半番茄丁至浓稠红泥，下牛腩块与 1 瓷勺半生抽翻炒 1 分钟。',
+        detail: '汤锅放 1 大勺食用油（约 15ml），小火煸炒一半番茄丁至浓稠红泥，下牛腩块与 1 大勺生抽（约 15ml）翻炒 1 分钟。',
         brief: '一半番茄炒成糊，下牛腩翻炒调味。',
         durationSec: 180,
       },
@@ -677,7 +677,7 @@ export const INITIAL_RECIPES: Recipe[] = [
     cookedCount: 4860,
     ingredients: [
       { name: '鸡蛋', baseAmount: 2, unit: '个', friendlyUnit: '个', friendlyPerBase: 2 },
-      { name: '40℃温开水', baseAmount: 150, unit: 'ml', friendlyUnit: '个半蛋壳量×2', friendlyPerBase: 3 },
+      { name: '40℃温开水', baseAmount: 150, unit: 'ml', friendlyUnit: '个半蛋壳', friendlyPerBase: 6, note: '1个半蛋壳约25ml，2个鸡蛋共舀6次即150ml（1:1.5蛋水比）' },
       { name: '核桃油或香油', baseAmount: 3, unit: 'ml', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约3ml）' },
       { name: '减盐宝宝酱油', baseAmount: 4, unit: 'ml', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约4ml）', note: '1岁以下宝宝可不加' },
     ],
@@ -685,7 +685,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 1,
         title: '蛋液加 1.5 倍温水过筛',
-        detail: '2 个鸡蛋打散，加入约 150ml 不烫手的温开水搅匀，用小滤网过筛一遍，或用勺子撇掉表面气泡。',
+        detail: '2 个鸡蛋打散，加入约 150ml（用半个蛋壳舀 6 次）不烫手的温开水搅匀，用小滤网过筛一遍，或用勺子撇掉表面气泡。',
         brief: '蛋液配 1.5 倍温水搅匀去泡。',
         durationSec: 90,
       },
@@ -730,9 +730,9 @@ export const INITIAL_RECIPES: Recipe[] = [
     ingredients: [
       { name: '西兰花', baseAmount: 300, unit: 'g', friendlyUnit: '朵', friendlyPerBase: 1 },
       { name: '大蒜', baseAmount: 15, unit: 'g', friendlyUnit: '瓣', friendlyPerBase: 4 },
-      { name: '蚝油', baseAmount: 10, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10ml）' },
+      { name: '蚝油', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
       { name: '食盐', baseAmount: 2, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约2g）' },
-      { name: '食用油', baseAmount: 10, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约10ml）' },
+      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
     ],
     steps: [
       {
@@ -777,9 +777,9 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '土豆', baseAmount: 320, unit: 'g', friendlyUnit: '中等个', friendlyPerBase: 2 },
       { name: '干辣椒', baseAmount: 5, unit: 'g', friendlyUnit: '根', friendlyPerBase: 3 },
       { name: '大蒜', baseAmount: 10, unit: 'g', friendlyUnit: '瓣', friendlyPerBase: 2 },
-      { name: '白醋或香醋', baseAmount: 20, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约20ml）' },
+      { name: '白醋或香醋', baseAmount: 30, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 2, isSeasoning: true, spoonCount: 2, spoonType: 'tbsp', gramHint: '2大勺（约30ml）' },
       { name: '食盐', baseAmount: 3, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tsp', gramHint: '1小勺（约3g）' },
-      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
+      { name: '食用油', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
     ],
     steps: [
       {
@@ -792,7 +792,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 2,
         title: '炝香蒜片与干辣椒',
-        detail: '锅放 1 瓷勺半油，中小火下蒜片和剪段的干辣椒炒 10 秒出香，沿锅边先烹入 1 瓷勺醋。',
+        detail: '锅放 1 大勺油（约 15ml），中小火下蒜片和剪段的干辣椒炒 10 秒出香，沿锅边先烹入 1 大勺醋（约 15ml）。',
         brief: '油热炝香蒜片干辣椒并烹 1 勺醋。',
         durationSec: 40,
         warning: '干辣椒下油锅别用大火，且保持通风防止呛咳。',
@@ -1018,7 +1018,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       { name: '牛油果', baseAmount: 90, unit: 'g', friendlyUnit: '半个', friendlyPerBase: 0.5 },
       { name: '混合沙拉菜', baseAmount: 100, unit: 'g', friendlyUnit: '大把', friendlyPerBase: 1 },
       { name: '圣女果', baseAmount: 80, unit: 'g', friendlyUnit: '颗', friendlyPerBase: 6 },
-      { name: '油醋汁', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1.5, isSeasoning: true, spoonCount: 1.5, spoonType: 'tbsp', gramHint: '1.5大勺（约15ml）' },
+      { name: '油醋汁', baseAmount: 15, unit: 'ml', friendlyUnit: '大勺', friendlyPerBase: 1, isSeasoning: true, spoonCount: 1, spoonType: 'tbsp', gramHint: '1大勺（约15ml）' },
       { name: '黑胡椒碎', baseAmount: 2, unit: 'g', friendlyUnit: '小勺', friendlyPerBase: 0.5, isSeasoning: true, spoonCount: 0.5, spoonType: 'tsp', gramHint: '半小勺（约2g）' },
     ],
     steps: [
@@ -1032,7 +1032,7 @@ export const INITIAL_RECIPES: Recipe[] = [
       {
         stepNumber: 2,
         title: '摆盘淋清爽油醋汁',
-        detail: '沙拉菜与对半切的圣女果铺底，摆上牛油果片和热腾腾的鲜虾，淋 1 瓷勺半油醋汁拌匀开吃。',
+        detail: '沙拉菜与对半切的圣女果铺底，摆上牛油果片和热腾腾的鲜虾，淋 1 大勺油醋汁（约 15ml）拌匀开吃。',
         brief: '蔬菜、牛油果、鲜虾拼盘淋油醋汁。',
         durationSec: 90,
       },
@@ -1557,11 +1557,11 @@ export function getMeasureVisualInfo(
     const isLiquid = /ml|毫升/i.test(stdUnit);
     return {
       type: 'spoon',
-      referenceText: isLiquid ? '1 大勺 ≈ 10–15ml' : '1 平大勺 ≈ 10–15g',
+      referenceText: isLiquid ? '1 大勺 = 15ml' : '1 平大勺 ≈ 12–15g',
       shortLabel: '大勺参照',
       unitExplain: isLiquid
-        ? '普通中式喝汤白瓷勺，装满八九分即为 1 大勺（约 10–15ml）'
-        : '中式白瓷勺舀平一勺（约 10–15g），告别模糊的“少许/适量”',
+        ? '普通中式喝汤白瓷勺，装满八九分即为 1 大勺（15ml，约等于 3 小勺）'
+        : '中式白瓷勺舀平一勺（约 12–15g），告别模糊的“少许/适量”',
       approxStandard,
     };
   }
@@ -1593,10 +1593,10 @@ export function getMeasureVisualInfo(
     const isShell = /蛋壳/.test(unitText);
     return {
       type: 'cup',
-      referenceText: isShell ? '1 个半蛋壳 ≈ 75ml' : '1 马克杯/盒 ≈ 200ml',
+      referenceText: isShell ? '1 个半蛋壳 ≈ 25ml' : '1 马克杯/盒 ≈ 200ml',
       shortLabel: isShell ? '蛋壳量水' : '杯盒参照',
       unitExplain: isShell
-        ? '直接用磕开的半个鸡蛋壳舀水，蛋水比例最精准'
+        ? '用磕开的半个鸡蛋壳舀水，每 1 个鸡蛋加 3 个半蛋壳（约 75ml）即 1:1.5 蛋水比'
         : '标准马克杯八分满或 1 小盒利乐装容量',
       approxStandard,
     };
@@ -1662,9 +1662,9 @@ export function getMeasureVisualInfo(
         }
       : {
           type: 'spoon',
-          referenceText: '1 瓷勺 ≈ 10ml',
-          shortLabel: '瓷勺参照',
-          unitExplain: '中式喝汤白瓷勺 1 勺约等于 10ml',
+          referenceText: '1 大勺 = 15ml',
+          shortLabel: '大勺参照',
+          unitExplain: '中式喝汤白瓷勺盛八九分满即 1 大勺，统一按 15ml 换算',
           approxStandard,
         };
   }
@@ -2303,7 +2303,7 @@ export const INITIAL_CHALLENGES: Challenge[] = [
     title: '打工人的 15 分钟减脂便当',
     subtitle: '热门用户发起 · 告别外卖油腻',
     description: '分享你 15 分钟内搞定的高蛋白控卡便当，附热量小贴士，一起快乐轻盈过秋冬！',
-    rules: '单餐控制在 550 kcal 以内，晒出主食+蛋白+蔬菜搭配。',
+    rules: '单餐控制在 550 千卡以内，晒出主食+蛋白+蔬菜搭配。',
     isOfficial: false,
     author: '健身厨子小陈',
     participants: 1580,
@@ -2482,7 +2482,7 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
       '糯米小圆子 150g（约1小碗）',
       '甜酒酿 4大勺（约120g）',
       '新鲜鸡蛋 1 个',
-      '玉米淀粉 1大勺（约10g）+ 清水 3大勺（约30ml）',
+      '玉米淀粉 1大勺（约10g）+ 清水 2大勺（约30ml）',
       '黄冰糖 1大勺（约12g）',
       '干桂花 半小勺（约1.5g）+ 枸杞 2小勺（约8g）',
     ],
@@ -2490,7 +2490,7 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
       '汤锅加入 500ml 清水大火烧开，倒入 150g 糯米小圆子，用勺背贴锅底轻推 2 圈防止粘连',
       '中火煮约 2 分钟至圆子鼓胀浮起，点入半小碗凉水再次煮沸，让糯米芯彻底软糯透心',
       '调至最小火，加入 1大勺黄冰糖（约12g）、4大勺甜酒酿（约120g）与 2小勺泡软的枸杞，微沸 40 秒避免酒酿久煮发酸',
-      '将 1大勺玉米淀粉（约10g）与 3大勺清水调匀，边顺时针搅拌边缓缓淋入锅中勾出透亮薄芡',
+      '将 1大勺玉米淀粉（约10g）与 2大勺清水（约30ml）调匀，边顺时针搅拌边缓缓淋入锅中勾出透亮薄芡',
       '保持汤面微沸，把打散的蛋液绕细圈淋入，静置 8 秒再轻推成丝绒蛋花，关火装盅撒半小勺干桂花（约1.5g）即可趁热享用',
     ],
     art: 'fermented-rice-balls',
@@ -2570,10 +2570,10 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '深夜小厨阿哲',
     authorAvatar: '🍳',
     summary: '把普通番茄炒蛋升级为吸汁蜂窝炸蛋，米饭杀手 12 分钟搞定',
-    ingredients: ['番茄 2 个（约320g）', '鸡蛋 3 个', '蒜末 2 瓣（约10g）', '番茄酱 1大勺（约15g）', '生抽 1大勺（约10ml）'],
+    ingredients: ['番茄 2 个（约320g）', '鸡蛋 3 个', '蒜末 2 瓣（约10g）', '番茄酱 1大勺（约15g）', '生抽 1大勺（约15ml）'],
     steps: [
       '锅倒 3大勺食用油（约45ml）烧热，高处细流浇入蛋液炸出金黄酥脆蜂窝边捞出控油',
-      '留底油小火爆香蒜末 10 秒，倒入番茄丁与 1大勺番茄酱（约15g）、1大勺生抽（约10ml）和半碗热水煮浓汁',
+      '留底油小火爆香蒜末 10 秒，倒入番茄丁与 1大勺番茄酱（约15g）、1大勺生抽（约15ml）和半碗热水煮浓汁',
       '将炸蛋撕成大块回锅中火咕嘟 40 秒吸饱酸甜红汤，连汤带蛋浇在热米饭上即可',
     ],
     art: 'fried-tomato-egg',
@@ -2595,16 +2595,16 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
       '鸡胸肉 160g（约1块）',
       '糙米杂粮饭 1 小碗（约150g）',
       '西兰花 1 小把（约100g）',
-      '生抽 1大勺（约10ml）+ 蚝油 半大勺（约5ml）',
+      '生抽 1大勺（约15ml）+ 蚝油 半大勺（约8ml）',
       '现磨黑胡椒碎 1小勺（约3g）+ 蒜粉 半小勺（约1.5g）',
-      '清水 2大勺（约20ml，锁汁关键）',
-      '特级初榨橄榄油 1大勺（约8ml）',
+      '清水 2大勺（约30ml，锁汁关键）',
+      '特级初榨橄榄油 半大勺（约8ml）',
     ],
     steps: [
       '将整块鸡胸肉横向平片成 1.5cm 厚的均匀大片，用刀背交叉轻剁 20 下打断肌纤维，保证受热均匀不柴硬',
-      '放入碗中加入 1大勺生抽（约10ml）、半大勺蚝油（约5ml）、1小勺现磨黑胡椒（约3g）、半小勺蒜粉（约1.5g）以及 2大勺清水（约20ml），顺时针抓揉 1 分钟直到水分完全被肉吸收，静置腌制 10 分钟',
+      '放入碗中加入 1大勺生抽（约15ml）、半大勺蚝油（约8ml）、1小勺现磨黑胡椒（约3g）、半小勺蒜粉（约1.5g）以及 2大勺清水（约30ml），顺时针抓揉 1 分钟直到水分完全被肉吸收，静置腌制 10 分钟',
       '烧一锅沸水加半小勺盐（约1.5g），放入西兰花小朵焯烫 90 秒捞出沥干，保持翠绿爽脆',
-      '平底锅刷 1大勺橄榄油（约8ml）中小火预热，放入腌好的鸡胸肉单面煎 2 分钟至表面金黄焦香；翻面后沿锅边淋入 2大勺温水（约25ml）立刻盖上锅盖，转小火焖煎 2 分钟锁住肉汁',
+      '平底锅刷半大勺橄榄油（约8ml）中小火预热，放入腌好的鸡胸肉单面煎 2 分钟至表面金黄焦香；翻面后沿锅边淋入 2大勺温水（约30ml）立刻盖上锅盖，转小火焖煎 2 分钟锁住肉汁',
       '关火不开盖静置醒肉 1 分钟，取出斜刀切厚片保留切面汁水，搭配热腾腾的糙米杂粮饭与西兰花摆盘，淋上锅底黑椒原汁即可开动',
     ],
     art: 'chicken-grain-bowl',
@@ -2624,10 +2624,10 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '砂锅爱好者老梁',
     authorAvatar: '🍲',
     summary: '鸡皮煎出脆香再与粉糯板栗同焖，一锅端上桌仪式感拉满',
-    ingredients: ['鸡腿肉 400g', '熟板栗仁 150g', '生抽 2大勺（约20ml）', '老抽 1小勺（约5ml）', '黄冰糖 1大勺（约10g）'],
+    ingredients: ['鸡腿肉 400g', '熟板栗仁 150g', '生抽 2大勺（约30ml）', '老抽 1小勺（约5ml）', '黄冰糖 1大勺（约10g）'],
     steps: [
       '鸡腿肉带皮朝下入锅中小火煸出鸡油至表皮金黄，放入 1大勺冰糖（约10g）炒出琥珀糖色',
-      '加入 2大勺生抽（约20ml）、1小勺老抽（约5ml）、葱姜与熟板栗仁，加热水没过食材中小火焖 18 分钟',
+      '加入 2大勺生抽（约30ml）、1小勺老抽（约5ml）、葱姜与熟板栗仁，加热水没过食材中小火焖 18 分钟',
       '开盖转大火收浓亮汁 2 分钟，撒上葱花直接端锅上桌',
     ],
     art: 'chestnut-chicken',
@@ -2666,9 +2666,9 @@ export const INITIAL_CREATIVES: CreativeItem[] = [
     author: '轻食小厨林林',
     authorAvatar: '🥦',
     summary: '边角微焦香气翻倍的开胃小菜，刷一层蒜蓉橄榄油香到停不下',
-    ingredients: ['西兰花 1 颗（约300g）', '蒜末 3 瓣（约12g）', '橄榄油 1大勺（约10ml）', '帕玛森芝士粉 1大勺（约10g）', '食盐 半小勺（约1.5g）'],
+    ingredients: ['西兰花 1 颗（约300g）', '蒜末 3 瓣（约12g）', '橄榄油 1大勺（约15ml）', '帕玛森芝士粉 1大勺（约10g）', '食盐 半小勺（约1.5g）'],
     steps: [
-      '西兰花掰成一口小朵彻底沥干水分，拌匀 1大勺橄榄油（约10ml）、蒜末与半小勺食盐（约1.5g）',
+      '西兰花掰成一口小朵彻底沥干水分，拌匀 1大勺橄榄油（约15ml）、蒜末与半小勺食盐（约1.5g）',
       '平铺在垫了油纸的烤盘中不要重叠，190℃ 烘烤 12 分钟至花蕾边缘微焦酥脆',
       '出炉立刻趁热撒上半小勺现磨黑胡椒（约1.5g）与 1大勺帕玛森芝士粉（约10g）即可开吃',
     ],
@@ -2888,7 +2888,7 @@ export const INITIAL_RESTAURANTS: RestaurantSpot[] = [
   {
     id: 'rest-5',
     dishId: 'sd-4',
-    name: '轻光 Bistro 温暖轻食',
+    name: '轻光温暖轻食馆',
     distance: '1.3km',
     rating: 4.7,
     pricePerPerson: 52,
@@ -2947,7 +2947,7 @@ export const INITIAL_POSTS: CommunityPost[] = [
     isFollowed: false,
     city: '上海',
     title: '减脂期第 14 天！告别水煮鸡胸太幸福了',
-    content: '用首页的「减脂·一日食谱」自动配餐，今天中午香煎黑椒鸡胸配杂粮饭，盖盖焖 2 分钟真的爆汁不柴，全天刚好 1520 kcal！',
+    content: '用首页的「减脂·一日食谱」自动配餐，今天中午香煎黑椒鸡胸配杂粮饭，盖盖焖 2 分钟真的爆汁不柴，全天刚好 1520 千卡！',
     art: 'chicken-grain-bowl',
     tags: ['#减脂打卡', '#一日食谱', '#高蛋白'],
     recipeId: 'r-chicken-grain-bowl',
@@ -3355,10 +3355,10 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🌶️',
     color: '#EF4444',
     options: [
-      { label: '微辣', amount: '半小勺（约2g）', spoons: 1, spoonType: 'tsp', gramHint: '约2g', desc: '微微提香，不太能吃辣也友好' },
-      { label: '中辣', amount: '1小勺（约4g）', spoons: 2, spoonType: 'tsp', gramHint: '约4g', desc: '家常过瘾，香辣开胃' },
-      { label: '特辣', amount: '1大勺（约8g）', spoons: 3, spoonType: 'tbsp', gramHint: '约8g', desc: '酣畅淋漓，重口解馋' },
-      { label: '爆辣', amount: '1.5大勺（约12g）', spoons: 4, spoonType: 'tbsp', gramHint: '约12g', desc: '川渝风味警告，配冰饮食用' },
+      { label: '微辣', amount: '半小勺（约2g）', spoons: 0.5, spoonType: 'tsp', gramHint: '约2g', desc: '微微提香，不太能吃辣也友好' },
+      { label: '中辣', amount: '1小勺（约4g）', spoons: 1, spoonType: 'tsp', gramHint: '约4g', desc: '家常过瘾，香辣开胃' },
+      { label: '特辣', amount: '1大勺（约8g）', spoons: 1, spoonType: 'tbsp', gramHint: '约8g', desc: '酣畅淋漓，重口解馋' },
+      { label: '爆辣', amount: '1.5大勺（约12g）', spoons: 1.5, spoonType: 'tbsp', gramHint: '约12g', desc: '川渝风味警告，配冰饮食用' },
     ],
   },
   {
@@ -3367,9 +3367,9 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🧂',
     color: '#94A3B8',
     options: [
-      { label: '清淡', amount: '半小勺（约1.5g）', spoons: 1, spoonType: 'tsp', gramHint: '约1.5g', desc: '突出食材原味，适合减脂或宝宝' },
-      { label: '适中', amount: '1小勺（约3g）', spoons: 2, spoonType: 'tsp', gramHint: '约3g', desc: '经典家常咸鲜，最稳妥不踩雷' },
-      { label: '浓郁', amount: '1.5小勺（约4.5g）', spoons: 3, spoonType: 'tsp', gramHint: '约4.5g', desc: '下饭重口，配白米饭超香' },
+      { label: '清淡', amount: '半小勺（约1.5g）', spoons: 0.5, spoonType: 'tsp', gramHint: '约1.5g', desc: '突出食材原味，适合减脂或宝宝' },
+      { label: '适中', amount: '1小勺（约3g）', spoons: 1, spoonType: 'tsp', gramHint: '约3g', desc: '经典家常咸鲜，最稳妥不踩雷' },
+      { label: '浓郁', amount: '1.5小勺（约4.5g）', spoons: 1.5, spoonType: 'tsp', gramHint: '约4.5g', desc: '下饭重口，配白米饭超香' },
     ],
   },
   {
@@ -3378,9 +3378,9 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🫙',
     color: '#92400E',
     options: [
-      { label: '提鲜', amount: '半大勺（约5ml）', spoons: 1, spoonType: 'tbsp', gramHint: '约5ml', desc: '轻度增鲜不抢色' },
-      { label: '家常', amount: '1大勺（约10ml）', spoons: 2, spoonType: 'tbsp', gramHint: '约10ml', desc: '标准炒菜鲜味，咸香平衡' },
-      { label: '酱香', amount: '2大勺（约20ml）', spoons: 3, spoonType: 'tbsp', gramHint: '约20ml', desc: '适合焖炖肉菜，浓郁挂汁' },
+      { label: '提鲜', amount: '半大勺（约7.5ml）', spoons: 0.5, spoonType: 'tbsp', gramHint: '约7.5ml', desc: '轻度增鲜不抢色（1大勺=15ml）' },
+      { label: '家常', amount: '1大勺（约15ml）', spoons: 1, spoonType: 'tbsp', gramHint: '约15ml', desc: '标准炒菜鲜味，咸香平衡' },
+      { label: '酱香', amount: '2大勺（约30ml）', spoons: 2, spoonType: 'tbsp', gramHint: '约30ml', desc: '适合焖炖肉菜，浓郁挂汁' },
     ],
   },
   {
@@ -3389,8 +3389,8 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🧴',
     color: '#78350F',
     options: [
-      { label: '轻鲜', amount: '半大勺（约6g）', spoons: 1, spoonType: 'tbsp', gramHint: '约6g', desc: '清炒绿叶菜半勺提鲜' },
-      { label: '浓鲜', amount: '1大勺（约12g）', spoons: 2, spoonType: 'tbsp', gramHint: '约12g', desc: '西兰花/菌菇最佳拍档' },
+      { label: '轻鲜', amount: '半大勺（约6g）', spoons: 0.5, spoonType: 'tbsp', gramHint: '约6g', desc: '清炒绿叶菜半勺提鲜' },
+      { label: '浓鲜', amount: '1大勺（约12g）', spoons: 1, spoonType: 'tbsp', gramHint: '约12g', desc: '西兰花/菌菇最佳拍档' },
     ],
   },
   {
@@ -3399,9 +3399,9 @@ export const SEASONING_PRESETS: Array<{
     emoji: '🍬',
     color: '#F59E0B',
     options: [
-      { label: '和味', amount: '半小勺（约2g）', spoons: 1, spoonType: 'tsp', gramHint: '约2g', desc: '中和番茄酸味，吃不出甜但更鲜' },
-      { label: '微甜', amount: '1小勺（约5g）', spoons: 2, spoonType: 'tsp', gramHint: '约5g', desc: '温柔酸甜口感' },
-      { label: '糖醋', amount: '1.5大勺（约15g）', spoons: 3, spoonType: 'tbsp', gramHint: '约15g', desc: '糖醋/甜口菜肴专用' },
+      { label: '和味', amount: '半小勺（约2g）', spoons: 0.5, spoonType: 'tsp', gramHint: '约2g', desc: '中和番茄酸味，吃不出甜但更鲜' },
+      { label: '微甜', amount: '1小勺（约5g）', spoons: 1, spoonType: 'tsp', gramHint: '约5g', desc: '温柔酸甜口感' },
+      { label: '糖醋', amount: '1.5大勺（约15g）', spoons: 1.5, spoonType: 'tbsp', gramHint: '约15g', desc: '糖醋/甜口菜肴专用' },
     ],
   },
   {
@@ -3410,8 +3410,8 @@ export const SEASONING_PRESETS: Array<{
     emoji: '⚫',
     color: '#475569',
     options: [
-      { label: '轻香', amount: '半小勺（约1.5g）', spoons: 1, spoonType: 'tsp', gramHint: '约1.5g', desc: '去腥点缀，清新微辛' },
-      { label: '浓郁', amount: '1小勺（约3g）', spoons: 2, spoonType: 'tsp', gramHint: '约3g', desc: '煎鸡胸/牛排经典风味' },
+      { label: '轻香', amount: '半小勺（约1.5g）', spoons: 0.5, spoonType: 'tsp', gramHint: '约1.5g', desc: '去腥点缀，清新微辛' },
+      { label: '浓郁', amount: '1小勺（约3g）', spoons: 1, spoonType: 'tsp', gramHint: '约3g', desc: '煎鸡胸/牛排经典风味' },
     ],
   },
 ];

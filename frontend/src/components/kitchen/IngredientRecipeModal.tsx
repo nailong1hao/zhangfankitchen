@@ -12,6 +12,7 @@ import {
   Star,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { FoodArt } from '../FoodArt';
 import { SubPageHeader } from '../common/SubPageHeader';
 import type { IngredientCategory } from '../../types';
@@ -93,15 +94,20 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
   const displayHint = nutritionHint ?? catalogItem?.nutritionHint ?? '家常百搭好食材，营养新鲜';
   const isFruit = displayCategory === '水果';
 
+  const dialogRef = useDialogAccessibility<HTMLDivElement>({
+    open: true,
+    onClose,
+  });
+
   const handleQuickAddFridge = () => {
     if (fridgeEntry) {
       const daysLabel =
-        fridgeEntry.remainingDays <= 0 ? '今日到期' : `预计保鲜 ${fridgeEntry.remainingDays} 天`;
+        fridgeEntry.remainingDays <= 0 ? '今日到期/已过期' : `预计保鲜 ${fridgeEntry.remainingDays} 天`;
       showToast(`冰箱已有「${fridgeEntry.name}」（${daysLabel}）`, 'info');
       return;
     }
     const defaultDays = catalogItem?.defaultShelfDays ?? 7;
-    addFridgeItem({
+    void addFridgeItem({
       ingredientId: catalogItem?.id,
       name: ingredientName,
       category: displayCategory,
@@ -109,15 +115,23 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
       remainingDays:
         displayCategory === '调料' ? defaultDays : Math.min(30, Math.max(1, defaultDays)),
       inputType: displayCategory === '调料' ? 'seasoning' : 'fresh',
-    });
+    }).catch(() => {});
   };
 
   return (
     <div
-      role="dialog"
-      aria-label={`「${ingredientName}」可做菜谱`}
-      className="absolute inset-0 z-50 flex flex-col bg-[#FAFAF6] animate-zf-fade overflow-hidden"
+      className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
+      onClick={onClose}
     >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`「${ingredientName}」可做菜谱`}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white flex flex-col bg-[#FAFAF6] animate-zf-pop overflow-hidden shadow-2xl outline-none overscroll-contain"
+      >
       {/* 统一二级页顶栏（单一标准 ChevronLeft 返回箭头） */}
       <SubPageHeader
         title={`「${ingredientName}」可做菜谱`}
@@ -176,13 +190,16 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                toggleBasketItem(ingredientName);
-                showToast(
-                  inBasket
-                    ? `已将「${ingredientName}」移出菜篮子`
-                    : `已将「${ingredientName}」加入菜篮子`,
-                  'success'
-                );
+                void toggleBasketItem(ingredientName)
+                  .then(() => {
+                    showToast(
+                      inBasket
+                        ? `已将「${ingredientName}」移出菜篮子`
+                        : `已将「${ingredientName}」加入菜篮子`,
+                      'success'
+                    );
+                  })
+                  .catch(() => {});
               }}
               className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-full text-[12px] font-semibold cursor-pointer transition-colors ${
                 inBasket
@@ -234,11 +251,8 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
               </div>
               <div className="space-y-1">
                 <div className="text-[14px] font-bold text-[#42483F]">
-                  暂未找到包含「{ingredientName}」的内置菜谱
+                  暂未找到包含「{ingredientName}」的菜谱
                 </div>
-                <p className="text-[11.5px] text-[#8A9185] leading-relaxed">
-                  可以把「{ingredientName}」先加入菜篮子去实验厨房搭配，或直接让小厨 AI 现场定制做法。
-                </p>
               </div>
               <div className="flex items-center justify-center gap-2 pt-1">
                 <button
@@ -250,10 +264,10 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                       initialPrompt: `家里有${ingredientName}，请帮我推荐一道简单好吃的家常做法！`,
                     });
                   }}
-                  className="px-4 py-2 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-[#5B7350] hover:bg-[#4B6141] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>问小厨 AI 怎么做</span>
+                  <span>问小厨怎么做</span>
                 </button>
                 <button
                   type="button"
@@ -296,7 +310,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                         <button
                           type="button"
                           aria-label="点赞食谱"
-                          onClick={() => toggleLike('recipes', recipe.id)}
+                          onClick={() => void toggleLike('recipes', recipe.id).catch(() => {})}
                           className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                             liked ? 'bg-[#FDF0EA] text-[#E99A68]' : 'bg-[#FAFAF6] text-[#8A9185]'
                           }`}
@@ -306,7 +320,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                         <button
                           type="button"
                           aria-label="收藏食谱"
-                          onClick={() => toggleFavorite('recipes', recipe.id)}
+                          onClick={() => void toggleFavorite('recipes', recipe.id).catch(() => {})}
                           className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                             faved ? 'bg-[#E8EFE3] text-[#5B7350]' : 'bg-[#FAFAF6] text-[#8A9185]'
                           }`}
@@ -323,7 +337,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
                         <Clock className="w-3 h-3 text-[#91A982]" /> {recipe.cookTime}分钟
                       </span>
                       <span className="inline-flex items-center gap-0.5">
-                        <Flame className="w-3 h-3 text-[#E99A68]" /> {recipe.calories} kcal
+                        <Flame className="w-3 h-3 text-[#E99A68]" /> {recipe.calories} 千卡
                       </span>
                       <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8EFE3] text-[#5B7350]">
                         冰箱已有 {match.matched.length}/{match.totalMain}
@@ -359,6 +373,7 @@ export const IngredientRecipeModal: React.FC<IngredientRecipeModalProps> = ({
           </span>
           <ChevronRight className="w-4 h-4" />
         </button>
+      </div>
       </div>
     </div>
   );

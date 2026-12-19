@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -41,7 +41,8 @@ interface RawProvinceDef {
   cities: RawCityTuple[];
 }
 
-const RECENT_CITIES_KEY = 'zhangfan_recent_cities_v1';
+const RECENT_CITIES_KEY_PREFIX = 'zhangfan_recent_cities_v1';
+const DEFAULT_RECENT_CITIES = ['北京', '杭州', '成都'];
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
 const HOT_CITIES = [
@@ -453,10 +454,17 @@ const PROVINCE_GROUPS: ProvinceGroup[] = RAW_PROVINCES.map((p) => ({
 
 const ALL_CITIES: CityEntry[] = PROVINCE_GROUPS.flatMap((g) => g.cities);
 
-function loadRecentCities(): string[] {
+function getRecentCitiesStorageKey(userId?: string | null): string | null {
+  const clean = userId?.trim();
+  return clean ? `${RECENT_CITIES_KEY_PREFIX}:${clean}` : null;
+}
+
+function loadRecentCities(userId?: string | null): string[] {
+  const key = getRecentCitiesStorageKey(userId);
+  if (!key) return DEFAULT_RECENT_CITIES;
   try {
-    const raw = localStorage.getItem(RECENT_CITIES_KEY);
-    if (!raw) return ['北京', '杭州', '成都'];
+    const raw = localStorage.getItem(key);
+    if (!raw) return DEFAULT_RECENT_CITIES;
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
       return parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).slice(0, 5);
@@ -464,27 +472,35 @@ function loadRecentCities(): string[] {
   } catch {
     // ignore storage errors
   }
-  return ['北京', '杭州', '成都'];
+  return DEFAULT_RECENT_CITIES;
 }
 
-function saveRecentCity(city: string): string[] {
-  const prev = loadRecentCities();
+function saveRecentCity(userId: string | null | undefined, city: string): string[] {
+  const prev = loadRecentCities(userId);
   const next = [city, ...prev.filter((c) => c !== city)].slice(0, 5);
-  try {
-    localStorage.setItem(RECENT_CITIES_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage errors
+  const key = getRecentCitiesStorageKey(userId);
+  if (key) {
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
   }
   return next;
 }
 
 export const CityPickerPage: React.FC = () => {
-  const { profile, updateProfile, goBack, showToast } = useApp();
+  const { authUser, profile, updateProfile, goBack, showToast } = useApp();
 
   const [query, setQuery] = useState('');
   const [browseMode, setBrowseMode] = useState<'province' | 'pinyin'>('province');
   const [activeLetter, setActiveLetter] = useState<string | null>(null);
-  const [recentCities, setRecentCities] = useState<string[]>(loadRecentCities);
+  const [recentCities, setRecentCities] = useState<string[]>(() => loadRecentCities(authUser?.id));
+  const [savingCity, setSavingCity] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRecentCities(loadRecentCities(authUser?.id));
+  }, [authUser?.id]);
 
   const currentProvince = useMemo(() => {
     const matched = PROVINCE_GROUPS.find((g) =>
@@ -554,12 +570,20 @@ export const CityPickerPage: React.FC = () => {
     return map;
   }, []);
 
-  const handleSelectCity = (shortName: string) => {
+  const handleSelectCity = async (shortName: string) => {
+    if (savingCity) return;
     const clean = shortName.replace(/(特别行政区|市)$/, '') || shortName;
-    updateProfile({ city: clean });
-    setRecentCities(saveRecentCity(clean));
-    showToast(`已切换城市至「${clean}」，同步更新时令与美食推荐`, 'success');
-    goBack();
+    setSavingCity(clean);
+    try {
+      await updateProfile({ city: clean });
+      setRecentCities(saveRecentCity(authUser?.id, clean));
+      showToast(`已切换城市至「${clean}」，同步更新时令与美食推荐`, 'success');
+      goBack();
+    } catch {
+      // AppContext 已提示错误并回滚原城市，留在当前页便于重试
+    } finally {
+      setSavingCity(null);
+    }
   };
 
   const handleJumpToLetter = (letter: string) => {
@@ -669,7 +693,7 @@ export const CityPickerPage: React.FC = () => {
                   : 'text-[#687063] hover:text-[#42483F]'
               }`}
             >
-              按拼音 A–Z 浏览
+              按拼音首字母浏览
             </button>
           </div>
         )}
@@ -722,7 +746,6 @@ export const CityPickerPage: React.FC = () => {
                     <Flame className="w-3.5 h-3.5 text-[#E99A68]" />
                     <span>热门美食城市</span>
                   </span>
-                  <span className="text-[11px]">点击即刻切换</span>
                 </div>
                 <div className="grid grid-cols-4 gap-2">
                   {HOT_CITIES.map((city) => {
@@ -808,7 +831,6 @@ export const CityPickerPage: React.FC = () => {
             <section aria-label="按省级行政区浏览" className="space-y-2">
               <div className="flex items-center justify-between text-[12px] text-[#7A8375]">
                 <span>全国 34 个省级行政区</span>
-                <span>直辖市与特区可直接选</span>
               </div>
 
               <div className="space-y-2">

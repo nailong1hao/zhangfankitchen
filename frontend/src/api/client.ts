@@ -1,4 +1,5 @@
 import type {
+  AndroidReleaseInfo,
   AuthUser,
   CartItem,
   Challenge,
@@ -15,11 +16,10 @@ import type {
   FitnessGoalType,
   FoodArtKind,
   FridgeItem,
-  HomeFilterTag,
+  FridgeItemPatch,
   HydratedAppState,
   Ingredient,
   IngredientCategory,
-  MoodTagItem,
   OrderItem,
   PostComment,
   RestaurantSpot,
@@ -80,6 +80,15 @@ function buildUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
 }
 
+/**
+ * 对外导出的接口地址拼接工具：统一复用 VITE_API_BASE_URL 前缀，
+ * 供 TTS 音频、视频流等不走 request() 的直连地址使用（APK / 跨域部署时不会落到本地相对路径）。
+ */
+export function buildApiUrl(path: string): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return buildUrl(normalized);
+}
+
 async function parseErrorMessage(res: Response): Promise<string> {
   try {
     const data = (await res.json()) as { error?: string; message?: string };
@@ -113,8 +122,12 @@ async function request<T>(
   });
 
   if (res.status === 401 && !options.skipAuth) {
-    clearAuthToken();
-    unauthorizedCallback?.();
+    // 仅当本地 token 仍等于本次发起请求时的 token 时才执行清理与登出回调，
+    // 避免旧账号在途慢请求返回 401 时误踢刚登录的新账号。
+    if (token && getAuthToken() === token) {
+      clearAuthToken();
+      unauthorizedCallback?.();
+    }
     const msg = await parseErrorMessage(res);
     throw new ApiError(401, msg);
   }
@@ -232,7 +245,7 @@ export const apiClient = {
     });
   },
 
-  updateFridgeItem(id: string, patch: Partial<FridgeItem>): Promise<{ item?: FridgeItem }> {
+  updateFridgeItem(id: string, patch: FridgeItemPatch): Promise<{ item?: FridgeItem }> {
     return request<{ item?: FridgeItem }>(`/api/fridge/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: patch,
@@ -259,33 +272,7 @@ export const apiClient = {
     });
   },
 
-  // 标签与健身食谱计划与打卡
-  addMoodTag(payload: MoodTagItem): Promise<{ tag?: MoodTagItem }> {
-    return request<{ tag?: MoodTagItem }>('/api/mood-tags', {
-      method: 'POST',
-      body: payload,
-    });
-  },
-
-  deleteMoodTag(id: string): Promise<{ ok?: boolean }> {
-    return request<{ ok?: boolean }>(`/api/mood-tags/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-  },
-
-  addFilterTag(payload: HomeFilterTag): Promise<{ tag?: HomeFilterTag }> {
-    return request<{ tag?: HomeFilterTag }>('/api/filter-tags', {
-      method: 'POST',
-      body: payload,
-    });
-  },
-
-  deleteFilterTag(id: string): Promise<{ ok?: boolean }> {
-    return request<{ ok?: boolean }>(`/api/filter-tags/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-  },
-
+  // 健身食谱计划与打卡
   putMealPlans(payload: {
     activeMealPlans: Record<FitnessGoalType, DailyMealPlan>;
     savedMealPlanRecords: Record<string, DailyMealPlan>;
@@ -339,13 +326,6 @@ export const apiClient = {
     return request<{ challenge?: Challenge }>('/api/challenges', {
       method: 'POST',
       body: payload,
-    });
-  },
-
-  joinChallenge(id: string): Promise<{ challenge?: Challenge }> {
-    return request<{ challenge?: Challenge }>(`/api/challenges/${encodeURIComponent(id)}/join`, {
-      method: 'POST',
-      body: {},
     });
   },
 
@@ -525,6 +505,13 @@ export const apiClient = {
     });
   },
 
+  // 原生 Android APK 自动更新查询
+  getAndroidRelease(): Promise<AndroidReleaseInfo> {
+    return request<AndroidReleaseInfo>('/api/app/android-release', {
+      skipAuth: true,
+    });
+  },
+
   // 系统数据库状态与导出重置
   getDbStats(): Promise<SqliteDbStatus> {
     return request<SqliteDbStatus>('/api/system/db-stats');
@@ -537,8 +524,10 @@ export const apiClient = {
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     });
     if (res.status === 401) {
-      clearAuthToken();
-      unauthorizedCallback?.();
+      if (token && getAuthToken() === token) {
+        clearAuthToken();
+        unauthorizedCallback?.();
+      }
       throw new ApiError(401, await parseErrorMessage(res));
     }
     if (!res.ok) {

@@ -446,4 +446,13 @@ CREATE TABLE IF NOT EXISTS direct_messages (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_direct_messages_user_peer ON direct_messages(user_id, peer_name, sort_order);
+
+CREATE TABLE IF NOT EXISTS user_follows (
+  user_id TEXT NOT NULL,
+  target_author_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, target_author_id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_user_follows_user ON user_follows(user_id);
 `;

@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   BookOpen,
   Camera,
-  Check,
   ChevronDown,
   ChevronUp,
   Mic,
@@ -15,7 +14,6 @@ import {
   ScanBarcode,
   Search,
   Send,
-  ShoppingBasket,
   Sparkles,
   Trash2,
   X,
@@ -83,17 +81,25 @@ function getDaysAgoIsoDate(daysAgo: number): string {
   return formatLocalIsoDate(d);
 }
 
+// 剩余天数允许为 0：0 表示今天到期或已过期，界面按“今天到期/已过期”展示，不能再被抬成 1 天
 function computeRemainingDaysFromProdDate(prodDateStr: string, shelfLifeDays: number): number {
-  if (!prodDateStr) return Math.max(1, shelfLifeDays);
+  if (!prodDateStr) return Math.max(0, shelfLifeDays);
   const parts = prodDateStr.split('-').map((n) => Number(n));
   if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
-    return Math.max(1, shelfLifeDays);
+    return Math.max(0, shelfLifeDays);
   }
   const prod = new Date(parts[0], parts[1] - 1, parts[2]);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const passed = Math.max(0, Math.floor((today.getTime() - prod.getTime()) / (1000 * 3600 * 24)));
-  return Math.max(1, shelfLifeDays - passed);
+  return Math.max(0, shelfLifeDays - passed);
+}
+
+// 剩余天数为 0 时统一显示为“今日到期/已过期”（存储层只保留到 0，无法区分具体过期多久）
+const EXPIRED_DAYS_LABEL = '今日到期/已过期';
+
+function formatRemainingDaysText(days: number): string {
+  return days <= 0 ? EXPIRED_DAYS_LABEL : `${days} 天`;
 }
 
 // Web Speech API 轻量类型声明
@@ -207,11 +213,11 @@ const SCAN_AND_PHOTO_PRESETS: Array<{
   },
 ];
 
-function chineseNumToText(raw: string): string {
-  const trimmed = raw.trim();
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
-  if (trimmed === '半') return '半';
-  const map: Record<string, number> = {
+// 中文数字转阿拉伯数字：支持“十”“十二”“二十”“三十五”“一百”“一百零五”“两百二”等常见说法（最大到千位）
+function parseChineseInteger(text: string): number | null {
+  const digitMap: Record<string, number> = {
+    零: 0,
+    〇: 0,
     一: 1,
     二: 2,
     两: 2,
@@ -223,13 +229,48 @@ function chineseNumToText(raw: string): string {
     七: 7,
     八: 8,
     九: 9,
-    十: 10,
   };
-  if (trimmed in map) return String(map[trimmed]);
-  if (trimmed.startsWith('十') && trimmed.length === 2 && trimmed[1] in map) {
-    return String(10 + map[trimmed[1]]);
+  const unitMap: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
+  if (!text || !/^[零〇一二两俩三四五六七八九十百千]+$/.test(text)) return null;
+  let total = 0;
+  let current = 0;
+  let lastUnit = 0;
+  for (const ch of text) {
+    if (ch in digitMap) {
+      current = digitMap[ch];
+      continue;
+    }
+    const unit = unitMap[ch];
+    // “十二”这种省略了前导“一”的说法
+    total += (current === 0 ? 1 : current) * unit;
+    current = 0;
+    lastUnit = unit;
   }
+  if (current > 0) {
+    // “两百二”= 220、“一千五”= 1500：末尾单个数字跟在百/千后面时按下一级单位算
+    const isTrailingAbbrev = lastUnit >= 100 && !/[零〇]/.test(text) && /[百千][一二两俩三四五六七八九]$/.test(text);
+    total += isTrailingAbbrev ? current * (lastUnit / 10) : current;
+  }
+  return total;
+}
+
+function chineseNumToText(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
+  if (trimmed === '半') return '半';
+  const parsed = parseChineseInteger(trimmed);
+  if (parsed !== null) return String(parsed);
   return trimmed;
+}
+
+// 识别“放四天”“存10天”“保质期三十天”这类天数说法
+const VOICE_DAYS_PATTERN =
+  /(?:放|存|保质期|保鲜)\s*(?:个)?\s*(\d+|[零〇一二两俩三四五六七八九十百千]+)\s*天/;
+
+function parseVoiceDays(numText: string): number | null {
+  const parsedNum = Number(chineseNumToText(numText));
+  if (Number.isNaN(parsedNum) || parsedNum <= 0) return null;
+  return Math.min(365, Math.max(1, Math.round(parsedNum)));
 }
 
 function normalizeSpokenUnit(rawUnit: string): string {
@@ -259,6 +300,15 @@ function parseVoiceTranscriptToDrafts(
 
   if (!cleanedSentence) return [];
 
+  // 整句级别的天数：如“雪梨和无花果放四天”，“放四天”应作用于所有食材。
+  // 只有整句恰好出现一处天数说法时才作为默认值，多处时各段用各自的天数。
+  const globalDaysMatches = cleanedSentence.match(new RegExp(VOICE_DAYS_PATTERN.source, 'g')) ?? [];
+  let sentenceDefaultDays: number | null = null;
+  if (globalDaysMatches.length === 1) {
+    const single = globalDaysMatches[0].match(VOICE_DAYS_PATTERN);
+    if (single) sentenceDefaultDays = parseVoiceDays(single[1]);
+  }
+
   const segments = cleanedSentence
     .split(/(?:[，,、。；;\n]+|以及|还有|再加|加上|和|跟)/g)
     .map((s) => s.trim())
@@ -273,18 +323,18 @@ function parseVoiceTranscriptToDrafts(
       .trim();
 
     let explicitDays: number | null = null;
-    const daysMatch = working.match(/(?:放|存|保质期|保鲜)\s*(\d+|[一二两三四五六七八九十]+)\s*天/);
+    const daysMatch = working.match(VOICE_DAYS_PATTERN);
     if (daysMatch) {
-      const parsedNum = Number(chineseNumToText(daysMatch[1]));
-      if (!Number.isNaN(parsedNum) && parsedNum > 0) {
-        explicitDays = Math.min(365, Math.max(1, Math.round(parsedNum)));
-      }
+      explicitDays = parseVoiceDays(daysMatch[1]);
       working = working.replace(daysMatch[0], '').trim();
+    }
+    if (explicitDays === null) {
+      explicitDays = sentenceDefaultDays;
     }
 
     let unitTag: string | undefined;
     const qtyMatch = working.match(
-      /(\d+(?:\.\d+)?|[一二两俩三四五六七八九十半]+)\s*(份|个|颗|只|朵|根|把|块|盒|袋|包|瓶|斤|克|g|G|条|罐)/
+      /(\d+(?:\.\d+)?|[一二两俩三四五六七八九十百半]+)\s*(份|个|颗|只|朵|根|把|块|盒|袋|包|瓶|斤|克|g|G|条|罐)/
     );
     if (qtyMatch) {
       const countStr = chineseNumToText(qtyMatch[1]);
@@ -406,11 +456,18 @@ export const IngredientsPage: React.FC = () => {
   // 语音识别状态
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const simVoiceTimerRef = useRef<number | null>(null);
+  const simPhotoTimerRef = useRef<number | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [voiceStatusText, setVoiceStatusText] = useState('');
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceDrafts, setVoiceDrafts] = useState<ParsedVoiceDraft[]>([]);
   const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
+
+  // 提交态防重复点击与失败保留表单
+  const [savingQuick, setSavingQuick] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [savingAdd, setSavingAdd] = useState(false);
+  const [savingCustom, setSavingCustom] = useState(false);
 
   // 食材大全：自定义添加食材弹窗
   const [showCustomModal, setShowCustomModal] = useState(false);
@@ -424,15 +481,25 @@ export const IngredientsPage: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      if (rec) {
+        // 卸载时先解绑回调再停止，避免 onend/onresult 在组件卸载后继续改状态
+        rec.onstart = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
         try {
-          recognitionRef.current.stop();
+          rec.stop();
         } catch {
           // 忽略
         }
       }
       if (simVoiceTimerRef.current) {
         window.clearTimeout(simVoiceTimerRef.current);
+      }
+      if (simPhotoTimerRef.current) {
+        window.clearTimeout(simPhotoTimerRef.current);
       }
       if (basketBounceTimerRef.current) {
         window.clearTimeout(basketBounceTimerRef.current);
@@ -480,13 +547,17 @@ export const IngredientsPage: React.FC = () => {
     basketBounceTimerRef.current = window.setTimeout(() => setBasketBouncing(false), 380);
   };
 
-  const handleToggleBasketWithFeedback = (name: string) => {
+  const handleToggleBasketWithFeedback = async (name: string) => {
     const alreadyIn = basketNames.includes(name);
-    toggleBasketItem(name);
-    if (!alreadyIn) {
-      triggerBasketBounce();
+    try {
+      await toggleBasketItem(name);
+      if (!alreadyIn) {
+        triggerBasketBounce();
+      }
+      showToast(alreadyIn ? `已移出菜篮子：${name}` : `已加入菜篮子：${name}`, 'success');
+    } catch {
+      // 错误提示已在 AppContext 内统一弹出
     }
-    showToast(alreadyIn ? `已移出菜篮子：${name}` : `已加入菜篮子：${name}`, 'success');
   };
 
   const expiringItems = useMemo(
@@ -576,8 +647,9 @@ export const IngredientsPage: React.FC = () => {
   };
 
   // 底部 AI 对话式快捷录入提交（一键解析多食材与水果自动归类）
-  const handleQuickDialogSubmit = (e: React.FormEvent) => {
+  const handleQuickDialogSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingQuick) return;
     const clean = quickDialogText.trim();
     if (!clean) return;
     const drafts = parseVoiceTranscriptToDrafts(clean, ingredients);
@@ -585,23 +657,41 @@ export const IngredientsPage: React.FC = () => {
       showToast('未识别到具体食材名，试试输入“苹果2个、番茄3个”', 'warning');
       return;
     }
-    drafts.forEach((draft) => {
-      const matchedCatalog = ingredients.find((i) => i.name === draft.name);
-      addFridgeItem({
-        ingredientId: matchedCatalog?.id,
-        name: draft.name,
-        category: draft.category,
-        emoji: matchedCatalog?.emoji ?? draft.emoji,
-        quantity: draft.unitTag,
-        remainingDays: Math.max(1, draft.remainingDays),
-        inputType: draft.inputType,
-        productionDate: draft.inputType === 'seasoning' ? getTodayIsoDate() : undefined,
-        shelfLifeDays: draft.inputType === 'seasoning' ? Math.max(30, draft.remainingDays) : undefined,
-      });
-    });
-    const summary = drafts.map((d) => `${d.emoji}${d.name}(${d.category})`).join('、');
-    showToast(`已智能归类录入：${summary}`, 'success');
-    setQuickDialogText('');
+    setSavingQuick(true);
+    try {
+      const settled = await Promise.allSettled(
+        drafts.map((draft) => {
+          const matchedCatalog = ingredients.find((i) => i.name === draft.name);
+          return addFridgeItem({
+            ingredientId: matchedCatalog?.id,
+            name: draft.name,
+            category: draft.category,
+            emoji: matchedCatalog?.emoji ?? draft.emoji,
+            quantity: draft.unitTag,
+            remainingDays: Math.max(1, draft.remainingDays),
+            inputType: draft.inputType,
+            productionDate: draft.inputType === 'seasoning' ? getTodayIsoDate() : undefined,
+            shelfLifeDays:
+              draft.inputType === 'seasoning' ? Math.max(30, draft.remainingDays) : undefined,
+          });
+        })
+      );
+      const succeeded = drafts.filter((_, idx) => settled[idx].status === 'fulfilled');
+      if (succeeded.length === drafts.length) {
+        const summary = succeeded.map((d) => `${d.emoji}${d.name}(${d.category})`).join('、');
+        showToast(`已智能归类录入：${summary}`, 'success');
+        setQuickDialogText('');
+      } else if (succeeded.length > 0) {
+        const failedNames = drafts
+          .filter((_, idx) => settled[idx].status === 'rejected')
+          .map((d) => d.name)
+          .join('、');
+        setQuickDialogText(failedNames);
+        showToast(`已存入 ${succeeded.length} 样，以下未成功：${failedNames}`, 'warning');
+      }
+    } finally {
+      setSavingQuick(false);
+    }
   };
 
   // 打开编辑弹窗（保质期滑动条）
@@ -609,7 +699,7 @@ export const IngredientsPage: React.FC = () => {
     setEditingItem(item);
     const isLongSeasoning = item.inputType === 'seasoning' || item.remainingDays > 30;
     setEditUseDateMode(isLongSeasoning);
-    setEditDays(Math.min(30, Math.max(1, item.remainingDays || 1)));
+    setEditDays(Math.min(30, Math.max(0, item.remainingDays ?? 1)));
     setEditProdDate(item.productionDate || getTodayIsoDate());
     setEditShelfLife(item.shelfLifeDays || Math.max(30, item.remainingDays || 180));
     setEditUnitTag(item.quantity ?? '');
@@ -621,27 +711,44 @@ export const IngredientsPage: React.FC = () => {
     [editProdDate, editShelfLife]
   );
 
-  const handleSaveEdit = () => {
-    if (!editingItem) return;
+  const handleSaveEdit = async () => {
+    if (!editingItem || savingEdit) return;
     const nextDays = editUseDateMode ? computedEditSeasoningDays : Math.max(0, editDays);
-    updateFridgeItem(editingItem.id, {
-      remainingDays: nextDays,
-      inputType: editUseDateMode ? 'seasoning' : 'fresh',
-      productionDate: editUseDateMode ? editProdDate : undefined,
-      shelfLifeDays: editUseDateMode ? editShelfLife : undefined,
-      quantity: editUnitTag.trim() || undefined,
-    });
-    setEditingItem(null);
+    const trimmedQuantity = editUnitTag.trim();
+    setSavingEdit(true);
+    try {
+      await updateFridgeItem(editingItem.id, {
+        remainingDays: nextDays,
+        inputType: editUseDateMode ? 'seasoning' : 'fresh',
+        productionDate: editUseDateMode ? editProdDate : null,
+        shelfLifeDays: editUseDateMode ? editShelfLife : null,
+        quantity: trimmedQuantity ? trimmedQuantity : null,
+      });
+      setEditingItem(null);
+    } catch {
+      // 保留编辑抽屉，便于重试
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
-  const stopVoiceCapture = () => {
-    if (recognitionRef.current) {
+  // keepPendingResult=true 仅用于用户主动点“停止收音”：保留回调，让已识别的文字在 onend 时照常解析。
+  // 其余场景（关闭/重开弹窗、点例句）先解绑回调再 stop，防止旧识别的迟到回调覆盖新状态。
+  const stopVoiceCapture = (keepPendingResult = false) => {
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    if (rec) {
+      if (!keepPendingResult) {
+        rec.onstart = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+      }
       try {
-        recognitionRef.current.stop();
+        rec.stop();
       } catch {
         // 忽略
       }
-      recognitionRef.current = null;
     }
     if (simVoiceTimerRef.current) {
       window.clearTimeout(simVoiceTimerRef.current);
@@ -652,11 +759,20 @@ export const IngredientsPage: React.FC = () => {
 
   const closeAddModal = () => {
     stopVoiceCapture();
+    if (simPhotoTimerRef.current) {
+      window.clearTimeout(simPhotoTimerRef.current);
+      simPhotoTimerRef.current = null;
+    }
+    setSimulatingMode(null);
     setShowAddModal(false);
   };
 
   const openAddModal = (initialTab: 'voice' | 'photo' | 'scan' = 'voice') => {
     stopVoiceCapture();
+    if (simPhotoTimerRef.current) {
+      window.clearTimeout(simPhotoTimerRef.current);
+      simPhotoTimerRef.current = null;
+    }
     setEntryTab(initialTab);
     setAddName('');
     setAddCategory('鲜蔬');
@@ -720,7 +836,7 @@ export const IngredientsPage: React.FC = () => {
 
   const handleStartVoiceCapture = () => {
     if (isListening) {
-      stopVoiceCapture();
+      stopVoiceCapture(true);
       setVoiceStatusText('已停止收音');
       return;
     }
@@ -761,14 +877,19 @@ export const IngredientsPage: React.FC = () => {
       };
 
       recognition.onerror = () => {
+        // 只处理当前这一次识别；旧实例的迟到回调不能清掉新实例
+        if (recognitionRef.current !== null && recognitionRef.current !== recognition) return;
         setIsListening(false);
         recognitionRef.current = null;
         setVoiceStatusText('麦克风未授权或环境静音，可直接点击下方口语例句体验');
       };
 
       recognition.onend = () => {
+        if (recognitionRef.current !== null && recognitionRef.current !== recognition) return;
         setIsListening(false);
-        recognitionRef.current = null;
+        if (recognitionRef.current === recognition) {
+          recognitionRef.current = null;
+        }
         if (latestText) {
           applyParsedVoiceTranscript(latestText);
         }
@@ -793,33 +914,59 @@ export const IngredientsPage: React.FC = () => {
     }, 420);
   };
 
-  const handleConfirmVoiceBatch = () => {
-    if (voiceDrafts.length === 0) return;
-    voiceDrafts.forEach((draft) => {
-      const matchedCatalog = ingredients.find((i) => i.name === draft.name);
-      addFridgeItem({
-        ingredientId: matchedCatalog?.id,
-        name: draft.name,
-        category: draft.category,
-        emoji: matchedCatalog?.emoji ?? draft.emoji,
-        quantity: draft.unitTag,
-        remainingDays: Math.max(1, draft.remainingDays),
-        inputType: draft.inputType,
-        productionDate: draft.inputType === 'seasoning' ? getTodayIsoDate() : undefined,
-        shelfLifeDays: draft.inputType === 'seasoning' ? Math.max(30, draft.remainingDays) : undefined,
-      });
-    });
-    showToast(`已一键存入 ${voiceDrafts.length} 样食材到我的食材`, 'success');
-    closeAddModal();
+  const handleConfirmVoiceBatch = async () => {
+    if (voiceDrafts.length === 0 || savingAdd) return;
+    setSavingAdd(true);
+    try {
+      const draftsSnapshot = [...voiceDrafts];
+      const settled = await Promise.allSettled(
+        draftsSnapshot.map((draft) => {
+          const matchedCatalog = ingredients.find((i) => i.name === draft.name);
+          return addFridgeItem({
+            ingredientId: matchedCatalog?.id,
+            name: draft.name,
+            category: draft.category,
+            emoji: matchedCatalog?.emoji ?? draft.emoji,
+            quantity: draft.unitTag,
+            remainingDays: Math.max(1, draft.remainingDays),
+            inputType: draft.inputType,
+            productionDate: draft.inputType === 'seasoning' ? getTodayIsoDate() : undefined,
+            shelfLifeDays:
+              draft.inputType === 'seasoning' ? Math.max(30, draft.remainingDays) : undefined,
+          });
+        })
+      );
+      const failedDrafts = draftsSnapshot.filter((_, idx) => settled[idx].status === 'rejected');
+      if (failedDrafts.length === 0) {
+        showToast(`已一键存入 ${draftsSnapshot.length} 样食材到我的食材`, 'success');
+        closeAddModal();
+      } else {
+        setVoiceDrafts(failedDrafts);
+        const okCount = draftsSnapshot.length - failedDrafts.length;
+        showToast(
+          okCount > 0
+            ? `已存入 ${okCount} 样，剩余 ${failedDrafts.length} 样保存失败请重试`
+            : '批量存入失败，请检查网络后重试',
+          'warning'
+        );
+      }
+    } finally {
+      setSavingAdd(false);
+    }
   };
 
   const handlePhotoOrScanSimulate = (mode: 'photo' | 'scan', customPhotoHint?: string) => {
+    if (simPhotoTimerRef.current) {
+      window.clearTimeout(simPhotoTimerRef.current);
+      simPhotoTimerRef.current = null;
+    }
     setSimulatingMode(mode);
     const pool = SCAN_AND_PHOTO_PRESETS.filter((p) => p.mode === mode);
     const picked = pool[simCounter % pool.length];
     setSimCounter((c) => c + 1);
 
-    window.setTimeout(() => {
+    simPhotoTimerRef.current = window.setTimeout(() => {
+      simPhotoTimerRef.current = null;
       setSimulatingMode(null);
       const inferred = inferIngredientCategory(picked.name);
       setVoiceDrafts([]);
@@ -856,12 +1003,13 @@ export const IngredientsPage: React.FC = () => {
     [addProdDate, addShelfLife]
   );
 
-  const handleConfirmAdd = (e: React.FormEvent) => {
+  const handleConfirmAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingAdd) return;
     const cleanName = addName.trim();
     if (!cleanName) {
       if (voiceDrafts.length > 0) {
-        handleConfirmVoiceBatch();
+        await handleConfirmVoiceBatch();
         return;
       }
       showToast('请先语音说出或输入食材名称', 'warning');
@@ -879,38 +1027,25 @@ export const IngredientsPage: React.FC = () => {
       addInputType === 'seasoning' ? computedSeasoningRemaining : Math.max(1, addRemainingDays);
     const optionalQuantity = addUnit ? `${addUnitCount} ${addUnit}` : undefined;
 
-    addFridgeItem({
-      ingredientId: matchedCatalog?.id,
-      name: cleanName,
-      category: finalCategory,
-      emoji: finalEmoji,
-      quantity: optionalQuantity,
-      remainingDays: finalDays,
-      inputType: addInputType,
-      productionDate: addInputType === 'seasoning' ? addProdDate : undefined,
-      shelfLifeDays: addInputType === 'seasoning' ? addShelfLife : undefined,
-    });
-    closeAddModal();
-  };
-
-  const handleQuickAddCatalogToFridge = (ing: Ingredient) => {
-    if (fridgeNameSet.has(ing.name)) {
-      showToast(`「${ing.name}」冰箱已有，可在「我的食材」中调整保质期`, 'info');
-      return;
+    setSavingAdd(true);
+    try {
+      await addFridgeItem({
+        ingredientId: matchedCatalog?.id,
+        name: cleanName,
+        category: finalCategory,
+        emoji: finalEmoji,
+        quantity: optionalQuantity,
+        remainingDays: finalDays,
+        inputType: addInputType,
+        productionDate: addInputType === 'seasoning' ? addProdDate : undefined,
+        shelfLifeDays: addInputType === 'seasoning' ? addShelfLife : undefined,
+      });
+      closeAddModal();
+    } catch {
+      // 保留录入抽屉以便重试
+    } finally {
+      setSavingAdd(false);
     }
-    const isSeasoning = ing.category === '调料';
-    addFridgeItem({
-      ingredientId: ing.id,
-      name: ing.name,
-      category: ing.category,
-      emoji: ing.emoji,
-      remainingDays: isSeasoning
-        ? ing.defaultShelfDays
-        : Math.min(30, Math.max(1, ing.defaultShelfDays || 7)),
-      inputType: isSeasoning ? 'seasoning' : 'fresh',
-      productionDate: isSeasoning ? getTodayIsoDate() : undefined,
-      shelfLifeDays: isSeasoning ? ing.defaultShelfDays : undefined,
-    });
   };
 
   const openCustomIngredientModal = (prefillName = '') => {
@@ -931,8 +1066,9 @@ export const IngredientsPage: React.FC = () => {
     setShowCustomModal(true);
   };
 
-  const handleConfirmCustomIngredient = (e: React.FormEvent) => {
+  const handleConfirmCustomIngredient = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingCustom) return;
     const clean = customName.trim();
     if (!clean) {
       showToast('请输入食材名称', 'warning');
@@ -941,36 +1077,43 @@ export const IngredientsPage: React.FC = () => {
     const inferred = inferIngredientCategory(clean);
     const finalCat = customCategoryOverride ? customCategory : inferred.category;
     const finalEmoji = customCategoryOverride ? customEmoji : inferred.emoji;
-    const created = addCustomIngredient({
-      name: clean,
-      category: finalCat,
-      emoji: finalEmoji,
-      defaultShelfDays: inferred.defaultShelfDays,
-      nutritionHint: customNutritionHint.trim() || undefined,
-    });
-    if (customAlsoAddFridge && !fridgeNameSet.has(created.name)) {
-      const isSeasoning = created.category === '调料';
-      addFridgeItem({
-        ingredientId: created.id,
-        name: created.name,
-        category: created.category,
-        emoji: created.emoji,
-        remainingDays: isSeasoning
-          ? created.defaultShelfDays
-          : Math.min(30, Math.max(1, created.defaultShelfDays || 7)),
-        inputType: isSeasoning ? 'seasoning' : 'fresh',
-        productionDate: isSeasoning ? getTodayIsoDate() : undefined,
-        shelfLifeDays: isSeasoning ? created.defaultShelfDays : undefined,
+    setSavingCustom(true);
+    try {
+      const created = await addCustomIngredient({
+        name: clean,
+        category: finalCat,
+        emoji: finalEmoji,
+        defaultShelfDays: inferred.defaultShelfDays,
+        nutritionHint: customNutritionHint.trim() || undefined,
       });
+      if (customAlsoAddFridge && !fridgeNameSet.has(created.name)) {
+        const isSeasoning = created.category === '调料';
+        await addFridgeItem({
+          ingredientId: created.id,
+          name: created.name,
+          category: created.category,
+          emoji: created.emoji,
+          remainingDays: isSeasoning
+            ? created.defaultShelfDays
+            : Math.min(30, Math.max(1, created.defaultShelfDays || 7)),
+          inputType: isSeasoning ? 'seasoning' : 'fresh',
+          productionDate: isSeasoning ? getTodayIsoDate() : undefined,
+          shelfLifeDays: isSeasoning ? created.defaultShelfDays : undefined,
+        });
+      }
+      setShowCustomModal(false);
+    } catch {
+      // 保留表单以便重试
+    } finally {
+      setSavingCustom(false);
     }
-    setShowCustomModal(false);
   };
 
   const getExpiryMeta = (days: number) => {
     if (days <= 2) {
       return {
         cls: 'bg-[#FDF0EA] text-[#C8643B]',
-        text: days <= 0 ? '今日到期' : `剩 ${days} 天 · 优先消耗`,
+        text: days <= 0 ? EXPIRED_DAYS_LABEL : `剩 ${days} 天 · 优先消耗`,
       };
     }
     if (days <= 5) {
@@ -986,6 +1129,7 @@ export const IngredientsPage: React.FC = () => {
   };
 
   const getSliderFreshnessHint = (days: number) => {
+    if (days <= 0) return { text: '已到期 · 请检查后尽快处理', cls: 'text-[#C8643B]' };
     if (days <= 2) return { text: '临期提醒 · 建议尽快做掉', cls: 'text-[#C8643B]' };
     if (days <= 6) return { text: '新鲜期 · 适合近几天吃', cls: 'text-[#A45D41]' };
     return { text: '状态良好 · 可安心存放', cls: 'text-[#5B7350]' };
@@ -1130,7 +1274,7 @@ export const IngredientsPage: React.FC = () => {
                       注意：{expiringItems.length} 样食材临近保质期
                     </div>
                     <div className="text-[11px] text-[#8A6955] truncate">
-                      {expiringItems.map((i) => `${i.name}(剩${i.remainingDays}天)`).join(' · ')}
+                      {expiringItems.map((i) => `${i.name}(${i.remainingDays <= 0 ? EXPIRED_DAYS_LABEL : `剩${i.remainingDays}天`})`).join(' · ')}
                     </div>
                   </div>
                 </div>
@@ -1182,7 +1326,7 @@ export const IngredientsPage: React.FC = () => {
             ) : (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-0.5 text-[11px] text-[#8A9185]">
-                  <span>点食材卡片查看全部可做菜谱 · 点右侧加菜篮</span>
+                  <span>冰箱库存</span>
                   <span className="zf-num">共 {filteredFridgeItems.length} 样</span>
                 </div>
 
@@ -1239,7 +1383,6 @@ export const IngredientsPage: React.FC = () => {
                           >
                             {meta.text}
                           </button>
-                          <span className="text-[10px] text-[#8A9185]">点卡片看可做菜谱</span>
                         </div>
                       </div>
 
@@ -1276,7 +1419,7 @@ export const IngredientsPage: React.FC = () => {
           /* Tab 2：食材大全（含独立水果分类与全部食谱快查） */
           <>
             <div className="flex items-center justify-between gap-2 pb-1 text-[11.5px] text-[#8A9185]">
-              <span>点击卡片查全部可做菜谱 · 右上角一键加菜篮</span>
+              <span>全部食材</span>
               <span className="zf-num font-semibold text-[#5B7350]">
                 共 {filteredLibraryItems.length} 种
               </span>
@@ -1316,13 +1459,10 @@ export const IngredientsPage: React.FC = () => {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-3 gap-2">
                   {displayedLibraryItems.map((ing) => {
                     const inBasket = basketNames.includes(ing.name);
-                    const inFridge = fridgeNameSet.has(ing.name);
                     const recipeCount = recipeCountMap.get(ing.id) ?? 0;
-                    const catBadge =
-                      CATEGORY_BADGE_STYLE[ing.category] ?? 'bg-[#E8EFE3] text-[#5B7350]';
 
                     return (
                       <div
@@ -1335,86 +1475,43 @@ export const IngredientsPage: React.FC = () => {
                             nutritionHint: ing.nutritionHint,
                           })
                         }
-                        className={`bg-white rounded-[18px] p-3 border flex flex-col justify-between gap-2.5 cursor-pointer shadow-[0_2px_8px_rgba(66,72,63,0.03)] transition-all hover:border-[#91A982]/60 ${
+                        className={`bg-white rounded-[14px] p-2.5 border flex flex-col items-center justify-between gap-2 cursor-pointer shadow-[0_1px_6px_rgba(66,72,63,0.03)] transition-all hover:border-[#91A982]/60 ${
                           inBasket ? 'border-[#91A982] bg-[#F7FAF5]' : 'border-[#E8EFE3]'
                         }`}
                       >
-                        <div>
-                          <div className="flex items-start justify-between gap-1">
-                            <div
-                              className={`w-10 h-10 rounded-[13px] flex items-center justify-center text-xl shrink-0 ${
-                                ing.category === '水果' ? 'bg-[#FDF1E8]' : 'bg-[#E8EFE3]/65'
-                              }`}
-                            >
-                              {ing.emoji}
-                            </div>
-                            <div className="flex flex-col items-end gap-1">
-                              <span
-                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${catBadge}`}
-                              >
-                                {ing.category}
-                              </span>
-                              {inFridge && (
-                                <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350]">
-                                  冰箱已有
-                                </span>
-                              )}
-                            </div>
+                        <div className="w-full flex flex-col items-center text-center">
+                          <div
+                            className={`w-10 h-10 rounded-[12px] flex items-center justify-center text-xl shrink-0 ${
+                              ing.category === '水果' ? 'bg-[#FDF1E8]' : 'bg-[#E8EFE3]/65'
+                            }`}
+                          >
+                            {ing.emoji}
                           </div>
-
-                          <div className="flex items-center justify-between gap-1 mt-2">
-                            <h3 className="text-[14px] font-bold text-[#42483F] truncate">
-                              {ing.name}
-                            </h3>
-                            {recipeCount > 0 && (
-                              <span className="zf-num text-[10px] font-semibold text-[#5B7350] shrink-0">
-                                {recipeCount}道菜
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-[#8A9185] line-clamp-2 mt-0.5 leading-snug">
-                            {ing.nutritionHint}
-                          </p>
+                          <h3 className="w-full text-[13px] font-bold text-[#42483F] truncate mt-1.5 leading-snug">
+                            {ing.name}
+                          </h3>
+                          {recipeCount > 0 && (
+                            <span className="zf-num text-[10px] font-medium text-[#6E8760] mt-0.5 leading-none">
+                              {recipeCount}道菜
+                            </span>
+                          )}
                         </div>
 
-                        <div
-                          className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#F2F5EF]"
-                          onClick={(e) => e.stopPropagation()}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleBasketWithFeedback(ing.name);
+                          }}
+                          aria-label={inBasket ? `将${ing.name}移出菜篮` : `把${ing.name}加入菜篮`}
+                          className={`w-full py-1.5 px-2 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                            inBasket
+                              ? 'bg-[#91A982] text-white'
+                              : 'bg-[#E8EFE3] text-[#5B7350] hover:bg-[#DCE7D5]'
+                          }`}
                         >
-                          <button
-                            type="button"
-                            onClick={() => handleQuickAddCatalogToFridge(ing)}
-                            className={`inline-flex items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
-                              inFridge
-                                ? 'bg-[#E8EFE3] text-[#5B7350]'
-                                : 'bg-[#FAFAF6] border border-[#E8EFE3] text-[#5C6657] hover:bg-[#E8EFE3]/60'
-                            }`}
-                          >
-                            {inFridge ? (
-                              <Check className="w-3 h-3 shrink-0" />
-                            ) : (
-                              <Refrigerator className="w-3 h-3 shrink-0" />
-                            )}
-                            <span className="truncate">{inFridge ? '冰箱已有' : '入我食材'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleToggleBasketWithFeedback(ing.name)}
-                            className={`inline-flex items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors ${
-                              inBasket
-                                ? 'bg-[#91A982] text-white'
-                                : 'bg-[#E8EFE3] text-[#5B7350] hover:bg-[#DCE7D5]'
-                            }`}
-                          >
-                            {inBasket ? (
-                              <Check className="w-3 h-3 shrink-0" />
-                            ) : (
-                              <ShoppingBasket className="w-3 h-3 shrink-0" />
-                            )}
-                            <span className="truncate">{inBasket ? '已在篮' : '+菜篮'}</span>
-                          </button>
-                        </div>
+                          {inBasket ? '✓ 已在篮' : '+篮子'}
+                        </button>
                       </div>
                     );
                   })}
@@ -1521,7 +1618,7 @@ export const IngredientsPage: React.FC = () => {
 
             <button
               type="submit"
-              disabled={!quickDialogText.trim()}
+              disabled={!quickDialogText.trim() || savingQuick}
               aria-label="发送录入食材"
               className="w-9 h-9 rounded-full bg-[#91A982] hover:bg-[#829b72] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
@@ -1556,9 +1653,6 @@ export const IngredientsPage: React.FC = () => {
                   <h3 className="text-[16px] font-bold text-[#42483F]">
                     我的菜篮子（已选 {basketNames.length} 样）
                   </h3>
-                  <p className="text-[11px] text-[#8A9185]">
-                    做菜待选区，点下方去实验厨房自由组合
-                  </p>
                 </div>
               </div>
               <button
@@ -1582,9 +1676,13 @@ export const IngredientsPage: React.FC = () => {
                     <span className="text-xs font-bold text-[#42483F]">本顿准备下锅的食材</span>
                     <button
                       type="button"
-                      onClick={() => {
-                        clearBasket();
-                        showToast('已清空菜篮子', 'info');
+                      onClick={async () => {
+                        try {
+                          await clearBasket();
+                          showToast('已清空菜篮子', 'info');
+                        } catch {
+                          // 错误提示已在 AppContext 内统一弹出
+                        }
                       }}
                       className="text-[11px] font-semibold text-[#C8643B] cursor-pointer"
                     >
@@ -1598,7 +1696,7 @@ export const IngredientsPage: React.FC = () => {
                         <button
                           key={name}
                           type="button"
-                          onClick={() => toggleBasketItem(name)}
+                          onClick={() => void toggleBasketItem(name).catch(() => {})}
                           className="px-2.5 py-1 rounded-full bg-[#91A982] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <span>{matched?.emoji ?? '🥗'}</span>
@@ -1623,7 +1721,7 @@ export const IngredientsPage: React.FC = () => {
                         <button
                           key={item.id}
                           type="button"
-                          onClick={() => toggleBasketItem(item.name)}
+                          onClick={() => void toggleBasketItem(item.name).catch(() => {})}
                           className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 cursor-pointer border transition-colors ${
                             selected
                               ? 'bg-[#91A982] text-white border-[#91A982]'
@@ -1708,7 +1806,6 @@ export const IngredientsPage: React.FC = () => {
                   <h3 className="text-[16px] font-bold text-[#42483F]">
                     调整「{editingItem.name}」保质期
                   </h3>
-                  <p className="text-[11px] text-[#8A9185]">拖动滑块或按生产日期动态推算</p>
                 </div>
               </div>
               <button
@@ -1750,9 +1847,8 @@ export const IngredientsPage: React.FC = () => {
                 <div className="bg-white rounded-[18px] border border-[#E8EFE3] p-3.5 space-y-2.5">
                   <div className="flex items-end justify-between gap-2">
                     <div>
-                      <div className="text-[11px] text-[#8A9185]">觉得不新鲜随时向左拖动</div>
                       <div
-                        className={`text-[11.5px] font-bold mt-0.5 ${getSliderFreshnessHint(editDays).cls}`}
+                        className={`text-[11.5px] font-bold ${getSliderFreshnessHint(editDays).cls}`}
                       >
                         {getSliderFreshnessHint(editDays).text}
                       </div>
@@ -1761,7 +1857,7 @@ export const IngredientsPage: React.FC = () => {
                       <button
                         type="button"
                         aria-label="减少一天"
-                        onClick={() => setEditDays((d) => Math.max(1, d - 1))}
+                        onClick={() => setEditDays((d) => Math.max(0, d - 1))}
                         className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#42483F] text-sm font-bold flex items-center justify-center cursor-pointer"
                       >
                         -
@@ -1771,7 +1867,7 @@ export const IngredientsPage: React.FC = () => {
                           editDays <= 2 ? 'text-[#C8643B]' : 'text-[#5B7350]'
                         }`}
                       >
-                        {editDays} 天
+                        {formatRemainingDaysText(editDays)}
                       </span>
                       <button
                         type="button"
@@ -1786,9 +1882,9 @@ export const IngredientsPage: React.FC = () => {
 
                   <input
                     type="range"
-                    min={1}
+                    min={0}
                     max={30}
-                    value={Math.min(30, Math.max(1, editDays))}
+                    value={Math.min(30, Math.max(0, editDays))}
                     onChange={(e) => setEditDays(Number(e.target.value))}
                     className="w-full accent-[#91A982] cursor-pointer"
                   />
@@ -1838,7 +1934,7 @@ export const IngredientsPage: React.FC = () => {
                   </div>
                   <div className="col-span-2 px-3 py-1.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[11px] font-medium">
                     按今日日期自动推算：预计剩余{' '}
-                    <strong className="zf-num">{computedEditSeasoningDays} 天</strong>
+                    <strong className="zf-num">{formatRemainingDaysText(computedEditSeasoningDays)}</strong>
                   </div>
                 </div>
               )}
@@ -1896,21 +1992,31 @@ export const IngredientsPage: React.FC = () => {
             <div className="flex items-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  removeFridgeItem(editingItem.id);
-                  setEditingItem(null);
+                disabled={savingEdit}
+                onClick={async () => {
+                  if (savingEdit) return;
+                  setSavingEdit(true);
+                  try {
+                    await removeFridgeItem(editingItem.id);
+                    setEditingItem(null);
+                  } catch {
+                    // 保留抽屉以便重试
+                  } finally {
+                    setSavingEdit(false);
+                  }
                 }}
-                className="flex items-center justify-center gap-1 px-4 py-2.5 rounded-full bg-[#FCECE8] text-[#C8643B] text-xs font-bold cursor-pointer"
+                className="flex items-center justify-center gap-1 px-4 py-2.5 rounded-full bg-[#FCECE8] text-[#C8643B] text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>吃完了/移除</span>
               </button>
               <button
                 type="button"
+                disabled={savingEdit}
                 onClick={handleSaveEdit}
-                className="flex-1 py-2.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer shadow-xs"
+                className="flex-1 py-2.5 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer shadow-xs disabled:opacity-50"
               >
-                保存保质期
+                {savingEdit ? '保存中…' : '保存保质期'}
               </button>
             </div>
           </div>
@@ -1934,7 +2040,6 @@ export const IngredientsPage: React.FC = () => {
             <div className="shrink-0 px-4 pt-1 pb-3 bg-white border-b border-[#E8EFE3] flex items-center justify-between">
               <div>
                 <h3 className="text-[16px] font-bold text-[#42483F]">录入到「我的食材」</h3>
-                <p className="text-[11px] text-[#8A9185]">支持语音、拍照、扫码与自动归类</p>
               </div>
               <button
                 type="button"
@@ -2140,9 +2245,6 @@ export const IngredientsPage: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-bold text-[#42483F]">拍照识食材</div>
-                      <p className="text-[11px] text-[#8A9185]">
-                        对准刚买的水果、蔬菜或肉蛋拍一张，自动识别归类
-                      </p>
                     </div>
                     <label className="px-3.5 py-1.5 rounded-full bg-[#91A982] text-white text-xs font-semibold cursor-pointer shrink-0 inline-flex items-center gap-1">
                       <Camera className="w-3.5 h-3.5" />
@@ -2179,9 +2281,6 @@ export const IngredientsPage: React.FC = () => {
                 <div className="bg-white rounded-[20px] border border-[#E8EFE3] p-3.5 space-y-2.5">
                   <div>
                     <div className="text-xs font-bold text-[#42483F]">条码扫码录入</div>
-                    <p className="text-[11px] text-[#8A9185]">
-                      适合生抽、燕麦片等带条码的预包装调料与干货
-                    </p>
                   </div>
                   <button
                     type="button"
@@ -2368,7 +2467,7 @@ export const IngredientsPage: React.FC = () => {
                     </div>
                     <div className="col-span-2 px-3 py-1.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[11px] font-medium">
                       按今日动态推算：预计剩余保质期约{' '}
-                      <strong className="zf-num">{computedSeasoningRemaining} 天</strong>
+                      <strong className="zf-num">{formatRemainingDaysText(computedSeasoningRemaining)}</strong>
                     </div>
                   </div>
                 )}
@@ -2438,9 +2537,14 @@ export const IngredientsPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer mb-2 shadow-xs"
+                disabled={savingAdd}
+                className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#829b72] disabled:opacity-50 text-white text-xs font-bold cursor-pointer mb-2 shadow-xs"
               >
-                {addName.trim() ? `确认存入「${addName.trim()}」到我的食材` : '确认存入我的食材'}
+                {savingAdd
+                  ? '正在保存…'
+                  : addName.trim()
+                    ? `确认存入「${addName.trim()}」到我的食材`
+                    : '确认存入我的食材'}
               </button>
             </form>
           </div>
@@ -2464,7 +2568,6 @@ export const IngredientsPage: React.FC = () => {
             <div className="flex items-center justify-between pb-2.5 border-b border-[#E8EFE3]">
               <div>
                 <h3 className="text-[16px] font-bold text-[#42483F]">自定义添加食材到图鉴</h3>
-                <p className="text-[11px] text-[#8A9185]">支持鲜蔬、水果、肉蛋等全部分类</p>
               </div>
               <button
                 type="button"
@@ -2560,9 +2663,10 @@ export const IngredientsPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#829b72] text-white text-xs font-bold cursor-pointer shadow-xs"
+                disabled={savingCustom}
+                className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#829b72] disabled:opacity-50 text-white text-xs font-bold cursor-pointer shadow-xs"
               >
-                保存到食材大全
+                {savingCustom ? '正在保存…' : '保存到食材大全'}
               </button>
             </form>
           </div>

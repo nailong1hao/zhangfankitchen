@@ -1,89 +1,172 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { config } from '../config.js';
 import { getDb, runTx } from '../db/database.js';
 import { hydrateUserState } from '../db/repository.js';
 import { seedUserStarterData } from '../db/seed.js';
 import { requireAuth, signAuthToken, type AuthenticatedRequest } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/rateLimit.js';
 
 export const authRouter = Router();
 
-authRouter.post('/register', (req, res) => {
-  const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
-  const password = typeof req.body?.password === 'string' ? req.body.password : '';
-  const nickname = typeof req.body?.nickname === 'string' ? req.body.nickname.trim() : '';
+const loginRateLimit = createRateLimiter({
+  bucket: 'auth-login',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 25,
+  message: '登录尝试过于频繁，请 5 分钟后再试',
+});
 
-  if (rawUsername.length < 2 || rawUsername.length > 32) {
-    res.status(400).json({ error: '用户名长度需在 2-32 个字符之间' });
-    return;
-  }
-  if (password.length < 4) {
-    res.status(400).json({ error: '密码长度至少为 4 位' });
-    return;
-  }
+const registerRateLimit = createRateLimiter({
+  bucket: 'auth-register',
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 12,
+  message: '注册请求过于频繁，请稍后再试',
+});
 
-  const db = getDb();
-  const existing = db
-    .prepare('SELECT id FROM users WHERE username = ? LIMIT 1;')
-    .get(rawUsername) as { id: string } | undefined;
+const demoRateLimit = createRateLimiter({
+  bucket: 'auth-demo',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 25,
+  message: '演示登录过于频繁，请稍后再试',
+});
 
-  if (existing) {
-    res.status(409).json({ error: '该用户名已被注册，请换一个或直接登录' });
-    return;
-  }
+authRouter.post('/register', registerRateLimit, async (req, res, next) => {
+  try {
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const nickname = typeof req.body?.nickname === 'string' ? req.body.nickname.trim() : '';
 
-  const userId = `u-${crypto.randomUUID()}`;
-  const passwordHash = bcrypt.hashSync(password, 10);
-  const now = new Date().toISOString();
+    if (rawUsername.length < 2 || rawUsername.length > 32) {
+      res.status(400).json({ error: '用户名长度需在 2-32 个字符之间' });
+      return;
+    }
+    if (/^npc_/i.test(rawUsername)) {
+      res.status(400).json({ error: '用户名不能以 npc_ 开头' });
+      return;
+    }
+    if (/[\s\u0000-\u001F\u007F]/.test(rawUsername)) {
+      res.status(400).json({ error: '用户名不能包含空白或控制字符' });
+      return;
+    }
+    // demo 为内置演示账号保留名（不区分大小写），防止被抢注或混淆
+    if (rawUsername.toLowerCase() === 'demo') {
+      res.status(409).json({ error: '该用户名为系统保留名，请换一个' });
+      return;
+    }
+    // bcrypt 只取前 72 字节，按 UTF-8 字节数校验，避免超长部分被静默截断
+    if (password.length < 4) {
+      res.status(400).json({ error: '密码长度至少 4 位' });
+      return;
+    }
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+      res.status(400).json({ error: '密码过长（最多 72 字节，约 24 个汉字）' });
+      return;
+    }
+    if (nickname.length > 16) {
+      res.status(400).json({ error: '昵称长度不能超过 16 个字符' });
+      return;
+    }
 
-  const state = runTx((txDb) => {
-    txDb
-      .prepare('INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?);')
-      .run(userId, rawUsername, passwordHash, now);
+    const db = getDb();
+    const preCheck = db
+      .prepare('SELECT id FROM users WHERE username = ? LIMIT 1;')
+      .get(rawUsername) as { id: string } | undefined;
 
-    seedUserStarterData(txDb, userId, {
-      nickname: nickname || rawUsername,
-      onboarded: false,
-      isDemo: false,
+    if (preCheck) {
+      res.status(409).json({ error: '该用户名已被注册，请换一个或直接登录' });
+      return;
+    }
+
+    const userId = `u-${crypto.randomUUID()}`;
+    const passwordHash = await bcrypt.hash(password, 10);
+    const now = new Date().toISOString();
+
+    const outcome = runTx((txDb) => {
+      const existing = txDb
+        .prepare('SELECT id FROM users WHERE username = ? LIMIT 1;')
+        .get(rawUsername) as { id: string } | undefined;
+      if (existing) {
+        return { conflict: true as const };
+      }
+
+      txDb
+        .prepare('INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?);')
+        .run(userId, rawUsername, passwordHash, now);
+
+      seedUserStarterData(txDb, userId, {
+        nickname: nickname || rawUsername.slice(0, 16),
+        onboarded: false,
+        isDemo: false,
+      });
+
+      return { conflict: false as const, state: hydrateUserState(txDb, userId) };
     });
 
-    return hydrateUserState(txDb, userId);
-  });
+    if (outcome.conflict) {
+      res.status(409).json({ error: '该用户名已被注册，请换一个或直接登录' });
+      return;
+    }
 
-  const user = { id: userId, username: rawUsername };
-  const token = signAuthToken(user);
-  res.status(201).json({ token, user, state });
+    const user = { id: userId, username: rawUsername };
+    const token = signAuthToken(user);
+    res.status(201).json({ token, user, state: outcome.state });
+  } catch (err) {
+    next(err);
+  }
 });
 
-authRouter.post('/login', (req, res) => {
-  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
-  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+authRouter.post('/login', loginRateLimit, async (req, res, next) => {
+  try {
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-  if (!username || !password) {
-    res.status(400).json({ error: '请输入用户名和密码' });
+    if (!username || !password) {
+      res.status(400).json({ error: '请输入用户名和密码' });
+      return;
+    }
+    // 登录沿用旧的 72 字符上限：历史上按字符数放行注册的中文长密码（>72 字节）仍需能登录，
+    // bcrypt 比对时会同样只取前 72 字节，结果与注册时一致；新注册已按字节数严格限制
+    if (password.length > 72) {
+      res.status(401).json({ error: '用户名或密码错误' });
+      return;
+    }
+
+    const db = getDb();
+    const row = db
+      .prepare('SELECT id, username, password_hash FROM users WHERE username = ? LIMIT 1;')
+      .get(username) as { id: string; username: string; password_hash: string } | undefined;
+
+    if (!row || row.password_hash === '!locked-npc') {
+      res.status(401).json({ error: '用户名或密码错误' });
+      return;
+    }
+
+    const matched = await bcrypt.compare(password, row.password_hash);
+    if (!matched) {
+      res.status(401).json({ error: '用户名或密码错误' });
+      return;
+    }
+
+    const user = { id: row.id, username: row.username };
+    const token = signAuthToken(user);
+    const state = hydrateUserState(db, row.id);
+    res.json({ token, user, state });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/demo', demoRateLimit, (_req, res) => {
+  if (!config.enableDemoLogin) {
+    res.status(403).json({ error: '当前环境已关闭免密演示登录，请使用账号密码登录' });
     return;
   }
 
   const db = getDb();
+  // 按种子固定 ID 查询，避免被同名普通账号顶替
   const row = db
-    .prepare('SELECT id, username, password_hash FROM users WHERE username = ? LIMIT 1;')
-    .get(username) as { id: string; username: string; password_hash: string } | undefined;
-
-  if (!row || row.password_hash === '!locked-npc' || !bcrypt.compareSync(password, row.password_hash)) {
-    res.status(401).json({ error: '用户名或密码错误' });
-    return;
-  }
-
-  const user = { id: row.id, username: row.username };
-  const token = signAuthToken(user);
-  const state = hydrateUserState(db, row.id);
-  res.json({ token, user, state });
-});
-
-authRouter.post('/demo', (_req, res) => {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT id, username FROM users WHERE username = 'demo' LIMIT 1;")
+    .prepare("SELECT id, username FROM users WHERE id = 'user-demo' LIMIT 1;")
     .get() as { id: string; username: string } | undefined;
 
   if (!row) {

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ChefHat, Utensils } from 'lucide-react';
 import type { FoodArtKind } from '../types';
 
 interface FoodArtProps {
@@ -122,49 +123,53 @@ export const FoodArt: React.FC<FoodArtProps> = ({
   rounded,
   showSteam = false,
 }) => {
-  const meta =
-    (FOOD_PHOTO_MAP as Record<string, FoodPhotoMeta | undefined>)[kind] ?? DEFAULT_FOOD_PHOTO;
-  const [imgSrc, setImgSrc] = useState(meta.src);
-  const [failedAll, setFailedAll] = useState(false);
+  const mapped = (FOOD_PHOTO_MAP as Record<string, FoodPhotoMeta | undefined>)[kind];
+  const meta: FoodPhotoMeta = mapped ?? {
+    src: '',
+    label: typeof kind === 'string' && kind.trim() && !kind.includes('-') ? kind.trim() : '精选家常菜',
+    bg: '#E8EFE3',
+  };
+  const [failed, setFailed] = useState(!meta.src);
 
   useEffect(() => {
-    setImgSrc(meta.src);
-    setFailedAll(false);
+    setFailed(!meta.src);
   }, [meta.src]);
 
-  const handleImgError = () => {
-    if (imgSrc !== DEFAULT_FOOD_PHOTO.src) {
-      setImgSrc(DEFAULT_FOOD_PHOTO.src);
-    } else {
-      setFailedAll(true);
-    }
-  };
+  const hasExplicitRounded =
+    Boolean(rounded) || /\brounded(?:-[^\s]+)?\b/.test(className);
 
   return (
     <div
       className={`relative overflow-hidden select-none ${rounded ?? ''} ${className}`}
       style={{
         backgroundColor: meta.bg,
-        borderRadius: rounded ? undefined : 'var(--r-media)',
+        borderRadius: hasExplicitRounded ? undefined : 'var(--r-media)',
       }}
     >
-      {!failedAll ? (
+      {!failed && meta.src ? (
         <img
-          src={imgSrc}
+          src={meta.src}
           alt={meta.label}
           loading="lazy"
           decoding="async"
           draggable={false}
-          onError={handleImgError}
+          onError={() => setFailed(true)}
           className="w-full h-full object-cover block"
         />
       ) : (
-        <div className="w-full h-full flex items-center justify-center bg-[#E8EFE3] text-[#6E8760] text-[12px] font-semibold px-2 text-center">
-          {meta.label}
+        <div
+          role="img"
+          aria-label={meta.label}
+          className="w-full h-full flex flex-col items-center justify-center gap-1 bg-[#E8EFE3] text-[#526A46] px-2 text-center"
+        >
+          <Utensils className="w-4 h-4 opacity-75 shrink-0" aria-hidden="true" />
+          <span className="text-[11px] font-semibold leading-tight line-clamp-2">
+            {meta.label}
+          </span>
         </div>
       )}
 
-      {showSteam && !failedAll && (
+      {showSteam && !failed && meta.src && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-white/25 to-transparent"
@@ -196,6 +201,11 @@ export const ChefMascot: React.FC<ChefMascotProps> = ({
   const useCharacter =
     variant === 'character' || (!variant && (mood === 'cheer' || mood === 'waving'));
   const imgSrc = useCharacter ? CHEF_CHAR_IMG : CHEF_HAT_IMG;
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [imgSrc]);
 
   return (
     <span
@@ -203,12 +213,17 @@ export const ChefMascot: React.FC<ChefMascotProps> = ({
       className={`relative inline-flex items-center justify-center rounded-2xl bg-[#E8EFE3] border border-[#91A982]/25 p-1 shrink-0 overflow-hidden ${className}`}
       aria-label="掌饭小厨形象"
     >
-      <img
-        src={imgSrc}
-        alt="掌饭小厨"
-        draggable={false}
-        className="w-full h-full object-contain select-none pointer-events-none"
-      />
+      {imgError ? (
+        <ChefHat className="w-1/2 h-1/2 text-[#526A46]" aria-hidden="true" />
+      ) : (
+        <img
+          src={imgSrc}
+          alt="掌饭小厨"
+          draggable={false}
+          onError={() => setImgError(true)}
+          className="w-full h-full object-contain select-none pointer-events-none"
+        />
+      )}
       {mood === 'thinking' && (
         <span className="absolute bottom-0.5 right-0.5 flex items-center gap-[2px] px-1 py-0.5 rounded-full bg-white/95 shadow-2xs">
           <span className="w-1 h-1 rounded-full bg-[#91A982] animate-bounce" />

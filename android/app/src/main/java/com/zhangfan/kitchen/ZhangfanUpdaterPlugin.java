@@ -1,0 +1,680 @@
+package com.zhangfan.kitchen;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.TrustManagerFactory;
+
+@CapacitorPlugin(name = "ZhangfanUpdater")
+public class ZhangfanUpdaterPlugin extends Plugin {
+
+    static final String SERVER_HOST = "202.112.195.68";
+    static final String SERVER_ORIGIN = "https://202.112.195.68:18080";
+    private static final int CONNECT_TIMEOUT_MS = 15_000;
+    private static final int READ_TIMEOUT_MS = 30_000;
+    private static final long PROGRESS_THROTTLE_MS = 150L;
+
+    private static final float DEFAULT_TTS_RATE = 0.92f;
+    private static final float DEFAULT_TTS_PITCH = 1.03f;
+
+    private final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean downloading = new AtomicBoolean(false);
+    private final Object ttsLock = new Object();
+    private TextToSpeech textToSpeech;
+    private boolean ttsReady = false;
+    private boolean ttsInitializing = false;
+    private boolean destroyed = false;
+    private String pendingSpeakText = null;
+    private float pendingSpeakRate = DEFAULT_TTS_RATE;
+
+    @Override
+    public void load() {
+        super.load();
+        ensureTtsInitialized();
+    }
+
+    private void ensureTtsInitialized() {
+        Context context = getContext();
+        if (context == null) {
+            return;
+        }
+        synchronized (ttsLock) {
+            if (destroyed || textToSpeech != null || ttsInitializing) {
+                return;
+            }
+            ttsInitializing = true;
+        }
+
+        final Context appContext = context.getApplicationContext();
+        TextToSpeech created = null;
+        try {
+            created = new TextToSpeech(appContext, status -> {
+                String queuedText = null;
+                float queuedRate = 1.0f;
+                TextToSpeech engineToSpeak = null;
+                TextToSpeech engineToShutdown = null;
+                synchronized (ttsLock) {
+                    ttsInitializing = false;
+                    if (destroyed) {
+                        engineToShutdown = textToSpeech;
+                        textToSpeech = null;
+                        ttsReady = false;
+                    } else if (status == TextToSpeech.SUCCESS && textToSpeech != null) {
+                        configureTtsEngine(textToSpeech);
+                        ttsReady = true;
+                        if (pendingSpeakText != null && !pendingSpeakText.isEmpty()) {
+                            queuedText = pendingSpeakText;
+                            queuedRate = pendingSpeakRate;
+                            pendingSpeakText = null;
+                            engineToSpeak = textToSpeech;
+                        }
+                    } else {
+                        ttsReady = false;
+                        engineToShutdown = textToSpeech;
+                        textToSpeech = null;
+                    }
+                }
+                if (engineToShutdown != null) {
+                    try {
+                        engineToShutdown.shutdown();
+                    } catch (Exception ignored) {
+                        // ignore
+                    }
+                }
+                if (queuedText != null && engineToSpeak != null) {
+                    speakWithReadyEngine(engineToSpeak, queuedText, queuedRate);
+                }
+            });
+        } catch (Exception ignored) {
+            synchronized (ttsLock) {
+                ttsInitializing = false;
+            }
+            return;
+        }
+
+        boolean shouldShutdownImmediately = false;
+        synchronized (ttsLock) {
+            if (destroyed) {
+                shouldShutdownImmediately = true;
+            } else {
+                textToSpeech = created;
+            }
+        }
+        if (shouldShutdownImmediately && created != null) {
+            try {
+                created.shutdown();
+            } catch (Exception ignored) {
+                // ignore
+            }
+        }
+    }
+
+    private static void configureTtsEngine(TextToSpeech engine) {
+        try {
+            AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+            engine.setAudioAttributes(audioAttributes);
+        } catch (Exception ignored) {
+            // ignore
+        }
+
+        int langResult = engine.setLanguage(Locale.SIMPLIFIED_CHINESE);
+        if (
+            langResult == TextToSpeech.LANG_MISSING_DATA ||
+            langResult == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            langResult = engine.setLanguage(Locale.CHINA);
+        }
+        if (
+            langResult == TextToSpeech.LANG_MISSING_DATA ||
+            langResult == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            engine.setLanguage(Locale.CHINESE);
+        }
+
+        try {
+            Set<Voice> voices = engine.getVoices();
+            Voice bestVoice = selectBestChineseVoice(voices);
+            if (bestVoice != null) {
+                engine.setVoice(bestVoice);
+            }
+        } catch (Exception ignored) {
+            // ignore
+        }
+
+        try {
+            engine.setPitch(DEFAULT_TTS_PITCH);
+            engine.setSpeechRate(DEFAULT_TTS_RATE);
+        } catch (Exception ignored) {
+            // ignore
+        }
+    }
+
+    private static Voice selectBestChineseVoice(Set<Voice> voices) {
+        if (voices == null || voices.isEmpty()) {
+            return null;
+        }
+        Voice best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (Voice voice : voices) {
+            if (voice == null || voice.getLocale() == null) {
+                continue;
+            }
+            Locale locale = voice.getLocale();
+            if (!"zh".equalsIgnoreCase(locale.getLanguage())) {
+                continue;
+            }
+            int quality = voice.getQuality();
+            if (quality < Voice.QUALITY_NORMAL) {
+                continue;
+            }
+            int score = 0;
+            if ("CN".equalsIgnoreCase(locale.getCountry())) {
+                score += 1000;
+            }
+            if (!voice.isNetworkConnectionRequired()) {
+                score += 500;
+            }
+            if (quality >= Voice.QUALITY_VERY_HIGH) {
+                score += 300;
+            } else if (quality >= Voice.QUALITY_HIGH) {
+                score += 200;
+            } else {
+                score += 100;
+            }
+            if (voice.getLatency() <= Voice.LATENCY_NORMAL) {
+                score += 40;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = voice;
+            }
+        }
+        return best;
+    }
+
+    private static void speakWithReadyEngine(TextToSpeech engine, String text, float rate) {
+        try {
+            engine.setSpeechRate(rate);
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "zf-" + System.currentTimeMillis());
+        } catch (Exception ignored) {
+            // ignore
+        }
+    }
+
+    @PluginMethod
+    public void getAppInfo(PluginCall call) {
+        try {
+            Context context = getContext();
+            String packageName = context.getPackageName();
+            PackageManager pm = context.getPackageManager();
+            PackageInfo packageInfo = getPackageInfoCompat(pm, packageName);
+            long versionCode =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? packageInfo.getLongVersionCode()
+                    : packageInfo.versionCode;
+            String versionName = packageInfo.versionName != null ? packageInfo.versionName : "1.0.0";
+
+            JSObject result = new JSObject();
+            result.put("versionCode", versionCode);
+            result.put("versionName", versionName);
+            result.put("packageName", packageName);
+            call.resolve(result);
+        } catch (Exception e) {
+            call.reject("获取应用版本信息失败: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void setScreenOrientation(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("无法获取当前应用窗口");
+            return;
+        }
+
+        String rawOrientation = call.getString("orientation", "auto");
+        final String normalized;
+        final int requestedOrientation;
+        if ("landscape".equalsIgnoreCase(rawOrientation)) {
+            normalized = "landscape";
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        } else if ("portrait".equalsIgnoreCase(rawOrientation)) {
+            normalized = "portrait";
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        } else {
+            normalized = "auto";
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        }
+
+        activity.runOnUiThread(() -> {
+            try {
+                activity.setRequestedOrientation(requestedOrientation);
+                JSObject result = new JSObject();
+                result.put("orientation", normalized);
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("切换屏幕方向失败: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void downloadAndInstall(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("应用上下文不可用");
+            return;
+        }
+
+        String rawUrl = call.getString("url");
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            call.reject("缺少安装包下载地址");
+            return;
+        }
+
+        String resolvedUrl = resolveTrustedDownloadUrl(rawUrl.trim());
+        if (resolvedUrl == null) {
+            call.reject("仅允许从官方 HTTPS 服务器下载安装包");
+            return;
+        }
+
+        String expectedSha256 = call.getString("sha256");
+        final String normalizedSha256 =
+            expectedSha256 != null ? expectedSha256.trim().toLowerCase(Locale.US) : "";
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (!context.getPackageManager().canRequestPackageInstalls()) {
+                Intent permissionIntent = new Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + context.getPackageName())
+                );
+                permissionIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(permissionIntent);
+
+                JSObject result = new JSObject();
+                result.put("status", "permission_required");
+                call.resolve(result);
+                return;
+            }
+        }
+
+        if (!downloading.compareAndSet(false, true)) {
+            call.reject("正在下载更新包，请稍候");
+            return;
+        }
+
+        downloadExecutor.execute(() -> {
+            File partFile = null;
+            HttpsURLConnection connection = null;
+            try {
+                X509Certificate pinnedCert = loadPinnedServerCert(context);
+                byte[] pinnedSha256 = sha256Bytes(pinnedCert.getEncoded());
+                SSLContext sslContext = createPinnedSslContext(pinnedCert);
+                HostnameVerifier hostnameVerifier = createPinnedHostnameVerifier(pinnedSha256);
+
+                File updatesDir = new File(context.getCacheDir(), "updates");
+                if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                    throw new IOException("无法创建更新缓存目录");
+                }
+                partFile = new File(updatesDir, "zhangfan-update.apk.part");
+                File finalApkFile = new File(updatesDir, "zhangfan-update.apk");
+                if (partFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                }
+
+                URL url = new URL(resolvedUrl);
+                connection = (HttpsURLConnection) url.openConnection();
+                connection.setRequestMethod("GET");
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                connection.setReadTimeout(READ_TIMEOUT_MS);
+                connection.setSSLSocketFactory(sslContext.getSocketFactory());
+                connection.setHostnameVerifier(hostnameVerifier);
+                connection.setRequestProperty("Accept", "application/vnd.android.package-archive, */*");
+
+                int statusCode = connection.getResponseCode();
+                if (statusCode != HttpsURLConnection.HTTP_OK) {
+                    throw new IOException("服务器返回状态码 " + statusCode);
+                }
+
+                long totalBytes =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                        ? connection.getContentLengthLong()
+                        : connection.getContentLength();
+
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                long downloadedBytes = 0L;
+                long lastNotifyTime = 0L;
+                int lastPercent = -1;
+
+                emitProgress(0, 0L, Math.max(totalBytes, 0L));
+
+                try (
+                    InputStream input = connection.getInputStream();
+                    FileOutputStream output = new FileOutputStream(partFile)
+                ) {
+                    byte[] buffer = new byte[16 * 1024];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, read);
+                        digest.update(buffer, 0, read);
+                        downloadedBytes += read;
+
+                        int percent =
+                            totalBytes > 0
+                                ? (int) Math.min(99L, (downloadedBytes * 100L) / totalBytes)
+                                : 0;
+                        long now = System.currentTimeMillis();
+                        if (now - lastNotifyTime >= PROGRESS_THROTTLE_MS || percent >= lastPercent + 2) {
+                            lastNotifyTime = now;
+                            lastPercent = percent;
+                            emitProgress(percent, downloadedBytes, Math.max(totalBytes, 0L));
+                        }
+                    }
+                    output.flush();
+                }
+
+                if (downloadedBytes <= 0L) {
+                    throw new IOException("下载的安装包为空");
+                }
+
+                String actualSha256 = toHexLower(digest.digest());
+                if (!normalizedSha256.isEmpty() && !normalizedSha256.equals(actualSha256)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                    call.reject("安装包校验失败");
+                    return;
+                }
+
+                if (finalApkFile.exists() && !finalApkFile.delete()) {
+                    throw new IOException("无法替换旧的安装包缓存");
+                }
+                if (!partFile.renameTo(finalApkFile)) {
+                    throw new IOException("无法保存更新安装包");
+                }
+                partFile = null;
+
+                emitProgress(100, downloadedBytes, totalBytes > 0 ? totalBytes : downloadedBytes);
+
+                Uri apkUri = FileProvider.getUriForFile(
+                    context,
+                    context.getPackageName() + ".fileprovider",
+                    finalApkFile
+                );
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+
+                if (getActivity() != null) {
+                    getActivity().runOnUiThread(() -> context.startActivity(installIntent));
+                } else {
+                    context.startActivity(installIntent);
+                }
+
+                JSObject result = new JSObject();
+                result.put("status", "installing");
+                call.resolve(result);
+            } catch (Exception e) {
+                if (partFile != null && partFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                }
+                call.reject("下载安装包失败: " + e.getMessage(), e);
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+                downloading.set(false);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void adjustMediaVolume(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("应用上下文不可用");
+            return;
+        }
+        AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        if (audioManager == null) {
+            call.reject("无法获取系统音频服务");
+            return;
+        }
+
+        Integer rawDelta = call.getInt("deltaPercent", 10);
+        int deltaPercent = rawDelta != null ? rawDelta : 10;
+        int maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+
+        if (maxVol <= 0) {
+            JSObject result = new JSObject();
+            result.put("volumePercent", 0);
+            call.resolve(result);
+            return;
+        }
+
+        int nextVol = curVol;
+        if (deltaPercent != 0) {
+            int deltaSteps = Math.round((maxVol * deltaPercent) / 100.0f);
+            if (deltaSteps == 0) {
+                deltaSteps = deltaPercent > 0 ? 1 : -1;
+            }
+            nextVol = Math.max(0, Math.min(maxVol, curVol + deltaSteps));
+        }
+
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, AudioManager.FLAG_SHOW_UI);
+        int volumePercent = Math.round((nextVol * 100.0f) / maxVol);
+
+        JSObject result = new JSObject();
+        result.put("volumePercent", volumePercent);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String rawText = call.getString("text", "");
+        String text = rawText != null ? rawText.trim() : "";
+        Float rawRate = call.getFloat("rate", DEFAULT_TTS_RATE);
+        float rate = Math.max(0.5f, Math.min(2.0f, rawRate != null ? rawRate : DEFAULT_TTS_RATE));
+
+        JSObject okResult = new JSObject();
+        okResult.put("ok", true);
+
+        if (text.isEmpty()) {
+            call.resolve(okResult);
+            return;
+        }
+
+        TextToSpeech readyEngine = null;
+        boolean needInit = false;
+        synchronized (ttsLock) {
+            if (ttsReady && textToSpeech != null) {
+                pendingSpeakText = null;
+                readyEngine = textToSpeech;
+            } else {
+                pendingSpeakText = text;
+                pendingSpeakRate = rate;
+                needInit = textToSpeech == null && !ttsInitializing;
+            }
+        }
+
+        if (readyEngine != null) {
+            speakWithReadyEngine(readyEngine, text, rate);
+        } else if (needInit) {
+            ensureTtsInitialized();
+        }
+
+        call.resolve(okResult);
+    }
+
+    @PluginMethod
+    public void stopSpeaking(PluginCall call) {
+        TextToSpeech engineToStop;
+        synchronized (ttsLock) {
+            pendingSpeakText = null;
+            engineToStop = textToSpeech;
+        }
+        if (engineToStop != null) {
+            try {
+                engineToStop.stop();
+            } catch (Exception ignored) {
+                // ignore
+            }
+        }
+        JSObject okResult = new JSObject();
+        okResult.put("ok", true);
+        call.resolve(okResult);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        downloadExecutor.shutdownNow();
+        TextToSpeech engineToShutdown;
+        synchronized (ttsLock) {
+            destroyed = true;
+            ttsReady = false;
+            ttsInitializing = false;
+            pendingSpeakText = null;
+            engineToShutdown = textToSpeech;
+            textToSpeech = null;
+        }
+        if (engineToShutdown != null) {
+            try {
+                engineToShutdown.stop();
+                engineToShutdown.shutdown();
+            } catch (Exception ignored) {
+                // ignore
+            }
+        }
+        super.handleOnDestroy();
+    }
+
+    private void emitProgress(int percent, long bytesDownloaded, long totalBytes) {
+        JSObject data = new JSObject();
+        data.put("percent", percent);
+        data.put("bytesDownloaded", bytesDownloaded);
+        data.put("totalBytes", totalBytes);
+        notifyListeners("downloadProgress", data);
+    }
+
+    private String resolveTrustedDownloadUrl(String rawUrl) {
+        if (rawUrl.startsWith("/")) {
+            return SERVER_ORIGIN + rawUrl;
+        }
+        Uri parsed = Uri.parse(rawUrl);
+        if (parsed == null) {
+            return null;
+        }
+        String scheme = parsed.getScheme();
+        String host = parsed.getHost();
+        if (!"https".equalsIgnoreCase(scheme) || !SERVER_HOST.equalsIgnoreCase(host)) {
+            return null;
+        }
+        return rawUrl;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static PackageInfo getPackageInfoCompat(PackageManager pm, String packageName)
+        throws PackageManager.NameNotFoundException {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0));
+        }
+        return pm.getPackageInfo(packageName, 0);
+    }
+
+    static X509Certificate loadPinnedServerCert(Context context) throws Exception {
+        CertificateFactory cf = CertificateFactory.getInstance("X.509");
+        try (InputStream certStream = context.getResources().openRawResource(R.raw.zhangfan_server_cert)) {
+            Certificate cert = cf.generateCertificate(certStream);
+            if (!(cert instanceof X509Certificate)) {
+                throw new IllegalStateException("无效的 X.509 服务端证书");
+            }
+            return (X509Certificate) cert;
+        }
+    }
+
+    static byte[] sha256Bytes(byte[] input) throws Exception {
+        return MessageDigest.getInstance("SHA-256").digest(input);
+    }
+
+    private static SSLContext createPinnedSslContext(X509Certificate pinnedCert) throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
+        keyStore.load(null, null);
+        keyStore.setCertificateEntry("zhangfan_server", pinnedCert);
+
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init(keyStore);
+
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(null, tmf.getTrustManagers(), null);
+        return sslContext;
+    }
+
+    private static HostnameVerifier createPinnedHostnameVerifier(byte[] expectedCertSha256) {
+        return (hostname, session) -> {
+            if (!SERVER_HOST.equalsIgnoreCase(hostname)) {
+                return false;
+            }
+            try {
+                Certificate[] peerCerts = session.getPeerCertificates();
+                if (peerCerts == null || peerCerts.length == 0) {
+                    return false;
+                }
+                byte[] actualSha256 = sha256Bytes(peerCerts[0].getEncoded());
+                return MessageDigest.isEqual(actualSha256, expectedCertSha256);
+            } catch (SSLPeerUnverifiedException e) {
+                return false;
+            } catch (Exception e) {
+                return false;
+            }
+        };
+    }
+
+    private static String toHexLower(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format(Locale.US, "%02x", b));
+        }
+        return sb.toString();
+    }
+}

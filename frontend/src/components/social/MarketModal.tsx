@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Minus,
@@ -8,6 +8,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { FoodArt } from '../FoodArt';
 import { SubPageHeader } from '../common/SubPageHeader';
 import type { MarketItem } from '../../types';
@@ -42,6 +43,22 @@ export const MarketModal: React.FC<MarketModalProps> = ({
   const [view, setView] = useState<'shop' | 'cart'>(initialTab);
   const [category, setCategory] = useState<'全部' | MarketItem['category']>('全部');
   const [justOrderedId, setJustOrderedId] = useState<string | null>(null);
+  const [checkingOut, setCheckingOut] = useState(false);
+
+  const dialogRef = useDialogAccessibility<HTMLDivElement>({
+    open,
+    onClose,
+    disableEscapeClose: checkingOut,
+  });
+
+  // 每次重新打开市集时同步初始页签并重置旧订单成功态
+  useEffect(() => {
+    if (open) {
+      setView(initialTab);
+      setJustOrderedId(null);
+      setCheckingOut(false);
+    }
+  }, [open, initialTab]);
 
   const filteredItems = useMemo(
     () =>
@@ -63,15 +80,28 @@ export const MarketModal: React.FC<MarketModalProps> = ({
 
   if (!open) return null;
 
-  const handleCheckout = () => {
-    const order = checkoutCart();
-    if (order) {
-      setJustOrderedId(order.id);
+  const handleCheckout = async () => {
+    if (checkingOut) return;
+    setCheckingOut(true);
+    try {
+      const order = await Promise.resolve(checkoutCart());
+      if (order && order.id) {
+        setJustOrderedId(order.id);
+      }
+    } catch {
+      // 错误提示由 AppContext 统一处理，留在购物车页便于重试
+    } finally {
+      setCheckingOut(false);
     }
   };
 
-  const handleBuyNow = (item: MarketItem) => {
-    addToCart(item);
+  const handleBuyNow = async (item: MarketItem) => {
+    try {
+      await addToCart(item);
+    } catch {
+      // 错误提示由 AppContext 统一处理，加购失败时停留在商品页
+      return;
+    }
     setJustOrderedId(null);
     setView('cart');
   };
@@ -88,15 +118,19 @@ export const MarketModal: React.FC<MarketModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
-      onClick={onClose}
+      onClick={checkingOut ? undefined : onClose}
     >
       <div
-        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={view === 'cart' ? '市集购物车' : '掌饭好物市集'}
+        tabIndex={-1}
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl outline-none overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <SubPageHeader
           title={view === 'cart' ? '市集购物车' : '掌饭好物市集'}
-          subtitle={view === 'cart' ? '演示体验 · 无真实扣费' : '精选食材、手工酱料与厨友严选'}
           onBack={handleBack}
           rightSlot={
             <button
@@ -189,14 +223,14 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => addToCart(item)}
+                          onClick={() => void addToCart(item).catch(() => {})}
                           className="px-2.5 py-1 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[11px] font-semibold cursor-pointer transition-colors"
                         >
                           加购
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleBuyNow(item)}
+                          onClick={() => void handleBuyNow(item)}
                           className="px-2.5 py-1 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[11px] font-semibold cursor-pointer transition-colors"
                         >
                           下单
@@ -294,28 +328,30 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => updateCartQty(item.id, -1)}
-                            className="w-6 h-6 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
+                            aria-label={`减少 ${item.name} 数量`}
+                            onClick={() => void updateCartQty(item.id, -1).catch(() => {})}
+                            className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                           >
-                            <Minus className="w-3 h-3" />
+                            <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="text-[12.5px] font-bold w-5 text-center text-[#42483F] zf-num">
                             {quantity}
                           </span>
                           <button
                             type="button"
-                            onClick={() => updateCartQty(item.id, 1)}
-                            className="w-6 h-6 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
+                            aria-label={`增加 ${item.name} 数量`}
+                            onClick={() => void updateCartQty(item.id, 1).catch(() => {})}
+                            className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => removeFromCart(item.id)}
-                            aria-label="移除商品"
-                            className="w-6 h-6 flex items-center justify-center cursor-pointer ml-1 text-[#8A9185] hover:text-[#D96B52]"
+                            onClick={() => void removeFromCart(item.id).catch(() => {})}
+                            aria-label={`移除 ${item.name}`}
+                            className="w-8 h-8 flex items-center justify-center cursor-pointer ml-0.5 text-[#616A5D] hover:text-[#C04832]"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
@@ -328,17 +364,18 @@ export const MarketModal: React.FC<MarketModalProps> = ({
             {cart.length > 0 && !justOrderedId && (
               <div className="px-4 py-3.5 border-t border-[#E8EFE3] bg-white flex items-center justify-between shrink-0 pb-safe">
                 <div>
-                  <span className="text-[11px] text-[#8A9185]">演示结算（无真实扣费）</span>
+                  <span className="text-[11px] text-[#616A5D]">合计</span>
                   <div className="text-[17px] font-bold text-[#D88246] zf-num">
                     ¥{cartTotal.toFixed(2)}
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={handleCheckout}
-                  className="px-5 py-2.5 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[13px] font-bold cursor-pointer shadow-[0_4px_14px_rgba(145,169,130,0.28)]"
+                  disabled={checkingOut}
+                  onClick={() => void handleCheckout()}
+                  className="px-5 py-2.5 rounded-full bg-[#5B7350] hover:bg-[#4B6141] text-white text-[13px] font-bold cursor-pointer disabled:opacity-50 shadow-[0_4px_14px_rgba(91,115,80,0.28)]"
                 >
-                  立即模拟下单
+                  {checkingOut ? '正在生成订单…' : '立即模拟下单'}
                 </button>
               </div>
             )}

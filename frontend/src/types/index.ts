@@ -180,6 +180,19 @@ export interface FridgeItem {
   addedAt: string;
 }
 
+export interface FridgeItemPatch {
+  ingredientId?: string | null;
+  name?: string;
+  category?: IngredientCategory;
+  emoji?: string;
+  quantity?: string | null;
+  remainingDays?: number;
+  inputType?: 'fresh' | 'seasoning';
+  productionDate?: string | null;
+  shelfLifeDays?: number | null;
+  addedAt?: string;
+}
+
 export interface MoodTagItem {
   id: string;
   label: string;
@@ -499,6 +512,18 @@ export interface RecipeVideoItem {
 export interface AuthUser {
   id: string;
   username: string;
+}
+
+export interface AndroidReleaseInfo {
+  available: boolean;
+  versionCode: number;
+  versionName: string;
+  downloadUrl: string;
+  sha256: string;
+  sizeBytes: number;
+  releaseNotes: string;
+  forceUpdate: boolean;
+  publishedAt: string;
 }
 
 export interface SqliteTableStat {

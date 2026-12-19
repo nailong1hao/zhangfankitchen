@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import { FoodArt } from '../FoodArt';
 import { SubPageHeader } from '../common/SubPageHeader';
 import type { DraftItem } from '../../types';
@@ -75,6 +76,18 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
   const [subPanel, setSubPanel] = useState<DrawerSubPanel>(initialSubPanel);
   const [friendQuery, setFriendQuery] = useState('');
+  const [checkingOut, setCheckingOut] = useState(false);
+
+  const dialogRef = useDialogAccessibility<HTMLElement>({
+    open,
+    onClose: () => {
+      if (subPanel) {
+        setSubPanel(null);
+      } else {
+        onClose();
+      }
+    },
+  });
 
   React.useEffect(() => {
     if (open) {
@@ -156,14 +169,23 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
   const handleSearchAddFriend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!friendQuery.trim()) return;
-    addFriendBySearch(friendQuery);
-    setFriendQuery('');
+    void addFriendBySearch(friendQuery)
+      .then(() => setFriendQuery(''))
+      .catch(() => {});
   };
 
-  const handleCheckoutFromDrawer = () => {
-    const order = checkoutCart();
-    if (order) {
-      setSubPanel('orders');
+  const handleCheckoutFromDrawer = async () => {
+    if (checkingOut) return;
+    setCheckingOut(true);
+    try {
+      const order = await Promise.resolve(checkoutCart());
+      if (order) {
+        setSubPanel('orders');
+      }
+    } catch {
+      // 保留购物车便于重试
+    } finally {
+      setCheckingOut(false);
     }
   };
 
@@ -177,12 +199,12 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                 type="text"
                 value={friendQuery}
                 onChange={(e) => setFriendQuery(e.target.value)}
-                placeholder="输入昵称或 ID（如 ZF8821）"
+                placeholder="输入厨友昵称或编号"
                 className="flex-1 px-3.5 py-2 rounded-full bg-white border border-[#E8EFE3] focus:border-[#91A982] text-[12.5px] text-[#42483F] outline-none"
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-full bg-[#91A982] text-white text-[12px] font-semibold cursor-pointer shrink-0"
+                className="px-4 py-2 rounded-full bg-[#5B7350] text-white text-[12px] font-semibold cursor-pointer shrink-0"
               >
                 添加
               </button>
@@ -190,10 +212,10 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
             <div>
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                  FRIENDS & SUGGESTIONS
+                <span className="text-[12px] font-bold text-[#526A46]">
+                  好友与推荐
                 </span>
-                <span className="text-[11px] text-[#8A9185] zf-num">
+                <span className="text-[11px] text-[#616A5D] zf-num">
                   已加 {profile.friendsCount} 位好友
                 </span>
               </div>
@@ -231,7 +253,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleFriend(frd.id)}
+                        onClick={() => void toggleFriend(frd.id).catch(() => {})}
                         className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
                           frd.isAdded
                             ? 'bg-[#E8EFE3] text-[#5B7350]'
@@ -273,8 +295,9 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          deleteDraft(dr.id);
-                          showToast('草稿已删除', 'info');
+                          void deleteDraft(dr.id)
+                            .then(() => showToast('草稿已删除', 'info'))
+                            .catch(() => {});
                         }}
                         className="p-1.5 cursor-pointer text-[#8A9185] hover:text-[#D96B52]"
                         aria-label="删除草稿"
@@ -319,8 +342,8 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                 <FoodArt kind={r.art} className="w-16 h-14 rounded-[12px] shrink-0" />
                 <div className="flex-1 min-w-0">
                   <h4 className="text-[13px] font-bold truncate text-[#42483F]">{r.name}</h4>
-                  <p className="text-[11px] truncate mt-0.5 text-[#8A9185] zf-num">
-                    {r.cookTime} 分钟 · {r.difficulty} · {r.calories} kcal
+                  <p className="text-[11px] truncate mt-0.5 text-[#616A5D] zf-num">
+                    {r.cookTime} 分钟 · {r.difficulty} · {r.calories} 千卡
                   </p>
                 </div>
                 <ChevronRight className="w-4 h-4 text-[#8A9185] shrink-0" />
@@ -355,8 +378,8 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                 className="bg-white rounded-[18px] p-3.5 border border-[#E8EFE3] space-y-2.5"
               >
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-mono font-semibold text-[#687063] zf-num">
-                    NO. {ord.id}
+                  <span className="font-mono font-semibold text-[#5B6356] zf-num">
+                    订单号 {ord.id}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10px] font-bold">
                     {ord.status}
@@ -423,25 +446,28 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => updateCartQty(item.id, -1)}
-                        className="w-6 h-6 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
+                        aria-label={`减少 ${item.name} 数量`}
+                        onClick={() => void updateCartQty(item.id, -1).catch(() => {})}
+                        className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                       >
-                        <Minus className="w-3 h-3" />
+                        <Minus className="w-3.5 h-3.5" />
                       </button>
                       <span className="text-[12px] font-bold w-4 text-center zf-num">{quantity}</span>
                       <button
                         type="button"
-                        onClick={() => updateCartQty(item.id, 1)}
-                        className="w-6 h-6 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
+                        aria-label={`增加 ${item.name} 数量`}
+                        onClick={() => void updateCartQty(item.id, 1).catch(() => {})}
+                        className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                       >
-                        <Plus className="w-3 h-3" />
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => removeFromCart(item.id)}
-                        className="p-1 cursor-pointer text-[#8A9185] hover:text-[#D96B52]"
+                        aria-label={`移除 ${item.name}`}
+                        onClick={() => void removeFromCart(item.id).catch(() => {})}
+                        className="w-8 h-8 flex items-center justify-center cursor-pointer text-[#616A5D] hover:text-[#C04832]"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -458,10 +484,11 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
               </div>
               <button
                 type="button"
-                onClick={handleCheckoutFromDrawer}
-                className="px-4 py-2 rounded-full bg-[#91A982] text-white text-[12.5px] font-semibold cursor-pointer"
+                disabled={checkingOut}
+                onClick={() => void handleCheckoutFromDrawer()}
+                className="px-4 py-2 rounded-full bg-[#5B7350] text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"
               >
-                模拟结算
+                {checkingOut ? '结算中…' : '模拟结算'}
               </button>
             </div>
           </div>
@@ -470,15 +497,12 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
       case 'guidelines':
         return (
           <div className="space-y-3">
-            <div className="bg-[#E8EFE3]/80 rounded-[20px] p-4 border border-[#91A982]/25 space-y-1.5">
-              <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                COMMUNITY CHARTER
-              </div>
+            <div className="bg-[#E8EFE3]/80 rounded-[20px] p-4 border border-[#91A982]/25 space-y-1">
               <div className="text-[15px] font-bold text-[#42483F]">
                 掌饭小厨「鼓励不攀比」社区公约
               </div>
-              <p className="text-[12px] leading-relaxed text-[#5C6657]">
-                厨房不是竞技场，而是每天照顾好自己的小小避风港。无论新手试手还是日常三餐，都值得尊重与喝彩。
+              <p className="text-[12px] leading-relaxed text-[#5B6356]">
+                无论新手试手还是日常三餐，都值得尊重与喝彩。
               </p>
             </div>
 
@@ -535,14 +559,14 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  addFridgeItem({
+                  void addFridgeItem({
                     name: '有机贝贝南瓜',
                     category: '鲜蔬',
                     emoji: '🎃',
                     quantity: '1个 (约450g)',
                     remainingDays: 6,
                     inputType: 'fresh',
-                  });
+                  }).catch(() => {});
                   onClose();
                 }}
                 className="w-full py-2.5 rounded-full bg-[#91A982] text-white text-[12.5px] font-semibold cursor-pointer"
@@ -552,7 +576,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  addFriendBySearch('扫码饭搭子小北');
+                  void addFriendBySearch('扫码饭搭子小北').catch(() => {});
                   setSubPanel('friends');
                 }}
                 className="w-full py-2.5 rounded-full bg-white border border-[#E8EFE3] text-[#42483F] text-[12.5px] font-semibold cursor-pointer"
@@ -568,16 +592,16 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
           <div className="space-y-2.5">
             {[
               {
-                q: '如何开启做饭时的隔空手势控屏？',
-                a: '在「我的 → 侧边栏 → 口味与交互偏好 / 设置」中即可随时开启 MediaPipe 手势控屏，手上有油污也能挥手翻页。',
+                q: '如何开启隔空手势控屏？',
+                a: '在「我的 → 设置」中开启即可，手上有油污也能挥手翻页。',
               },
               {
-                q: '小厨 AI 助手需要配置 API 吗？',
-                a: '无需任何配置，后端已加密托管小厨 AI 路由开箱即用，会读取你的冰箱库存与口味偏好，前端不存储或暴露任何密钥。',
+                q: '小厨智能助手怎么用？',
+                a: '点击首页右下角小厨即可对话，结合冰箱库存和口味为你推荐食谱。',
               },
               {
-                q: '怎么告别食谱里的“少许盐、适量油”？',
-                a: '食谱学习页内置动态人数换算与新手小勺/瓷勺+克数双标注单位，一步一读避免翻车。',
+                q: '调料用量看不懂怎么办？',
+                a: '食谱页提供小勺、大勺实物对照和按人数自动换算。',
               },
             ].map((faq) => (
               <div
@@ -623,13 +647,18 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex justify-start bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
+      className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-[#42483F]/35 backdrop-blur-[2px] animate-zf-fade"
       onClick={onClose}
     >
-      {/* 左侧滑出奶油抽屉（对应左上角 ≡ 入口） */}
+      <div className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white flex justify-start overflow-hidden pointer-events-none">
+      {/* 左侧滑出奶油抽屉（对应左上角 ≡ 入口，完整覆盖含底栏在内的全屏画框） */}
       <aside
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
         aria-label="我的侧边栏菜单"
-        className="w-[84%] max-w-[328px] h-full flex flex-col overflow-hidden bg-[#FAFAF6] border-r border-[#E8EFE3] shadow-2xl"
+        tabIndex={-1}
+        className="w-[84%] max-w-[328px] h-full flex flex-col overflow-hidden bg-[#FAFAF6] border-r border-[#E8EFE3] shadow-2xl pointer-events-auto outline-none overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         {subPanel ? (
@@ -654,8 +683,8 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
                   <div className="text-[15px] font-bold text-[#42483F] truncate">
                     {profile.nickname}
                   </div>
-                  <div className="text-[11px] text-[#687063] mt-0.5 truncate zf-num">
-                    ID {profile.id} · {profile.city}
+                  <div className="text-[11px] text-[#5B6356] mt-0.5 truncate zf-num">
+                    {profile.city}
                   </div>
                 </div>
               </div>
@@ -758,6 +787,7 @@ export const MeDrawer: React.FC<MeDrawerProps> = ({
           </>
         )}
       </aside>
+      </div>
     </div>
   );
 };

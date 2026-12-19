@@ -6,13 +6,16 @@ import {
 } from '@mediapipe/tasks-vision';
 
 /**
- * 支持的 8 类核心隔空手势
+ * 支持的 6 类核心隔空视频控制手势（保留旧枚举值以兼容类型引用）
  */
 export type HandGestureKind =
   | 'open_palm'
-  | 'fist'
-  | 'swipe_left'
+  | 'closed_fist'
   | 'swipe_right'
+  | 'swipe_left'
+  | 'point_up'
+  | 'thumb_down'
+  | 'fist'
   | 'swipe_up'
   | 'swipe_down'
   | 'victory'
@@ -112,15 +115,21 @@ export interface GestureMeta {
   description: string;
 }
 
+/** 教学视频精准 6 大隔空手势 */
 export const HAND_GESTURE_LIST: readonly HandGestureKind[] = [
   'open_palm',
-  'fist',
+  'closed_fist',
+  'swipe_right',
+  'swipe_left',
+  'point_up',
+  'thumb_down',
+] as const;
+
+/** 全局浏览兼容手势列表 */
+export const GLOBAL_HAND_GESTURE_LIST: readonly HandGestureKind[] = [
+  'closed_fist',
   'swipe_left',
   'swipe_right',
-  'swipe_up',
-  'swipe_down',
-  'victory',
-  'thumb_up',
 ] as const;
 
 export const GESTURE_META: Record<HandGestureKind, GestureMeta> = {
@@ -129,72 +138,100 @@ export const GESTURE_META: Record<HandGestureKind, GestureMeta> = {
     name: '五指张开',
     shortLabel: '张掌',
     emoji: '✋',
-    cookingActionLabel: '暂停视频',
-    globalActionLabel: '暂停 / 停止',
+    cookingActionLabel: '暂停',
+    globalActionLabel: '暂停',
     description: '五指自然舒展面向镜头保持片刻',
   },
-  fist: {
-    kind: 'fist',
-    name: '握拳确认',
+  closed_fist: {
+    kind: 'closed_fist',
+    name: '握拳',
     shortLabel: '握拳',
     emoji: '✊',
-    cookingActionLabel: '播放 / 继续',
-    globalActionLabel: '播放 / 确认',
+    cookingActionLabel: '继续',
+    globalActionLabel: '继续',
     description: '五指收拢握拳面向镜头保持片刻',
-  },
-  swipe_left: {
-    kind: 'swipe_left',
-    name: '向左挥手',
-    shortLabel: '左挥',
-    emoji: '👈',
-    cookingActionLabel: '下一步骤',
-    globalActionLabel: '下一标签页',
-    description: '手掌由右向左利落挥动',
   },
   swipe_right: {
     kind: 'swipe_right',
     name: '向右挥手',
     shortLabel: '右挥',
     emoji: '👉',
-    cookingActionLabel: '上一步骤',
-    globalActionLabel: '返回 / 上一页',
+    cookingActionLabel: '快进10秒',
+    globalActionLabel: '快进10秒',
     description: '手掌由左向右利落挥动',
+  },
+  swipe_left: {
+    kind: 'swipe_left',
+    name: '向左挥手',
+    shortLabel: '左挥',
+    emoji: '👈',
+    cookingActionLabel: '后退10秒',
+    globalActionLabel: '后退10秒',
+    description: '手掌由右向左利落挥动',
+  },
+  point_up: {
+    kind: 'point_up',
+    name: '食指上指',
+    shortLabel: '食指上',
+    emoji: '👆',
+    cookingActionLabel: '音量+10%',
+    globalActionLabel: '音量+10%',
+    description: '竖起食指朝上、其余四指收拢保持片刻',
+  },
+  thumb_down: {
+    kind: 'thumb_down',
+    name: '大拇指朝下',
+    shortLabel: '拇指下',
+    emoji: '👇',
+    cookingActionLabel: '音量-10%',
+    globalActionLabel: '音量-10%',
+    description: '其余四指收拢、大拇指朝下保持片刻',
+  },
+  // 以下为历史兼容键，实际识别与 UI 仅使用上方 6 大手势
+  fist: {
+    kind: 'fist',
+    name: '握拳',
+    shortLabel: '握拳',
+    emoji: '✊',
+    cookingActionLabel: '继续',
+    globalActionLabel: '继续',
+    description: '五指收拢握拳面向镜头保持片刻',
   },
   swipe_up: {
     kind: 'swipe_up',
-    name: '向上挥手',
-    shortLabel: '上挥',
+    name: '食指上指',
+    shortLabel: '食指上',
     emoji: '👆',
-    cookingActionLabel: '音量 +15%',
-    globalActionLabel: '页面向下滚动',
-    description: '手掌由下向上轻快挥动',
+    cookingActionLabel: '音量+10%',
+    globalActionLabel: '音量+10%',
+    description: '竖起食指朝上保持片刻',
   },
   swipe_down: {
     kind: 'swipe_down',
-    name: '向下挥手',
-    shortLabel: '下挥',
+    name: '大拇指朝下',
+    shortLabel: '拇指下',
     emoji: '👇',
-    cookingActionLabel: '音量 -15%',
-    globalActionLabel: '页面向上滚动',
-    description: '手掌由上向下轻快挥动',
+    cookingActionLabel: '音量-10%',
+    globalActionLabel: '音量-10%',
+    description: '大拇指朝下保持片刻',
   },
   victory: {
     kind: 'victory',
-    name: '比耶手势',
-    shortLabel: '比耶',
-    emoji: '✌️',
-    cookingActionLabel: '快进 10 秒',
-    globalActionLabel: '快进 / 语音计时',
-    description: '伸出食指与中指呈 V 字保持片刻',
+    name: '向右挥手',
+    shortLabel: '右挥',
+    emoji: '👉',
+    cookingActionLabel: '快进10秒',
+    globalActionLabel: '快进10秒',
+    description: '手掌向右挥动快进10秒',
   },
   thumb_up: {
     kind: 'thumb_up',
-    name: '竖大拇指',
-    shortLabel: '点赞',
-    emoji: '👍',
-    cookingActionLabel: '启动语音计时',
-    globalActionLabel: '确认 / 语音计时',
-    description: '其余四指收拢、大拇指朝上保持片刻',
+    name: '食指上指',
+    shortLabel: '食指上',
+    emoji: '👆',
+    cookingActionLabel: '音量+10%',
+    globalActionLabel: '音量+10%',
+    description: '竖起食指朝上调高音量',
   },
 };
 
@@ -225,8 +262,10 @@ export interface HandGestureEngineOptions {
   wasmRootPath?: string;
   /** Hand Landmarker .task 模型路径，默认 /mediapipe/hand_landmarker.task */
   modelAssetPath?: string;
-  /** 静态手势连续确认帧数（防抖），默认 6 */
+  /** 静态手势连续确认帧数下限（防抖），默认 6 */
   staticHoldFrames?: number;
+  /** 静态手势持续确认时长（毫秒，防不同刷新率飘移），默认按 staticHoldFrames 推算约 270ms */
+  staticHoldMs?: number;
   /** 触发后冷却时间（毫秒，防重触），默认 900 */
   cooldownMs?: number;
   /** 前置摄像头是否镜像修正左右滑动方向，默认 true */
@@ -366,7 +405,7 @@ function getThumbMetrics(lm: HandLandmarkPoint[], palmSize: number) {
     tipToIndexMcp > palmSize * 0.48 &&
     tipToMcp > palmSize * 0.42;
 
-  // 大拇指明显朝上（图像坐标系 y 向上减小）
+  // 大拇指明显朝上 / 朝下（图像坐标系 y 向下增大）
   const verticalLift = thumbIp.y - thumbTip.y;
   const aboveIndexMcp = indexMcp.y - thumbTip.y;
   const pointingUp =
@@ -374,11 +413,18 @@ function getThumbMetrics(lm: HandLandmarkPoint[], palmSize: number) {
     aboveIndexMcp > palmSize * 0.14 &&
     Math.abs(thumbTip.x - thumbMcp.x) < palmSize * 0.95;
 
-  return { extended, pointingUp, tipToIndexMcp };
+  const verticalDrop = thumbTip.y - thumbIp.y;
+  const belowIndexMcp = thumbTip.y - indexMcp.y;
+  const pointingDown =
+    verticalDrop > palmSize * 0.12 &&
+    belowIndexMcp > palmSize * 0.16 &&
+    Math.abs(thumbTip.x - thumbMcp.x) < palmSize * 0.95;
+
+  return { extended, pointingUp, pointingDown, tipToIndexMcp };
 }
 
 /**
- * 对单帧 21 关键点进行静态手势几何分类
+ * 对单帧 21 关键点进行静态手势几何分类（精准对齐 4 大静态手势：食指上指 / 大拇指朝下 / 握拳 / 五指张开）
  */
 export function classifyStaticHandPose(
   lm: HandLandmarkPoint[]
@@ -394,43 +440,41 @@ export function classifyStaticHandPose(
   const pinkyState = getFingerState(lm, 17, 18, 19, 20);
   const thumb = getThumbMetrics(lm, palmSize);
 
-  // 1. 竖大拇指：四指收拢 + 大拇指明确向上伸出
-  if (
-    indexState === 'curled' &&
-    middleState === 'curled' &&
-    ringState === 'curled' &&
-    pinkyState === 'curled' &&
-    thumb.pointingUp
-  ) {
-    return { kind: 'thumb_up', confidence: 0.92 };
-  }
-
-  // 2. 握拳：四指收拢 + 大拇指未竖起
-  if (
-    indexState === 'curled' &&
-    middleState === 'curled' &&
-    ringState === 'curled' &&
-    pinkyState === 'curled' &&
-    !thumb.pointingUp
-  ) {
-    const confidence = thumb.tipToIndexMcp < palmSize * 0.85 ? 0.93 : 0.86;
-    return { kind: 'fist', confidence };
-  }
-
-  // 3. 比耶 V 字：食指与中指伸直并有夹角，无名指和小指收拢
+  // 1. 食指上指：仅食指向上伸直，中指/无名指/小指收拢
   if (
     indexState === 'extended' &&
-    middleState === 'extended' &&
+    middleState === 'curled' &&
     ringState === 'curled' &&
     pinkyState === 'curled'
   ) {
-    const vSpread = dist2D(lm[8], lm[12]) / palmSize;
-    if (vSpread > 0.24) {
-      return {
-        kind: 'victory',
-        confidence: Math.min(0.96, 0.82 + vSpread * 0.2),
-      };
+    const indexRise = lm[5].y - lm[8].y;
+    const indexHoriz = Math.abs(lm[8].x - lm[5].x);
+    if (indexRise > palmSize * 0.35 && indexHoriz < indexRise * 1.1) {
+      return { kind: 'point_up', confidence: 0.93 };
     }
+  }
+
+  // 2. 大拇指朝下：四指收拢 + 大拇指明确向下伸出
+  if (
+    indexState === 'curled' &&
+    middleState === 'curled' &&
+    ringState === 'curled' &&
+    pinkyState === 'curled' &&
+    thumb.pointingDown
+  ) {
+    return { kind: 'thumb_down', confidence: 0.92 };
+  }
+
+  // 3. 握拳：四指收拢 + 大拇指未明显朝下
+  if (
+    indexState === 'curled' &&
+    middleState === 'curled' &&
+    ringState === 'curled' &&
+    pinkyState === 'curled' &&
+    !thumb.pointingDown
+  ) {
+    const confidence = thumb.tipToIndexMcp < palmSize * 0.85 ? 0.93 : 0.87;
+    return { kind: 'closed_fist', confidence };
   }
 
   // 4. 五指张开：四指全部伸直，且大拇指伸出或掌面张开度足够
@@ -475,7 +519,7 @@ export function drawHandSkeleton(
     wristColor = '#22C55E',
     lineWidth = Math.max(1.8, Math.min(3, width / 110)),
     pointRadius = Math.max(2.2, Math.min(4.2, width / 85)),
-    glow = true,
+    glow = false,
   } = options;
 
   const toCanvas = (pt: HandLandmarkPoint) => ({
@@ -532,29 +576,60 @@ export class HandGestureEngine {
   private landmarker: HandLandmarker | null = null;
   private delegate: HandDelegateMode | null = null;
   private initPromise: Promise<HandDelegateMode> | null = null;
+  private initAbortController: AbortController | null = null;
+  private disposed = false;
   private progressListeners = new Set<InitProgressCallback>();
 
   private readonly wasmRootPath: string;
   private readonly modelAssetPath: string;
-  private readonly staticHoldFrames: number;
-  private readonly cooldownMs: number;
-  private readonly mirrorX: boolean;
+  private staticHoldFrames: number;
+  private staticHoldMs: number;
+  private cooldownMs: number;
+  private mirrorX: boolean;
   private readonly swipeWindowMs: number;
 
   private trajectory: TrajectorySample[] = [];
   private candidatePose: HandGestureKind | null = null;
   private candidateFrames = 0;
+  private candidateStartMs = 0;
   private lastTriggeredAt = 0;
   private lastVideoTimestamp = -1;
+  private lastVideoCurrentTime = -1;
+  private lastFrameResult: FrameDetectionResult | null = null;
 
   constructor(options: HandGestureEngineOptions = {}) {
     this.wasmRootPath = options.wasmRootPath ?? DEFAULT_WASM_ROOT_PATH;
     this.modelAssetPath =
       options.modelAssetPath ?? DEFAULT_MODEL_ASSET_PATH;
     this.staticHoldFrames = options.staticHoldFrames ?? 6;
+    this.staticHoldMs =
+      options.staticHoldMs ?? Math.max(220, this.staticHoldFrames * 45);
     this.cooldownMs = options.cooldownMs ?? 900;
     this.mirrorX = options.mirrorX ?? true;
     this.swipeWindowMs = options.swipeWindowMs ?? 420;
+  }
+
+  public updateOptions(
+    options: Pick<
+      HandGestureEngineOptions,
+      'cooldownMs' | 'staticHoldFrames' | 'staticHoldMs' | 'mirrorX'
+    >
+  ): void {
+    if (typeof options.cooldownMs === 'number') {
+      this.cooldownMs = options.cooldownMs;
+    }
+    if (typeof options.staticHoldFrames === 'number') {
+      this.staticHoldFrames = options.staticHoldFrames;
+      if (typeof options.staticHoldMs !== 'number') {
+        this.staticHoldMs = Math.max(220, options.staticHoldFrames * 45);
+      }
+    }
+    if (typeof options.staticHoldMs === 'number') {
+      this.staticHoldMs = options.staticHoldMs;
+    }
+    if (typeof options.mirrorX === 'boolean') {
+      this.mirrorX = options.mirrorX;
+    }
   }
 
   public isReady(): boolean {
@@ -633,6 +708,10 @@ export class HandGestureEngine {
    * 初始化 MediaPipe Hand Landmarker（并行拉取 WASM 与模型 + 25s 超时保护 + GPU 优先自动降级 CPU）
    */
   public async init(onProgress?: InitProgressCallback): Promise<HandDelegateMode> {
+    if (this.disposed) {
+      throw new Error('手势引擎已释放');
+    }
+
     if (this.landmarker && this.delegate) {
       onProgress?.({
         stage: 'warmup',
@@ -657,6 +736,7 @@ export class HandGestureEngine {
     }
 
     const controller = new AbortController();
+    this.initAbortController = controller;
     let timedOut = false;
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -668,7 +748,7 @@ export class HandGestureEngine {
         stageOverride?: InitProgressStage,
         labelOverride?: string
       ) => {
-        if (timedOut) return;
+        if (timedOut || this.disposed) return;
         const percent = wasmDone
           ? Math.min(86, 20 + Math.round(modelPct * 0.66))
           : Math.min(80, 5 + Math.round(modelPct * 0.72));
@@ -718,6 +798,9 @@ export class HandGestureEngine {
         modelBufferPromise,
       ]);
 
+      if (this.disposed) {
+        throw new Error('手势引擎已释放');
+      }
       if (timedOut) {
         throw new Error('手势模型加载超时（25秒），请检查网络或使用模拟手势');
       }
@@ -775,13 +858,17 @@ export class HandGestureEngine {
         }
       }
 
-      if (timedOut) {
+      if (timedOut || this.disposed) {
         try {
           created.close();
         } catch {
-          // 忽略超时后延迟创建实例的释放异常
+          // 忽略超时或已释放后延迟创建实例的关闭异常
         }
-        throw new Error('手势模型加载超时（25秒），请检查网络或使用模拟手势');
+        throw new Error(
+          this.disposed
+            ? '手势引擎已释放'
+            : '手势模型加载超时（25秒），请检查网络或使用模拟手势'
+        );
       }
 
       this.landmarker = created;
@@ -802,16 +889,22 @@ export class HandGestureEngine {
       }, INIT_TIMEOUT_MS);
     });
 
-    this.initPromise = Promise.race([runInit(), timeoutPromise]);
+    const racePromise = Promise.race([runInit(), timeoutPromise]);
+    this.initPromise = racePromise;
 
     try {
-      return await this.initPromise;
+      return await racePromise;
     } catch (err) {
-      this.initPromise = null;
+      if (this.initPromise === racePromise) {
+        this.initPromise = null;
+      }
       throw err;
     } finally {
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
+      }
+      if (this.initAbortController === controller) {
+        this.initAbortController = null;
       }
       if (onProgress) {
         this.progressListeners.delete(onProgress);
@@ -826,13 +919,26 @@ export class HandGestureEngine {
     this.trajectory = [];
     this.candidatePose = null;
     this.candidateFrames = 0;
+    this.candidateStartMs = 0;
     this.lastVideoTimestamp = -1;
+    this.lastVideoCurrentTime = -1;
+    this.lastFrameResult = null;
   }
 
   /**
-   * 释放底层 WASM / GPU 资源
+   * 释放底层 WASM / GPU 资源（同时中止在途初始化防泄漏）
    */
   public dispose(): void {
+    this.disposed = true;
+    if (this.initAbortController) {
+      try {
+        this.initAbortController.abort();
+      } catch {
+        // 忽略中止异常
+      }
+      this.initAbortController = null;
+    }
+    this.progressListeners.clear();
     this.reset();
     if (this.landmarker) {
       try {
@@ -853,11 +959,26 @@ export class HandGestureEngine {
     video: HTMLVideoElement,
     timestampMs: number
   ): FrameDetectionResult {
+    // 跳过同一视频帧的重复推理，避免高刷新率屏幕（60/120Hz）下无谓算力消耗
+    if (
+      video.currentTime > 0 &&
+      video.currentTime === this.lastVideoCurrentTime &&
+      this.lastFrameResult
+    ) {
+      return {
+        ...this.lastFrameResult,
+        triggeredGesture: null,
+      };
+    }
+
     const safeTs =
       timestampMs > this.lastVideoTimestamp
         ? timestampMs
         : this.lastVideoTimestamp + 1;
     this.lastVideoTimestamp = safeTs;
+    if (video.currentTime > 0) {
+      this.lastVideoCurrentTime = video.currentTime;
+    }
 
     const cooldownRemainingMs = Math.max(
       0,
@@ -979,12 +1100,13 @@ export class HandGestureEngine {
       };
     }
 
-    // 4. 静态手势连续帧确认防抖
+    // 4. 静态手势按持续时长防抖（兼容 18fps / 60Hz / 120Hz 一致手感）
     const staticPose = classifyStaticHandPose(landmarks);
     if (!staticPose) {
       this.candidatePose = null;
       this.candidateFrames = 0;
-      return {
+      this.candidateStartMs = 0;
+      const idleRes: FrameDetectionResult = {
         handDetected: true,
         landmarks,
         handedness,
@@ -992,6 +1114,8 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs: 0,
       };
+      this.lastFrameResult = idleRes;
+      return idleRes;
     }
 
     if (this.candidatePose === staticPose.kind) {
@@ -999,12 +1123,17 @@ export class HandGestureEngine {
     } else {
       this.candidatePose = staticPose.kind;
       this.candidateFrames = 1;
+      this.candidateStartMs = safeTs;
     }
 
-    if (this.candidateFrames >= this.staticHoldFrames) {
+    const holdElapsedMs = Math.max(0, safeTs - this.candidateStartMs);
+    const minFramesRequired = Math.min(3, Math.max(2, Math.floor(this.staticHoldFrames / 2)));
+
+    if (holdElapsedMs >= this.staticHoldMs && this.candidateFrames >= minFramesRequired) {
       this.lastTriggeredAt = safeTs;
       this.candidatePose = null;
       this.candidateFrames = 0;
+      this.candidateStartMs = 0;
       this.trajectory = [];
 
       const event: GestureEvent = {
@@ -1015,7 +1144,7 @@ export class HandGestureEngine {
         meta: GESTURE_META[staticPose.kind],
       };
 
-      return {
+      const triggeredRes: FrameDetectionResult = {
         handDetected: true,
         landmarks,
         handedness,
@@ -1023,19 +1152,27 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs: this.cooldownMs,
       };
+      this.lastFrameResult = triggeredRes;
+      return triggeredRes;
     }
 
-    return {
+    const progress = Math.min(
+      1,
+      Math.max(holdElapsedMs / Math.max(1, this.staticHoldMs), this.candidateFrames / Math.max(2, this.staticHoldFrames))
+    );
+    const pendingRes: FrameDetectionResult = {
       handDetected: true,
       landmarks,
       handedness,
       triggeredGesture: null,
       pendingPose: {
         kind: staticPose.kind,
-        progress: Math.min(1, this.candidateFrames / this.staticHoldFrames),
+        progress,
       },
       cooldownRemainingMs: 0,
     };
+    this.lastFrameResult = pendingRes;
+    return pendingRes;
   }
 
   private isMovingFast(): boolean {
@@ -1098,13 +1235,6 @@ export class HandGestureEngine {
     if (absDx >= threshold && absDx > absDy * axisRatio) {
       return {
         kind: effectiveDx < 0 ? 'swipe_left' : 'swipe_right',
-        confidence,
-      };
-    }
-
-    if (absDy >= threshold && absDy > absDx * axisRatio) {
-      return {
-        kind: dy < 0 ? 'swipe_up' : 'swipe_down',
         confidence,
       };
     }

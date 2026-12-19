@@ -21,12 +21,12 @@ import type { CookingPersona, DietGoal, SaltLevel, SpiceLevel } from '../types';
 
 const CHEF_CHAR_IMG = '/assets/chef/chef_character_9a666fed.png';
 
-const SPICE_OPTIONS: Array<{ value: SpiceLevel; level: string; hint: string }> = [
-  { value: '不辣', level: 'LV.0', hint: '原汁原味' },
-  { value: '微辣', level: 'LV.1', hint: '轻盈提香' },
-  { value: '中辣', level: 'LV.2', hint: '家常过瘾' },
-  { value: '特辣', level: 'LV.3', hint: '酣畅解馋' },
-  { value: '爆辣', level: 'LV.4', hint: '川渝重辣' },
+const SPICE_OPTIONS: Array<{ value: SpiceLevel; hint: string }> = [
+  { value: '不辣', hint: '原汁原味' },
+  { value: '微辣', hint: '轻盈提香' },
+  { value: '中辣', hint: '家常过瘾' },
+  { value: '特辣', hint: '酣畅解馋' },
+  { value: '爆辣', hint: '川渝重辣' },
 ];
 
 const SALT_OPTIONS: Array<{ value: SaltLevel; desc: string }> = [
@@ -63,6 +63,7 @@ export const OnboardingPage: React.FC = () => {
   const [dislikes, setDislikes] = useState<string[]>(profile.dislikes);
   const [defaultServings, setDefaultServings] = useState<number>(profile.defaultServings);
   const [nickname, setNickname] = useState<string>(profile.nickname);
+  const [submitting, setSubmitting] = useState<boolean>(false);
 
   const selectedPersonaObj = useMemo(
     () => PERSONA_OPTIONS.find((p) => p.id === persona) ?? PERSONA_OPTIONS[0],
@@ -77,27 +78,43 @@ export const OnboardingPage: React.FC = () => {
     );
   };
 
-  const handleFinish = () => {
-    completeOnboarding({
-      persona,
-      spiceLevel,
-      saltLevel,
-      dietGoal,
-      dislikes,
-      defaultServings,
-      nickname: nickname.trim() || '掌饭小萌新',
-    });
+  const handleFinish = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await completeOnboarding({
+        persona,
+        spiceLevel,
+        saltLevel,
+        dietGoal,
+        dislikes,
+        defaultServings,
+        nickname: nickname.trim().slice(0, 16) || '掌饭小萌新',
+      });
+    } catch {
+      // AppContext 已提示错误并回滚路由
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleSkip = () => {
-    completeOnboarding({
-      persona,
-      spiceLevel,
-      saltLevel,
-      dietGoal,
-      dislikes,
-      defaultServings,
-    });
+  const handleSkip = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await completeOnboarding({
+        persona,
+        spiceLevel,
+        saltLevel,
+        dietGoal,
+        dislikes,
+        defaultServings,
+      });
+    } catch {
+      // AppContext 已提示错误并回滚路由
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -115,8 +132,9 @@ export const OnboardingPage: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={handleSkip}
-            className="px-3 py-1 rounded-full bg-[#F2F6EE] hover:bg-[#E8EFE3] text-[#687063] text-[12px] font-medium transition-colors cursor-pointer"
+            disabled={submitting}
+            onClick={() => void handleSkip()}
+            className="px-3 py-1 rounded-full bg-[#F2F6EE] hover:bg-[#E8EFE3] text-[#687063] text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-60"
           >
             先逛逛
           </button>
@@ -149,13 +167,10 @@ export const OnboardingPage: React.FC = () => {
                 />
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] font-semibold text-[#6E8760]">步骤一 · 认识你的厨房日常</div>
+                <div className="text-[11px] font-semibold text-[#6E8760]">步骤一</div>
                 <h1 className="text-[19px] font-bold text-[#42483F] leading-snug mt-0.5">
                   平时你是什么下厨角色？
                 </h1>
-                <p className="text-[12px] text-[#687063] mt-0.5">
-                  我们会据此匹配步骤详略与首页灵感内容
-                </p>
               </div>
             </div>
 
@@ -231,13 +246,10 @@ export const OnboardingPage: React.FC = () => {
         {step === 2 && (
           <div key="step-2" className="animate-zf-pop space-y-4">
             <div className="px-1">
-              <span className="text-[11px] font-semibold text-[#6E8760]">步骤二 · 口味与份量档案</span>
+              <span className="text-[11px] font-semibold text-[#6E8760]">步骤二</span>
               <h1 className="text-[20px] font-bold text-[#42483F] mt-0.5">
                 设定你的专属口味偏好
               </h1>
-              <p className="text-[12px] text-[#8A9185] mt-1">
-                后续食谱推荐、忌口提醒与勺数克重换算都会按此档案自动适配
-              </p>
             </div>
 
             {/* 辣度 */}
@@ -322,7 +334,6 @@ export const OnboardingPage: React.FC = () => {
             <section className="zf-card p-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[13.5px] font-bold text-[#42483F]">近期饮食目标</span>
-                <span className="text-[11px] text-[#8A9185]">可随时修改</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {DIET_GOAL_OPTIONS.map((opt) => {
@@ -386,7 +397,6 @@ export const OnboardingPage: React.FC = () => {
                   </span>
                   <div>
                     <div className="text-[13.5px] font-bold text-[#42483F]">默认用餐人数</div>
-                    <div className="text-[10.5px] text-[#8A9185]">调料勺数与克重自动按份数换算</div>
                   </div>
                 </div>
 
@@ -431,9 +441,6 @@ export const OnboardingPage: React.FC = () => {
                   <h1 className="text-[21px] font-bold text-[#42483F] leading-snug mt-2">
                     {nickname.trim() || '掌饭小萌新'} 的小厨房
                   </h1>
-                  <p className="text-[12px] text-[#687063] mt-1 leading-relaxed">
-                    你的口味与下厨偏好都已记好啦，随时可以在「我的」页面中修改调整。
-                  </p>
                 </div>
                 <div className="w-16 h-16 rounded-2xl bg-[#E8EFE3] border border-[#91A982]/25 p-1.5 flex items-center justify-center shrink-0">
                   <img
@@ -445,15 +452,18 @@ export const OnboardingPage: React.FC = () => {
               </div>
 
               <div className="pt-3 border-t border-[#E8EFE3]">
-                <label className="block text-[12px] font-semibold text-[#5D6659] mb-1.5">
-                  给你的厨房取个昵称
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[12px] font-semibold text-[#5D6659]">
+                    给你的厨房取个昵称
+                  </label>
+                  <span className="text-[11px] text-[#8A9185] zf-num">{nickname.length}/16</span>
+                </div>
                 <input
                   type="text"
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
-                  maxLength={14}
-                  placeholder="输入你的厨房昵称"
+                  maxLength={16}
+                  placeholder="输入你的厨房昵称（最多 16 个字符）"
                   className="zf-input w-full px-3.5 py-2.5 text-[13.5px] font-medium"
                 />
               </div>
@@ -547,10 +557,11 @@ export const OnboardingPage: React.FC = () => {
         ) : (
           <button
             type="button"
-            onClick={handleFinish}
-            className="zf-btn-primary flex-1 h-11 text-[14px] flex items-center justify-center gap-1.5 cursor-pointer"
+            disabled={submitting}
+            onClick={() => void handleFinish()}
+            className="zf-btn-primary flex-1 h-11 text-[14px] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
-            开启掌饭小厨
+            {submitting ? '正在开启厨房…' : '开启掌饭小厨'}
             <ArrowRight size={15} />
           </button>
         )}

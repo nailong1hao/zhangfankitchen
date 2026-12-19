@@ -15,9 +15,22 @@ import {
   RotateCcw,
   Shield,
   SlidersHorizontal,
+  Smartphone,
   Users,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
+import {
+  checkForAndroidApkUpdate,
+  DEFAULT_APK_DOWNLOAD_URL,
+  fetchAndroidReleaseInfo,
+  formatFileSize,
+  getLocalNativeAppInfo,
+  isAndroidNativeShell,
+  triggerOpenApkUpdateModal,
+  type AndroidReleaseInfo,
+  type NativeAppInfo,
+} from '../../services/appUpdater';
 import { DISLIKE_OPTIONS, PERSONA_OPTIONS } from '../../data/mockData';
 import { SubPageHeader } from '../common/SubPageHeader';
 import type { DietGoal, SaltLevel, SpiceLevel } from '../../types';
@@ -101,11 +114,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     notes?: string;
   } | null>(null);
 
+  // Android 原生 APK 更新状态
+  const isAndroidShell = isAndroidNativeShell();
+  const [nativeAppInfo, setNativeAppInfo] = useState<NativeAppInfo | null>(null);
+  const [remoteApkInfo, setRemoteApkInfo] = useState<AndroidReleaseInfo | null>(null);
+  const [checkingApk, setCheckingApk] = useState(false);
+
+  const dialogRef = useDialogAccessibility<HTMLDivElement>({
+    open,
+    onClose,
+  });
+
   useEffect(() => {
     if (!open) return;
     setMode(initialMode);
     setConfirmResetSqlite(false);
     void refreshSqliteStats();
+
+    if (isAndroidShell) {
+      void getLocalNativeAppInfo().then((info) => setNativeAppInfo(info));
+    }
+    void fetchAndroidReleaseInfo()
+      .then((info) => setRemoteApkInfo(info))
+      .catch(() => undefined);
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker
@@ -120,7 +151,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } else {
       setSwStatus('unsupported');
     }
-  }, [open, initialMode, refreshSqliteStats]);
+  }, [open, initialMode, refreshSqliteStats, isAndroidShell]);
 
   useEffect(() => {
     const onSwUpdate = () => {
@@ -133,6 +164,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!open) return null;
 
+  const PREF_LABELS: Record<keyof PrivacyNotifyPrefs, string> = {
+    dmAlerts: '私信与互动消息提醒',
+    expiryAlerts: '临期食材保质期提醒',
+    publicNewPosts: '新作品默认公开',
+    allowDmFromAll: '允许厨友向我发起私信',
+  };
+
   const updatePref = (key: keyof PrivacyNotifyPrefs) => {
     setPrefs((prev) => {
       const next = { ...prev, [key]: !prev[key] };
@@ -141,6 +179,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       } catch {
         // ignore storage errors
       }
+      window.dispatchEvent(new CustomEvent('zf-privacy-prefs-changed', { detail: next }));
+      showToast(
+        `${PREF_LABELS[key]}已${next[key] ? '开启' : '关闭'}`,
+        next[key] ? 'success' : 'info'
+      );
       return next;
     });
   };
@@ -191,7 +234,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       if (isNewBuild || isNewVersion || hasWaitingSw) {
         setUpdateCheckState('available');
-        showToast(`发现线上新版本 v${remoteVersion}`, 'success');
+        showToast(`发现新版本 ${remoteVersion}`, 'success');
       } else {
         setUpdateCheckState('latest');
         showToast('当前已是最新版本', 'info');
@@ -204,49 +247,112 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const handleCheckApkUpdate = async () => {
+    if (checkingApk) return;
+    setCheckingApk(true);
+    try {
+      const res = await checkForAndroidApkUpdate();
+      setNativeAppInfo(res.localInfo);
+      setRemoteApkInfo(res.remoteInfo);
+      if (!res.remoteInfo.available) {
+        showToast('暂未发布新版安装包', 'info');
+      } else if (res.hasUpdate) {
+        showToast(`发现新版本安装包 ${res.remoteInfo.versionName}`, 'success');
+        triggerOpenApkUpdateModal({
+          localInfo: res.localInfo,
+          remoteInfo: res.remoteInfo,
+        });
+      } else {
+        showToast(
+          res.localInfo
+            ? `当前客户端版本 ${res.localInfo.versionName} 已是最新`
+            : `最新安装包版本为 ${res.remoteInfo.versionName}`,
+          'info'
+        );
+      }
+    } catch {
+      showToast('检查安装包更新失败，请检查网络', 'warning');
+    } finally {
+      setCheckingApk(false);
+    }
+  };
+
   const handleApplyHotUpdate = async () => {
     if (applyingUpdate) return;
     setApplyingUpdate(true);
     showToast('正在切换至最新线上版本…', 'info');
+
+    let reloaded = false;
+    const doReload = () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
     try {
       if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('controllerchange', doReload, {
+          once: true,
+        });
         const reg = await navigator.serviceWorker.getRegistration();
         if (reg?.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-        reg?.active?.postMessage({ type: 'CLEAR_PAGES_CACHE' });
+        reg?.active?.postMessage({ type: 'CLEAR_ALL_WEB_CACHES' });
         await reg?.update().catch(() => undefined);
       }
       if ('caches' in window) {
         const keys = await caches.keys();
+        const pageCacheNames = keys.filter((k) => k.startsWith('zhangfan-pages'));
         await Promise.all(
-          keys.filter((k) => k.startsWith('zhangfan-pages')).map((k) => caches.delete(k))
+          keys
+            .filter(
+              (k) =>
+                k.startsWith('zhangfan-pages') ||
+                k.startsWith('zhangfan-static') ||
+                k.startsWith('zhangfan-media')
+            )
+            .map((k) => caches.delete(k))
         );
+        // 页面缓存里存着离线兜底页 offline.html，清理后立即补回，避免切换途中断网时无页可退
+        await Promise.all(
+          pageCacheNames.map(async (name) => {
+            try {
+              const cache = await caches.open(name);
+              await cache.add(new Request('/offline.html', { cache: 'reload' }));
+            } catch {
+              // 断网时忽略，Service Worker 安装/激活时会再次补齐
+            }
+          })
+        );
+        try {
+          const reg = await navigator.serviceWorker?.getRegistration();
+          reg?.active?.postMessage({ type: 'RECACHE_OFFLINE_PAGE' });
+        } catch {
+          // ignore
+        }
       }
     } catch {
       // ignore
     }
-    window.setTimeout(() => {
-      window.location.reload();
-    }, 180);
+    window.setTimeout(doReload, 650);
   };
 
   const renderToggleRow = (
     title: string,
-    desc: string,
     checked: boolean,
     onToggle: () => void
   ) => (
     <div className="flex items-center justify-between gap-3 py-2">
       <div className="min-w-0">
         <div className="text-[13px] font-bold text-[#42483F]">{title}</div>
-        <p className="text-[11px] text-[#8A9185] mt-0.5 leading-relaxed">{desc}</p>
       </div>
       <button
         type="button"
         role="switch"
+        aria-label={title}
         aria-checked={checked}
         onClick={onToggle}
         className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
-          checked ? 'bg-[#91A982] justify-end' : 'bg-[#DCE2D7] justify-start'
+          checked ? 'bg-[#5B7350] justify-end' : 'bg-[#CFD7C9] justify-start'
         }`}
       >
         <span className="w-5 h-5 rounded-full bg-white shadow-xs block" />
@@ -260,12 +366,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={mode === 'personalization' ? '口味与交互偏好' : '系统与账号设置'}
+        tabIndex={-1}
+        className="w-full h-full sm:max-w-[430px] sm:h-[min(860px,calc(100dvh-32px))] sm:rounded-[38px] sm:border-[6px] sm:border-white bg-[#FAFAF6] flex flex-col overflow-hidden animate-zf-pop shadow-2xl outline-none overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <SubPageHeader
           title={mode === 'personalization' ? '口味与交互偏好' : '系统与账号设置'}
-          subtitle="掌饭小厨 · 奶油鼠尾草定制体验"
           onBack={onClose}
         />
 
@@ -303,15 +413,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex-1 overflow-y-auto px-4 pt-2 pb-8 space-y-3.5 no-scrollbar pb-safe">
           {mode === 'personalization' ? (
             <>
-              {/* MediaPipe 隔空手势快捷开关 */}
+              {/* 隔空手势快捷开关 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-1">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6E8760] mb-1">
+                <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#526A46] mb-1">
                   <Hand className="w-3.5 h-3.5" />
-                  <span>HAND GESTURE · MEDIAPIPE</span>
+                  <span>隔空手势</span>
                 </div>
                 {renderToggleRow(
-                  '隔空手势控屏（MediaPipe）',
-                  '做饭手上有油污时，挥手切换页面或上下滚动，握拳确认当前卡片',
+                  '隔空手势控屏',
                   gestureEnabled,
                   () => {
                     const next = !gestureEnabled;
@@ -326,14 +435,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* 厨艺阶段 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-2.5">
-                <div>
-                  <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                    COOKING STAGE
-                  </div>
-                  <h4 className="text-[14.5px] font-bold text-[#42483F] mt-0.5">
-                    我的厨艺阶段
-                  </h4>
-                </div>
+                <h4 className="text-[14.5px] font-bold text-[#42483F]">
+                  我的厨艺阶段
+                </h4>
                 <div className="space-y-1.5">
                   {PERSONA_OPTIONS.map((opt) => {
                     const active = profile.persona === opt.id;
@@ -356,15 +460,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <span className="text-[13px] font-bold text-[#42483F]">
                               {opt.label}
                             </span>
-                            <span className="px-2 py-0.5 rounded-full bg-white text-[#5B7350] text-[10px] font-semibold border border-[#E8EFE3]">
+                            <span className="px-2 py-0.5 rounded-full bg-white text-[#526A46] text-[10px] font-semibold border border-[#E8EFE3]">
                               {opt.badge}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[#8A9185] truncate mt-0.5">
-                            {opt.description}
-                          </p>
                         </div>
-                        {active && <Check className="w-4 h-4 text-[#6E8760] shrink-0" />}
+                        {active && <Check className="w-4 h-4 text-[#526A46] shrink-0" />}
                       </button>
                     );
                   })}
@@ -374,14 +475,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* 口味、目标与人数 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-4">
                 <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                      TASTE & DIET
-                    </div>
-                    <h4 className="text-[14.5px] font-bold text-[#42483F] mt-0.5">
-                      口味偏好与默认份量
-                    </h4>
-                  </div>
+                  <h4 className="text-[14.5px] font-bold text-[#42483F]">
+                    口味偏好与默认份量
+                  </h4>
                   <Flame className="w-4 h-4 text-[#E99A68]" />
                 </div>
 
@@ -466,22 +562,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      aria-label="减少默认做饭人数"
                       onClick={() =>
                         updateProfile({ defaultServings: Math.max(1, profile.defaultServings - 1) })
                       }
-                      className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-[14px] font-bold w-9 text-center text-[#5B7350] zf-num">
+                    <span className="text-[14px] font-bold w-9 text-center text-[#526A46] zf-num">
                       {profile.defaultServings}人
                     </span>
                     <button
                       type="button"
+                      aria-label="增加默认做饭人数"
                       onClick={() =>
                         updateProfile({ defaultServings: Math.min(6, profile.defaultServings + 1) })
                       }
-                      className="w-7 h-7 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -517,25 +615,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* 通知与隐私偏好 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] divide-y divide-[#E8EFE3]">
-                <div className="pb-2 flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6E8760]">
+                <div className="pb-2 flex items-center gap-1.5 text-[12px] font-bold text-[#526A46]">
                   <Bell className="w-3.5 h-3.5" />
-                  <span>NOTIFICATIONS & PRIVACY</span>
+                  <span>通知与隐私</span>
                 </div>
                 {renderToggleRow(
                   '私信与互动消息提醒',
-                  '收到厨友新私信、点赞或暖心评论时优先展示角标提示',
                   prefs.dmAlerts,
                   () => updatePref('dmAlerts')
                 )}
                 {renderToggleRow(
                   '临期食材保质期提醒',
-                  '冰箱食材剩余保质期 ≤ 2 天时优先提醒消耗',
                   prefs.expiryAlerts,
                   () => updatePref('expiryAlerts')
                 )}
                 {renderToggleRow(
                   '允许厨友向我发起私信',
-                  '关闭后仅已互加好友可向你发送 1 对 1 私信',
                   prefs.allowDmFromAll,
                   () => updatePref('allowDmFromAll')
                 )}
@@ -550,21 +645,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }}
                 className="w-full py-2.5 rounded-full bg-white hover:bg-[#E8EFE3]/60 border border-[#E8EFE3] text-[#42483F] text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
-                <RotateCcw className="w-4 h-4 text-[#6E8760]" />
+                <RotateCcw className="w-4 h-4 text-[#526A46]" />
                 <span>重新体验首次登录引导页</span>
               </button>
             </>
           ) : (
             <>
-              {/* MediaPipe 手势控屏 */}
+              {/* 隔空手势控屏 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-1">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6E8760] mb-1">
+                <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#526A46] mb-1">
                   <Hand className="w-3.5 h-3.5" />
-                  <span>GESTURE ENGINE</span>
+                  <span>隔空手势</span>
                 </div>
                 {renderToggleRow(
-                  '全局隔空手势控屏（MediaPipe）',
-                  '开启前置摄像头手势识别，免触屏浏览食谱、社区与我的页面',
+                  '全局隔空手势控屏',
                   gestureEnabled,
                   () => {
                     const next = !gestureEnabled;
@@ -577,22 +671,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </section>
 
-              {/* 小厨 AI 引擎状态 */}
-              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                      MANAGED AI ROUTER
-                    </div>
-                    <h4 className="text-[14px] font-bold text-[#42483F] mt-0.5 flex items-center gap-1.5">
-                      <Bot className="w-4 h-4 text-[#91A982]" />
-                      <span>小厨 AI 引擎托管状态</span>
-                    </h4>
-                    <p className="text-[11.5px] mt-1 leading-relaxed text-[#8A9185]">
-                      小厨 AI 接口与密钥已由服务端 AES-256-GCM 加密托管并统一调度，前端不保存任何密钥。
-                    </p>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10.5px] font-bold shrink-0">
+              {/* 小厨智能引擎状态 */}
+              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3]">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-[14px] font-bold text-[#42483F] flex items-center gap-1.5">
+                    <Bot className="w-4 h-4 text-[#526A46]" />
+                    <span>小厨智能助手</span>
+                  </h4>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#526A46] text-[10.5px] font-bold shrink-0">
                     已就绪
                   </span>
                 </div>
@@ -600,17 +686,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* 版本与在线热更新 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                      HOT UPDATE
-                    </div>
-                    <h4 className="text-[14px] font-bold text-[#42483F] mt-0.5 flex items-center gap-1.5">
-                      <CloudDownload className="w-4 h-4 text-[#91A982]" />
-                      <span>版本与在线热更新</span>
-                    </h4>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350] text-[10.5px] font-bold shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-[14px] font-bold text-[#42483F] flex items-center gap-1.5">
+                    <CloudDownload className="w-4 h-4 text-[#526A46]" />
+                    <span>版本与在线更新</span>
+                  </h4>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#526A46] text-[10.5px] font-bold shrink-0">
                     {updateCheckState === 'available' || swStatus === 'waiting'
                       ? '有新版本'
                       : '已是最新'}
@@ -619,14 +700,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="p-3 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] space-y-1.5 text-[11.5px]">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#8A9185]">当前版本</span>
+                    <span className="text-[#616A5D]">当前版本</span>
                     <span className="font-mono font-bold text-[#42483F] zf-num">
-                      v{currentVersion} · {currentBuildId}
+                      版本 {currentVersion}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#8A9185]">离线缓存 (SW)</span>
-                    <span className="font-semibold text-[#687063]">
+                    <span className="text-[#616A5D]">离线缓存</span>
+                    <span className="font-semibold text-[#5B6356]">
                       {swStatus === 'waiting'
                         ? '新版本待刷新'
                         : swStatus === 'ready'
@@ -635,7 +716,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </span>
                   </div>
                   {remoteVersionInfo?.notes && updateCheckState === 'available' && (
-                    <div className="pt-1.5 border-t border-[#E8EFE3] text-[11px] text-[#5B7350]">
+                    <div className="pt-1.5 border-t border-[#E8EFE3] text-[11px] text-[#526A46]">
                       {remoteVersionInfo.notes}
                     </div>
                   )}
@@ -646,40 +727,122 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     disabled={checkingUpdate || applyingUpdate}
                     onClick={handleCheckHotUpdate}
-                    className="flex-1 py-2 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="flex-1 py-2.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                    <span>{checkingUpdate ? '检查中…' : '检查更新'}</span>
+                    <span>{checkingUpdate ? '检查中…' : '检查网页更新'}</span>
                   </button>
                   <button
                     type="button"
                     disabled={applyingUpdate}
                     onClick={handleApplyHotUpdate}
-                    className="flex-1 py-2 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="flex-1 py-2.5 rounded-full bg-[#5B7350] hover:bg-[#4B6141] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <CloudDownload className="w-3.5 h-3.5" />
                     <span>{applyingUpdate ? '刷新中…' : '立即同步'}</span>
                   </button>
                 </div>
+
+                {/* 安卓安装包更新区 */}
+                <div className="pt-3 border-t border-[#E8EFE3] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#42483F]">
+                      <Smartphone className="w-4 h-4 text-[#526A46]" />
+                      <span>手机客户端更新</span>
+                    </div>
+                    {isAndroidShell &&
+                      nativeAppInfo &&
+                      remoteApkInfo?.available &&
+                      remoteApkInfo.versionCode > nativeAppInfo.versionCode && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#FDF1E8] text-[#9A4A20] text-[10px] font-bold">
+                          有新版安装包
+                        </span>
+                      )}
+                  </div>
+
+                  {isAndroidShell ? (
+                    <>
+                      <div className="p-2.5 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] space-y-1 text-[11.5px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[#616A5D]">当前客户端</span>
+                          <span className="font-mono font-bold text-[#42483F] zf-num">
+                            {nativeAppInfo
+                              ? `版本 ${nativeAppInfo.versionName}`
+                              : '读取中…'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[#616A5D]">线上最新版</span>
+                          <span className="font-mono font-bold text-[#526A46] zf-num">
+                            {remoteApkInfo?.available
+                              ? `版本 ${remoteApkInfo.versionName}${
+                                  remoteApkInfo.sizeBytes > 0
+                                    ? ` · ${formatFileSize(remoteApkInfo.sizeBytes)}`
+                                    : ''
+                                }`
+                              : '点击下方检查'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={checkingApk}
+                          onClick={() => void handleCheckApkUpdate()}
+                          className="flex-1 py-2.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${checkingApk ? 'animate-spin' : ''}`} />
+                          <span>{checkingApk ? '检测中…' : '检查安装包更新'}</span>
+                        </button>
+                        {remoteApkInfo?.available &&
+                          nativeAppInfo &&
+                          remoteApkInfo.versionCode > nativeAppInfo.versionCode && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                triggerOpenApkUpdateModal({
+                                  localInfo: nativeAppInfo,
+                                  remoteInfo: remoteApkInfo,
+                                })
+                              }
+                              className="flex-1 py-2.5 rounded-full bg-[#5B7350] hover:bg-[#4B6141] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>一键下载安装</span>
+                            </button>
+                          )}
+                      </div>
+                    </>
+                  ) : (
+                    <a
+                      href={remoteApkInfo?.downloadUrl || DEFAULT_APK_DOWNLOAD_URL}
+                      download="zhangfan-latest.apk"
+                      className="w-full py-2.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-bold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#526A46]" />
+                      <span>
+                        {remoteApkInfo?.available
+                          ? `下载手机客户端（版本 ${remoteApkInfo.versionName}）`
+                          : '下载最新手机客户端'}
+                      </span>
+                    </a>
+                  )}
+                </div>
               </section>
 
-              {/* 后端 SQLite 数据存储 */}
+              {/* 数据库存储 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-[10.5px] font-bold tracking-wider uppercase text-[#6E8760]">
-                      BACKEND SQLITE
-                    </div>
-                    <h4 className="text-[14px] font-bold text-[#42483F] mt-0.5 flex items-center gap-1.5">
-                      <Database className="w-4 h-4 text-[#91A982]" />
-                      <span>服务端 SQLite 数据持久化</span>
-                    </h4>
-                  </div>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-[14px] font-bold text-[#42483F] flex items-center gap-1.5">
+                    <Database className="w-4 h-4 text-[#526A46]" />
+                    <span>云端数据存储</span>
+                  </h4>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 ${
                       sqliteStatus.engine === 'error'
-                        ? 'bg-[#FCECE8] text-[#D96B52]'
-                        : 'bg-[#E8EFE3] text-[#5B7350]'
+                        ? 'bg-[#FCECE8] text-[#C04832]'
+                        : 'bg-[#E8EFE3] text-[#526A46]'
                     }`}
                   >
                     {sqliteStatus.engine === 'error'
@@ -692,17 +855,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="p-3 rounded-[14px] bg-[#FAFAF6] border border-[#E8EFE3] space-y-2 text-[11.5px]">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#8A9185]">数据库体积</span>
+                    <span className="text-[#616A5D]">数据体积</span>
                     <span className="font-mono font-bold text-[#42483F] zf-num">
                       {sqliteStatus.dbSizeBytes > 0
-                        ? `${(sqliteStatus.dbSizeBytes / 1024).toFixed(1)} KB`
+                        ? `${(sqliteStatus.dbSizeBytes / 1024).toFixed(1)} 千字节`
                         : '计算中…'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#8A9185]">持久化状态</span>
-                    <span className="font-medium text-[#687063]">
-                      {sqliteStatus.persistedOnServer !== false ? '已落盘服务端 SQLite' : '等待同步'}
+                    <span className="text-[#616A5D]">存储状态</span>
+                    <span className="font-medium text-[#5B6356]">
+                      {sqliteStatus.persistedOnServer !== false ? '已同步云端数据库' : '等待同步'}
                       {sqliteStatus.lastSyncedAt ? ` · ${sqliteStatus.lastSyncedAt}` : ''}
                     </span>
                   </div>
@@ -714,7 +877,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={stat.table}
                           className="px-2 py-1.5 rounded-lg bg-white border border-[#E8EFE3] flex items-center justify-between gap-1"
                         >
-                          <span className="text-[10.5px] text-[#8A9185] truncate" title={stat.table}>
+                          <span className="text-[10.5px] text-[#616A5D] truncate">
                             {stat.label}
                           </span>
                           <span className="text-[11px] font-mono font-bold text-[#42483F] zf-num">
@@ -734,12 +897,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="flex-1 py-2 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>导出 .sqlite</span>
+                    <span>导出数据备份</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => void refreshSqliteStats()}
-                    className="px-4 py-2 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] text-[#687063] text-[12px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                    className="px-4 py-2 rounded-full bg-[#FAFAF6] border border-[#E8EFE3] text-[#5B6356] text-[12px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>刷新</span>
@@ -751,15 +914,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     disabled={!sqliteStatus.ready || resettingSqlite}
                     onClick={() => setConfirmResetSqlite(true)}
-                    className="w-full py-2 rounded-full bg-[#FAFAF6] hover:bg-[#E8EFE3]/60 border border-[#E8EFE3] text-[#687063] text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="w-full py-2 rounded-full bg-[#FAFAF6] hover:bg-[#E8EFE3]/60 border border-[#E8EFE3] text-[#5B6356] text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>重置当前账号数据为初始种子</span>
+                    <span>重置当前账号数据</span>
                   </button>
                 ) : (
                   <div className="p-3 rounded-[14px] bg-[#FDF1E8] border border-[#E99A68]/40 space-y-2">
                     <p className="text-[11.5px] font-medium text-[#42483F]">
-                      确认将当前账号的冰箱、打卡、草稿与偏好重置为初始种子数据吗？（不影响其他账号）
+                      确认重置当前账号的冰箱、打卡、草稿与偏好吗？
                     </p>
                     <div className="flex gap-2">
                       <button
@@ -777,7 +940,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           setConfirmResetSqlite(false);
                           void resetSqliteDatabase().finally(() => setResettingSqlite(false));
                         }}
-                        className="flex-1 py-1.5 rounded-full bg-[#D96B52] text-white text-[11.5px] font-bold cursor-pointer"
+                        className="flex-1 py-1.5 rounded-full bg-[#C04832] text-white text-[11.5px] font-bold cursor-pointer"
                       >
                         确认重置
                       </button>
@@ -788,14 +951,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* 账号与退出登录 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-3">
-                <div className="flex items-start gap-2">
-                  <Shield className="w-4 h-4 text-[#91A982] mt-0.5 shrink-0" />
-                  <div>
-                    <h4 className="text-[14px] font-bold text-[#42483F]">账号与切换登录</h4>
-                    <p className="text-[11.5px] mt-1 leading-relaxed text-[#8A9185]">
-                      当前登录账号：<strong className="text-[#42483F]">{authUser?.username ?? '-'}</strong>（{profile.nickname}），所有厨房数据均独立保存在后端 SQLite 中。
-                    </p>
-                  </div>
+                <div className="flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-[#526A46] shrink-0" />
+                  <h4 className="text-[14px] font-bold text-[#42483F]">
+                    当前账号：{authUser?.username ?? '-'}
+                  </h4>
                 </div>
 
                 <button

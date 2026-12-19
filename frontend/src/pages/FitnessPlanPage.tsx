@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   ChevronRight,
@@ -51,6 +51,25 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
   const [swappingSlot, setSwappingSlot] = useState<MealSlot | null>(null);
   const [regenerating, setRegenerating] = useState(false);
 
+  const mountedRef = useRef(true);
+  const swapTimerRef = useRef<number | null>(null);
+  const regenTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (swapTimerRef.current !== null) {
+        window.clearTimeout(swapTimerRef.current);
+        swapTimerRef.current = null;
+      }
+      if (regenTimerRef.current !== null) {
+        window.clearTimeout(regenTimerRef.current);
+        regenTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const plan = getMealPlan(goal, planId);
   const effectiveGoal = plan.goal;
   const meta = FITNESS_GOAL_META[effectiveGoal];
@@ -76,26 +95,62 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
     };
   }, [plan]);
 
-  const handleSwapSlot = (slot: MealSlot) => {
-    setSwappingSlot(slot);
-    if (planId) {
-      replaceRoute({ name: 'fitness-plan', goal: effectiveGoal });
+  const handleSwapSlot = async (slot: MealSlot) => {
+    if (swappingSlot !== null || regenerating) return;
+    if (swapTimerRef.current !== null) {
+      window.clearTimeout(swapTimerRef.current);
+      swapTimerRef.current = null;
     }
-    swapSingleMeal(effectiveGoal, slot);
-    window.setTimeout(() => setSwappingSlot(null), 220);
+    setSwappingSlot(slot);
+    try {
+      await swapSingleMeal(effectiveGoal, slot, planId);
+      if (!mountedRef.current) return;
+      if (planId) {
+        replaceRoute({ name: 'fitness-plan', goal: effectiveGoal });
+      }
+    } catch {
+      // AppContext 已回滚并给出失败提示，保留当前路由防止状态漂移
+    } finally {
+      if (mountedRef.current) {
+        swapTimerRef.current = window.setTimeout(() => {
+          swapTimerRef.current = null;
+          if (mountedRef.current) {
+            setSwappingSlot(null);
+          }
+        }, 220);
+      }
+    }
   };
 
-  const handleRegenerateAll = () => {
-    setRegenerating(true);
-    regenerateDailyMealPlan(effectiveGoal);
-    if (planId) {
-      replaceRoute({ name: 'fitness-plan', goal: effectiveGoal });
+  const handleRegenerateAll = async () => {
+    if (regenerating || swappingSlot !== null) return;
+    if (regenTimerRef.current !== null) {
+      window.clearTimeout(regenTimerRef.current);
+      regenTimerRef.current = null;
     }
-    window.setTimeout(() => setRegenerating(false), 260);
+    setRegenerating(true);
+    try {
+      await regenerateDailyMealPlan(effectiveGoal);
+      if (!mountedRef.current) return;
+      if (planId) {
+        replaceRoute({ name: 'fitness-plan', goal: effectiveGoal });
+      }
+    } catch {
+      // AppContext 已回滚并给出失败提示，保留当前路由防止状态漂移
+    } finally {
+      if (mountedRef.current) {
+        regenTimerRef.current = window.setTimeout(() => {
+          regenTimerRef.current = null;
+          if (mountedRef.current) {
+            setRegenerating(false);
+          }
+        }, 260);
+      }
+    }
   };
 
   const handleShare = () => {
-    const summary = `【掌饭小厨 · ${plan.title}】共 ${plan.totalCalories} kcal：早-${plan.meals.breakfast.name} / 午-${plan.meals.lunch.name} / 加-${plan.meals.snack.name} / 晚-${plan.meals.dinner.name}`;
+    const summary = `【掌饭小厨 · ${plan.title}】共 ${plan.totalCalories} 千卡：早-${plan.meals.breakfast.name} / 午-${plan.meals.lunch.name} / 加-${plan.meals.snack.name} / 晚-${plan.meals.dinner.name}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(summary).catch(() => {});
     }
@@ -107,13 +162,13 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
       {/* 统一二级页顶栏（单一标准返回箭头） */}
       <SubPageHeader
         title={plan.title}
-        subtitle={`共 ${plan.totalCalories} kcal · ${meta.badge}`}
+        subtitle={`共 ${plan.totalCalories} 千卡 · ${meta.badge}`}
         onBack={goBack}
         rightSlot={
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => toggleLike('mealPlans', plan.id, plan)}
+              onClick={() => void toggleLike('mealPlans', plan.id, plan).catch(() => {})}
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 liked
                   ? 'bg-[#FCECE8] text-[#D96B52]'
@@ -126,7 +181,7 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
 
             <button
               type="button"
-              onClick={() => toggleFavorite('mealPlans', plan.id, plan)}
+              onClick={() => void toggleFavorite('mealPlans', plan.id, plan).catch(() => {})}
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 favorited
                   ? 'bg-[#FDF1E8] text-[#E99A68]'
@@ -164,7 +219,7 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
                   {plan.totalCalories}
                 </span>
                 <span className="text-[12.5px] font-medium text-[#8A9185]">
-                  kcal / 全天推荐
+                  千卡 / 全天推荐
                 </span>
               </div>
             </div>
@@ -192,9 +247,9 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
           {/* 三列柔和营养卡片 */}
           <div className="grid grid-cols-3 gap-2">
             {[
-              { label: '蛋白质', value: `${totals.protein}g`, pct: `${totals.proteinPct}%`, dot: '#91A982', bg: '#F2F6EE' },
-              { label: '碳水', value: `${totals.carbs}g`, pct: `${totals.carbsPct}%`, dot: '#E99A68', bg: '#FDF4EC' },
-              { label: '优质脂肪', value: `${totals.fat}g`, pct: `${totals.fatPct}%`, dot: '#6E8760', bg: '#EEF4EA' },
+              { label: '蛋白质', value: `${totals.protein}克`, pct: `${totals.proteinPct}%`, dot: '#91A982', bg: '#F2F6EE' },
+              { label: '碳水', value: `${totals.carbs}克`, pct: `${totals.carbsPct}%`, dot: '#E99A68', bg: '#FDF4EC' },
+              { label: '优质脂肪', value: `${totals.fat}克`, pct: `${totals.fatPct}%`, dot: '#6E8760', bg: '#EEF4EA' },
             ].map((item) => (
               <div
                 key={item.label}
@@ -238,7 +293,7 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
                       {label}
                     </span>
                     <span className="text-[12px] font-semibold zf-num text-[#42483F]">
-                      约 {meal.calories} kcal
+                      约 {meal.calories} 千卡
                     </span>
                     <span className="text-[11px] zf-num text-[#8A9185] hidden min-[370px]:inline">
                       {timeHint}
@@ -247,8 +302,9 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
 
                   <button
                     type="button"
-                    onClick={() => handleSwapSlot(slot)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#556B49] text-[11.5px] font-semibold shrink-0 transition-colors cursor-pointer"
+                    disabled={swappingSlot !== null || regenerating}
+                    onClick={() => void handleSwapSlot(slot)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] disabled:opacity-50 text-[#556B49] text-[11.5px] font-semibold shrink-0 transition-colors cursor-pointer"
                     aria-label={`更换${label}`}
                   >
                     <ArrowLeftRight size={11} />
@@ -276,11 +332,11 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
                     </p>
 
                     <div className="flex items-center gap-2 mt-2 text-[11px] zf-num text-[#687063]">
-                      <span>蛋白 {meal.protein}g</span>
+                      <span>蛋白 {meal.protein}克</span>
                       <span className="text-[#D4DCCE]">·</span>
-                      <span>碳水 {meal.carbs}g</span>
+                      <span>碳水 {meal.carbs}克</span>
                       <span className="text-[#D4DCCE]">·</span>
-                      <span>脂肪 {meal.fat}g</span>
+                      <span>脂肪 {meal.fat}克</span>
                     </div>
 
                     <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-[#F2F5EE]">
@@ -304,21 +360,18 @@ export const FitnessPlanPage: React.FC<FitnessPlanPageProps> = ({ goal, planId }
             );
           })}
         </div>
-
-        <p className="text-center text-[11.5px] text-[#8A9185] pb-2">
-          点击右上角星标可将本套搭配保存至「我的 · 收藏」
-        </p>
       </div>
 
       {/* 底部固定栏：「更换一日食谱」 */}
       <footer className="px-4 pt-3 pb-safe shrink-0 bg-[#FAFAF6]/95 backdrop-blur-md border-t border-[#E8EFE3]">
         <button
           type="button"
-          onClick={handleRegenerateAll}
-          className="zf-btn-primary w-full h-11 rounded-2xl text-[14px] flex items-center justify-center gap-2 cursor-pointer"
+          disabled={regenerating || swappingSlot !== null}
+          onClick={() => void handleRegenerateAll()}
+          className="zf-btn-primary w-full h-11 rounded-2xl text-[14px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55"
         >
           <Shuffle size={15} />
-          换一套一日食谱
+          {regenerating ? '正在生成新食谱…' : '换一套一日食谱'}
         </button>
       </footer>
     </div>

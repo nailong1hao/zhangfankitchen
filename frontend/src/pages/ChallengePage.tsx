@@ -41,6 +41,17 @@ import type { Challenge, FoodArtKind, MoodType } from '../types';
 type PageSection = 'daily' | 'contests';
 type ChallengeFilter = 'all' | 'official' | 'user' | 'joined';
 
+interface PrizeRow {
+  id: string;
+  text: string;
+}
+
+let prizeRowSeq = 0;
+function makePrizeRow(text: string): PrizeRow {
+  prizeRowSeq += 1;
+  return { id: `prize-${prizeRowSeq}`, text };
+}
+
 const ART_CHOICES: Array<{ kind: FoodArtKind; label: string }> = [
   { kind: 'chestnut-chicken', label: '板栗炖锅' },
   { kind: 'tomato-egg', label: '家常小炒' },
@@ -95,9 +106,26 @@ export const ChallengePage: React.FC = () => {
   const [checkInNote, setCheckInNote] = useState('');
   const [checkInImageUrl, setCheckInImageUrl] = useState('');
   const [checkInUploading, setCheckInUploading] = useState(false);
+  const [checkInSubmitting, setCheckInSubmitting] = useState(false);
   const [checkInMoodId, setCheckInMoodId] = useState<MoodType>(selectedMoodId);
   const [syncToContest, setSyncToContest] = useState(false);
+  // 记录当前打卡草稿是否已成功写入 addCheckIn，防止同步发动态失败后重试重复打卡
+  const [checkInSavedForDraft, setCheckInSavedForDraft] = useState(false);
+  const checkInSavedForDraftRef = useRef(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+
+  const resetCheckInSaved = () => {
+    checkInSavedForDraftRef.current = false;
+    setCheckInSavedForDraft(false);
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // 同步全局选中心情作为默认打卡心情
   useEffect(() => {
@@ -110,10 +138,11 @@ export const ChallengePage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [rules, setRules] = useState('');
   const [selectedArt, setSelectedArt] = useState<FoodArtKind>('chestnut-chicken');
-  const [prizes, setPrizes] = useState<string[]>([
-    '一等奖：掌饭定制不粘小奶锅',
-    '二等奖：创意厨房量勺礼盒',
+  const [prizes, setPrizes] = useState<PrizeRow[]>(() => [
+    makePrizeRow('一等奖：掌饭定制不粘小奶锅'),
+    makePrizeRow('二等奖：创意厨房量勺礼盒'),
   ]);
+  const [creatingContest, setCreatingContest] = useState(false);
 
   const activeContest: Challenge | null = useMemo(
     () => (activeContestId ? challenges.find((c) => c.id === activeContestId) ?? null : null),
@@ -164,6 +193,7 @@ export const ChallengePage: React.FC = () => {
     try {
       const dataUrl = await readAndCompressImage(file, 840, 0.78);
       setCheckInImageUrl(dataUrl);
+      resetCheckInSaved();
     } catch (err) {
       showToast(err instanceof Error ? err.message : '图片读取失败，请重试', 'warning');
     } finally {
@@ -171,8 +201,9 @@ export const ChallengePage: React.FC = () => {
     }
   };
 
-  const handleSubmitCheckIn = (e: React.FormEvent) => {
+  const handleSubmitCheckIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (checkInSubmitting || checkInUploading) return;
     const targetRecipe = selectedRecipe ?? recipes[0];
     if (!targetRecipe) return;
 
@@ -182,80 +213,122 @@ export const ChallengePage: React.FC = () => {
       checkInNote.trim() ||
       `完成了今日番茄料理挑战「${targetRecipe.name}」，酸甜开胃超有成就感！`;
 
-    addCheckIn({
-      recipeId: targetRecipe.id,
-      recipeName: targetRecipe.name,
-      art: targetRecipe.art,
-      imageUrl: checkInImageUrl || undefined,
-      note: cleanNote,
-      moodEmoji: moodMeta.emoji,
-      moodId: moodMeta.id,
-      moodLabel: moodMeta.label,
-    });
+    setCheckInSubmitting(true);
+    try {
+      const alreadySaved = checkInSavedForDraftRef.current;
+      if (!alreadySaved) {
+        await addCheckIn({
+          recipeId: targetRecipe.id,
+          recipeName: targetRecipe.name,
+          art: targetRecipe.art,
+          imageUrl: checkInImageUrl || undefined,
+          note: cleanNote,
+          moodEmoji: moodMeta.emoji,
+          moodId: moodMeta.id,
+          moodLabel: moodMeta.label,
+        });
+        checkInSavedForDraftRef.current = true;
+        if (mountedRef.current) {
+          setCheckInSavedForDraft(true);
+        }
+      }
 
-    if (syncToContest) {
-      const contestTag = primaryOfficialContest
-        ? `#${primaryOfficialContest.title.replace(/\s+/g, '')}`
-        : '#今日挑战打卡';
-      addPost({
-        title: `今日挑战打卡：${targetRecipe.name}`,
-        content: cleanNote,
-        tags: [contestTag, '#美食大赛参赛', `#心情${moodMeta.label}`],
-        art: targetRecipe.art,
-        imageUrl: checkInImageUrl || undefined,
-        recipeId: targetRecipe.id,
-        challengeId: primaryOfficialContest?.id,
-      });
+      if (syncToContest) {
+        const contestTag = primaryOfficialContest
+          ? `#${primaryOfficialContest.title.replace(/\s+/g, '')}`
+          : '#今日挑战打卡';
+        try {
+          await addPost({
+            title: `今日挑战打卡：${targetRecipe.name}`,
+            content: cleanNote,
+            tags: [contestTag, '#美食大赛参赛', `#心情${moodMeta.label}`],
+            art: targetRecipe.art,
+            imageUrl: checkInImageUrl || undefined,
+            recipeId: targetRecipe.id,
+            challengeId: primaryOfficialContest?.id,
+          });
+        } catch {
+          if (mountedRef.current) {
+            showToast('打卡已保存，但参赛动态发布失败，再点一次将仅补发动态', 'warning');
+          }
+          return;
+        }
+      } else if (alreadySaved && mountedRef.current) {
+        showToast('本次打卡已保存，已跳过重复提交', 'info');
+      }
+
+      if (!mountedRef.current) return;
+      setCheckInNote('');
+      setCheckInImageUrl('');
+      setSyncToContest(false);
+      resetCheckInSaved();
+    } catch {
+      // 失败时保留用户输入与配图，由 AppContext 提示错误
+    } finally {
+      if (mountedRef.current) {
+        setCheckInSubmitting(false);
+      }
     }
-
-    setCheckInNote('');
-    setCheckInImageUrl('');
-    setSyncToContest(false);
   };
 
-  const handlePrizeChange = (idx: number, val: string) => {
-    setPrizes((prev) => prev.map((p, i) => (i === idx ? val : p)));
+  const handlePrizeChange = (id: string, val: string) => {
+    setPrizes((prev) => prev.map((p) => (p.id === id ? { ...p, text: val } : p)));
   };
 
   const handleAddPrizeRow = () => {
-    const labels = ['一等奖', '二等奖', '三等奖', '幸运奖', '参与奖'];
-    const prefix = labels[prizes.length] ?? `奖项 ${prizes.length + 1}`;
-    setPrizes((prev) => [...prev, `${prefix}：`]);
+    setPrizes((prev) => {
+      const labels = ['一等奖', '二等奖', '三等奖', '幸运奖', '参与奖'];
+      const prefix = labels[prev.length] ?? `奖项 ${prev.length + 1}`;
+      return [...prev, makePrizeRow(`${prefix}：`)];
+    });
   };
 
-  const handleRemovePrizeRow = (idx: number) => {
-    if (prizes.length <= 1) return;
-    setPrizes((prev) => prev.filter((_, i) => i !== idx));
+  const handleRemovePrizeRow = (id: string) => {
+    setPrizes((prev) => (prev.length <= 1 ? prev : prev.filter((p) => p.id !== id)));
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingContest) return;
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       showToast('请先填写大赛标题', 'warning');
       return;
     }
-    const cleanPrizes = prizes.map((p) => p.trim()).filter(Boolean);
-    addChallenge({
-      title: cleanTitle,
-      subtitle: subtitle.trim() || '全新美食挑战，欢迎同好一起参与',
-      description:
-        description.trim() ||
-        '分享你做这道美味的过程与感受，零压力不攀比，只要认真吃饭就值得记录。',
-      rules:
-        rules.trim() ||
-        '1. 制作符合主题的料理；2. 拍照发作品即可参与排名与互动。',
-      prizes: cleanPrizes.length > 0 ? cleanPrizes : ['一等奖：掌饭荣誉小厨称号'],
-      art: selectedArt,
-    });
-    setTitle('');
-    setSubtitle('');
-    setDescription('');
-    setRules('');
-    setPrizes(['一等奖：掌饭定制不粘小奶锅', '二等奖：创意厨房量勺礼盒']);
-    setFilter('all');
-    setSection('contests');
-    setShowCreatePage(false);
+    const cleanPrizes = prizes.map((p) => p.text.trim()).filter(Boolean);
+    setCreatingContest(true);
+    try {
+      await addChallenge({
+        title: cleanTitle,
+        subtitle: subtitle.trim() || '全新美食挑战，欢迎同好一起参与',
+        description:
+          description.trim() ||
+          '分享你做这道美味的过程与感受，零压力不攀比，只要认真吃饭就值得记录。',
+        rules:
+          rules.trim() ||
+          '1. 制作符合主题的料理；2. 拍照发作品即可参与排名与互动。',
+        prizes: cleanPrizes.length > 0 ? cleanPrizes : ['一等奖：掌饭荣誉小厨称号'],
+        art: selectedArt,
+      });
+      if (!mountedRef.current) return;
+      setTitle('');
+      setSubtitle('');
+      setDescription('');
+      setRules('');
+      setPrizes([
+        makePrizeRow('一等奖：掌饭定制不粘小奶锅'),
+        makePrizeRow('二等奖：创意厨房量勺礼盒'),
+      ]);
+      setFilter('all');
+      setSection('contests');
+      setShowCreatePage(false);
+    } catch {
+      // 失败时保留用户输入与当前页面，由 AppContext 提示错误
+    } finally {
+      if (mountedRef.current) {
+        setCreatingContest(false);
+      }
+    }
   };
 
   const joinedCount = challenges.filter((c) => c.joined).length;
@@ -373,18 +446,18 @@ export const ChallengePage: React.FC = () => {
               </div>
               <div className="space-y-2">
                 {prizes.map((prize, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
+                  <div key={prize.id} className="flex items-center gap-2">
                     <input
                       type="text"
-                      value={prize}
-                      onChange={(e) => handlePrizeChange(idx, e.target.value)}
+                      value={prize.text}
+                      onChange={(e) => handlePrizeChange(prize.id, e.target.value)}
                       placeholder={`输入第 ${idx + 1} 项奖品`}
                       className="zf-input flex-1 px-3 py-2 text-[12.5px]"
                     />
                     {prizes.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => handleRemovePrizeRow(idx)}
+                        onClick={() => handleRemovePrizeRow(prize.id)}
                         className="w-8 h-8 rounded-xl bg-[#FDF0EA] text-[#C8643B] flex items-center justify-center shrink-0 cursor-pointer"
                         aria-label="删除奖项"
                       >
@@ -399,9 +472,10 @@ export const ChallengePage: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[14px] font-bold shadow-[0_6px_18px_rgba(145,169,130,0.3)] cursor-pointer transition-colors"
+            disabled={creatingContest}
+            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] disabled:opacity-55 text-white text-[14px] font-bold shadow-[0_6px_18px_rgba(145,169,130,0.3)] cursor-pointer transition-colors"
           >
-            立即发布大赛
+            {creatingContest ? '正在发布大赛…' : '立即发布大赛'}
           </button>
         </form>
       </div>
@@ -427,7 +501,7 @@ export const ChallengePage: React.FC = () => {
           rightSlot={
             <button
               type="button"
-              onClick={() => toggleFavorite('challenges', activeContest.id)}
+              onClick={() => void toggleFavorite('challenges', activeContest.id).catch(() => {})}
               className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 favorited
                   ? 'bg-[#FDF0EA] text-[#E99A68]'
@@ -487,7 +561,7 @@ export const ChallengePage: React.FC = () => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => toggleLike('challenges', activeContest.id)}
+                  onClick={() => void toggleLike('challenges', activeContest.id).catch(() => {})}
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full cursor-pointer transition-colors ${
                     liked
                       ? 'bg-[#FDF0EA] text-[#E99A68] font-semibold'
@@ -536,7 +610,6 @@ export const ChallengePage: React.FC = () => {
                 <Crown className="w-4 h-4 text-[#E99A68]" />
                 <span>参赛作品点赞排行（{rankedPosts.length}）</span>
               </h3>
-              <span className="text-[11px] text-[#8A9185]">实时按点赞量排序</span>
             </div>
 
             {rankedPosts.length === 0 ? (
@@ -599,7 +672,7 @@ export const ChallengePage: React.FC = () => {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          toggleLike('notes', post.id);
+                          void toggleLike('notes', post.id).catch(() => {});
                         }}
                         className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 zf-num cursor-pointer ${
                           postLiked
@@ -656,8 +729,8 @@ export const ChallengePage: React.FC = () => {
         title="美食挑战与大赛"
         subtitle={
           section === 'daily'
-            ? '极简打卡 · 做好饭再轻松记录'
-            : `共 ${challenges.length} 场活动 · 已参加 ${joinedCount} 项`
+            ? undefined
+            : `共 ${challenges.length} 场 · 已参加 ${joinedCount} 项`
         }
         onBack={goBack}
         rightSlot={
@@ -747,7 +820,6 @@ export const ChallengePage: React.FC = () => {
                     <ChefHat className="w-3.5 h-3.5" />
                     <span>挑一道直接学做</span>
                   </span>
-                  <span className="text-[#8A9185]">做完再打卡，不用分步勾</span>
                 </div>
                 <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
                   {tomatoRecipes.map((recipe) => (
@@ -775,7 +847,7 @@ export const ChallengePage: React.FC = () => {
                           </span>
                           <span className="inline-flex items-center gap-0.5">
                             <Flame className="w-2.5 h-2.5 text-[#E99A68]" />
-                            {recipe.calories}kcal
+                            {recipe.calories}千卡
                           </span>
                         </div>
                       </div>
@@ -814,7 +886,10 @@ export const ChallengePage: React.FC = () => {
                       <button
                         key={r.id}
                         type="button"
-                        onClick={() => setSelectedRecipeId(r.id)}
+                        onClick={() => {
+                          setSelectedRecipeId(r.id);
+                          resetCheckInSaved();
+                        }}
                         className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold shrink-0 transition-colors cursor-pointer ${
                           active
                             ? 'bg-[#91A982] text-white'
@@ -837,7 +912,10 @@ export const ChallengePage: React.FC = () => {
                     {checkInImageUrl && (
                       <button
                         type="button"
-                        onClick={() => setCheckInImageUrl('')}
+                        onClick={() => {
+                          setCheckInImageUrl('');
+                          resetCheckInSaved();
+                        }}
                         className="text-[11px] text-[#C8643B] inline-flex items-center gap-0.5 cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" /> 移除
@@ -879,7 +957,6 @@ export const ChallengePage: React.FC = () => {
                     <label className="text-[12px] font-semibold text-[#42483F]">
                       做完这顿饭的心情
                     </label>
-                    <span className="text-[11px] text-[#8A9185]">已同步今日心情</span>
                   </div>
                   <div className="grid grid-cols-5 gap-1.5 bg-[#FAFAF6] rounded-[16px] p-2 border border-[#E8EFE3]">
                     {MOOD_OPTIONS.map((mood) => {
@@ -889,7 +966,10 @@ export const ChallengePage: React.FC = () => {
                         <button
                           key={mood.id}
                           type="button"
-                          onClick={() => setCheckInMoodId(mood.id)}
+                          onClick={() => {
+                            setCheckInMoodId(mood.id);
+                            resetCheckInSaved();
+                          }}
                           aria-pressed={active}
                           className="flex flex-col items-center py-1 cursor-pointer"
                         >
@@ -923,7 +1003,10 @@ export const ChallengePage: React.FC = () => {
                   </label>
                   <textarea
                     value={checkInNote}
-                    onChange={(e) => setCheckInNote(e.target.value)}
+                    onChange={(e) => {
+                      setCheckInNote(e.target.value);
+                      resetCheckInSaved();
+                    }}
                     rows={2}
                     placeholder="写一句今天的味道体验，小翻车也值得留念～"
                     className="zf-input w-full px-3.5 py-2.5 text-[12.5px] resize-none"
@@ -944,9 +1027,6 @@ export const ChallengePage: React.FC = () => {
                     <div className="text-[12.5px] font-semibold text-[#42483F]">
                       同时发作品参加美食大赛
                     </div>
-                    <div className="text-[11px] text-[#7A8375] truncate">
-                      同步至社区动态并计入「{primaryOfficialContest?.title ?? '秋日美食大赛'}」排行
-                    </div>
                   </div>
                   <span
                     className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
@@ -961,10 +1041,17 @@ export const ChallengePage: React.FC = () => {
 
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[14px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  disabled={checkInSubmitting || checkInUploading}
+                  className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] disabled:opacity-55 text-[#42483F] text-[14px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Send className="w-4 h-4" />
-                  <span>提交今日打卡</span>
+                  <span>
+                    {checkInSubmitting
+                      ? '正在提交打卡…'
+                      : checkInSavedForDraft && syncToContest
+                        ? '仅补发参赛动态'
+                        : '提交今日打卡'}
+                  </span>
                 </button>
               </form>
             </section>
@@ -1137,7 +1224,7 @@ export const ChallengePage: React.FC = () => {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          toggleFavorite('challenges', ch.id);
+                          void toggleFavorite('challenges', ch.id).catch(() => {});
                         }}
                         className={`absolute top-2.5 right-3 w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                           favorited
@@ -1167,7 +1254,7 @@ export const ChallengePage: React.FC = () => {
                           </span>
                           <button
                             type="button"
-                            onClick={() => toggleLike('challenges', ch.id)}
+                            onClick={() => void toggleLike('challenges', ch.id).catch(() => {})}
                             className={`inline-flex items-center gap-1 cursor-pointer ${
                               liked ? 'text-[#E99A68] font-semibold' : ''
                             }`}

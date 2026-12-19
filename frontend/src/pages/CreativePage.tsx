@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -96,16 +96,82 @@ function getCreativeCardImage(item: CreativeItem, idx: number): string {
     : '/assets/chef/autumn_food_contest_banner_1796654603146.jpg';
 }
 
+const CREATIVE_LIKES_KEY_PREFIX = 'zhangfan_creative_likes_v1';
+const CREATIVE_COVERS_KEY_PREFIX = 'zhangfan_creative_covers_v1';
+
+function getScopedStorageKey(prefix: string, userId?: string | null): string | null {
+  const clean = userId?.trim();
+  return clean ? `${prefix}:${clean}` : null;
+}
+
+function readCreativeLikes(userId?: string | null): string[] {
+  const key = getScopedStorageKey(CREATIVE_LIKES_KEY_PREFIX, userId);
+  if (!key) return [];
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCreativeLikes(userId: string | null | undefined, ids: string[]): void {
+  const key = getScopedStorageKey(CREATIVE_LIKES_KEY_PREFIX, userId);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(ids));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readCreativeCovers(userId?: string | null): Record<string, string> {
+  const key = getScopedStorageKey(CREATIVE_COVERS_KEY_PREFIX, userId);
+  if (!key) return {};
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim() && !v.trim().toLowerCase().startsWith('blob:')) {
+        out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeCreativeCovers(
+  userId: string | null | undefined,
+  covers: Record<string, string>
+): void {
+  const key = getScopedStorageKey(CREATIVE_COVERS_KEY_PREFIX, userId);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(covers));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'drink' }) => {
-  const { creatives, unlockCreative, addCreative, goBack, navigate, showToast } = useApp();
+  const { authUser, creatives, unlockCreative, addCreative, goBack, navigate, showToast } = useApp();
 
   const [category, setCategory] = useState<CreativeCategory>(initialCategory);
   const [subCategory, setSubCategory] = useState<string>('全部');
   const [searchText, setSearchText] = useState('');
   const [priceFilter, setPriceFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
-  const [likedIds, setLikedIds] = useState<string[]>([]);
+  const [likedIds, setLikedIds] = useState<string[]>(() => readCreativeLikes(authUser?.id));
   const [showPublishPage, setShowPublishPage] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [unlockingId, setUnlockingId] = useState<string | null>(null);
 
   // 发布自创表单状态
   const [pubCategory, setPubCategory] = useState<CreativeCategory>(initialCategory);
@@ -121,11 +187,32 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
   const [pubArt, setPubArt] = useState<FoodArtKind>(ART_OPTIONS_BY_CAT[initialCategory][0].kind);
   const [pubCoverUrl, setPubCoverUrl] = useState('');
   const [pubCoverUploading, setPubCoverUploading] = useState(false);
-  const [customCoversByTitle, setCustomCoversByTitle] = useState<Record<string, string>>({});
+  const [customCoversById, setCustomCoversById] = useState<Record<string, string>>(() =>
+    readCreativeCovers(authUser?.id)
+  );
   const [pubVideoUrl, setPubVideoUrl] = useState('');
   const [pubVideoName, setPubVideoName] = useState('');
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoBlobUrlRef = useRef<string | null>(null);
+
+  const revokeLocalVideoBlob = useCallback(() => {
+    if (videoBlobUrlRef.current) {
+      URL.revokeObjectURL(videoBlobUrlRef.current);
+      videoBlobUrlRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    setLikedIds(readCreativeLikes(authUser?.id));
+    setCustomCoversById(readCreativeCovers(authUser?.id));
+  }, [authUser?.id]);
+
+  useEffect(() => {
+    return () => {
+      revokeLocalVideoBlob();
+    };
+  }, [revokeLocalVideoBlob]);
 
   const currentSubCategories = CREATIVE_SUBCATEGORIES[category];
   const currentCatMeta = CATEGORY_TABS.find((c) => c.id === category) ?? CATEGORY_TABS[0];
@@ -160,6 +247,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
   );
 
   const openPublishForm = () => {
+    revokeLocalVideoBlob();
     setPubCategory(category);
     setPubSubCategory(
       subCategory !== '全部' ? subCategory : CREATIVE_SUBCATEGORIES[category][0]
@@ -172,9 +260,32 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
     setShowPublishPage(true);
   };
 
+  const closePublishForm = () => {
+    if (publishing) return;
+    revokeLocalVideoBlob();
+    setPubVideoUrl('');
+    setPubVideoName('');
+    setShowPublishPage(false);
+  };
+
   const handleToggleLike = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setLikedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    const exists = likedIds.includes(id);
+    const next = exists ? likedIds.filter((x) => x !== id) : [...likedIds, id];
+    setLikedIds(next);
+    writeCreativeLikes(authUser?.id, next);
+  };
+
+  const handleUnlockCreative = async (id: string) => {
+    if (unlockingId) return;
+    setUnlockingId(id);
+    try {
+      await unlockCreative(id);
+    } catch {
+      // AppContext 已提示错误并回滚状态
+    } finally {
+      setUnlockingId(null);
+    }
   };
 
   const handlePickCoverImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -198,17 +309,20 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
     e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('video/')) {
-      showToast('请选择 MP4 / WebM / MOV 等视频文件', 'warning');
+      showToast('请选择本地视频文件', 'warning');
       return;
     }
+    revokeLocalVideoBlob();
     const url = URL.createObjectURL(file);
+    videoBlobUrlRef.current = url;
     setPubVideoUrl(url);
     setPubVideoName(file.name);
-    showToast(`已载入制作视频「${file.name}」`, 'success');
+    showToast(`已载入本地视频预览「${file.name}」（仅本地预览，提交需填视频直链）`, 'info');
   };
 
-  const handlePublishSubmit = (e: React.FormEvent) => {
+  const handlePublishSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (publishing) return;
     const cleanTitle = pubTitle.trim();
     if (!cleanTitle) {
       showToast('请输入自创作品名称', 'warning');
@@ -231,36 +345,50 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       parsedPrice = Number(val.toFixed(2));
     }
 
-    if (pubCoverUrl) {
-      setCustomCoversByTitle((prev) => ({ ...prev, [cleanTitle]: pubCoverUrl }));
+    const rawVideo = pubVideoUrl.trim();
+    const isLocalBlobVideo = rawVideo.toLowerCase().startsWith('blob:');
+    const persistentVideoUrl = rawVideo && !isLocalBlobVideo ? rawVideo : undefined;
+
+    setPublishing(true);
+    try {
+      const created = await addCreative({
+        category: pubCategory,
+        subCategory: pubSubCategory,
+        title: cleanTitle,
+        summary: pubSummary.trim() || '我的独家厨房灵感，简洁易做风味出众。',
+        ingredients: cleanIngredients,
+        steps: cleanSteps,
+        art: pubArt,
+        isPaid: pubIsPaid,
+        price: parsedPrice,
+        tags: [pubSubCategory, pubIsPaid ? '原创私房' : '免费分享'],
+        videoUrl: persistentVideoUrl,
+      });
+
+      if (pubCoverUrl && !pubCoverUrl.trim().toLowerCase().startsWith('blob:')) {
+        const nextCovers = { ...customCoversById, [created.id]: pubCoverUrl };
+        setCustomCoversById(nextCovers);
+        writeCreativeCovers(authUser?.id, nextCovers);
+      }
+
+      revokeLocalVideoBlob();
+      setCategory(pubCategory);
+      setSubCategory(pubSubCategory);
+      setPubTitle('');
+      setPubSummary('');
+      setPubIngredientsText('');
+      setPubStepsText('');
+      setPubIsPaid(false);
+      setPubPriceInput('');
+      setPubCoverUrl('');
+      setPubVideoUrl('');
+      setPubVideoName('');
+      setShowPublishPage(false);
+    } catch {
+      // AppContext 已弹出错误提示并回滚，保留当前表单输入以便用户重试
+    } finally {
+      setPublishing(false);
     }
-
-    addCreative({
-      category: pubCategory,
-      subCategory: pubSubCategory,
-      title: cleanTitle,
-      summary: pubSummary.trim() || '我的独家厨房灵感，简洁易做风味出众。',
-      ingredients: cleanIngredients,
-      steps: cleanSteps,
-      art: pubArt,
-      isPaid: pubIsPaid,
-      price: parsedPrice,
-      tags: [pubSubCategory, pubIsPaid ? '原创私房' : '免费分享'],
-      videoUrl: pubVideoUrl.trim() || undefined,
-    });
-
-    setCategory(pubCategory);
-    setSubCategory(pubSubCategory);
-    setPubTitle('');
-    setPubSummary('');
-    setPubIngredientsText('');
-    setPubStepsText('');
-    setPubIsPaid(false);
-    setPubPriceInput('');
-    setPubCoverUrl('');
-    setPubVideoUrl('');
-    setPubVideoName('');
-    setShowPublishPage(false);
   };
 
   // 全屏子视图 1：发表自创配方
@@ -269,12 +397,11 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
         <SubPageHeader
           title="发表我的自创配方"
-          subtitle="支持自然语言输食材与可选制作视频"
-          onBack={() => setShowPublishPage(false)}
+          onBack={closePublishForm}
         />
 
         <form
-          onSubmit={handlePublishSubmit}
+          onSubmit={(e) => void handlePublishSubmit(e)}
           className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-4 pb-24 space-y-4"
         >
           <div className="bg-white rounded-[22px] p-4 border border-[#E8EFE3] space-y-3.5">
@@ -403,6 +530,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                   <button
                     type="button"
                     onClick={() => {
+                      revokeLocalVideoBlob();
                       setPubVideoUrl('');
                       setPubVideoName('');
                     }}
@@ -430,8 +558,11 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                     className="w-full max-h-48 rounded-[14px] bg-black/90 object-contain"
                   />
                   {pubVideoName && (
-                    <div className="text-[11px] text-[#5B7350] truncate">
-                      已选本地视频：{pubVideoName}
+                    <div className="text-[11px] text-[#5B7350] space-y-0.5">
+                      <div className="truncate">已选本地视频预览：{pubVideoName}</div>
+                      <div className="text-[10.5px] text-[#8A9185]">
+                        本地视频仅用于当前预览，如需持久保存请填视频链接
+                      </div>
                     </div>
                   )}
                 </div>
@@ -443,7 +574,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                 >
                   <Upload className="w-4 h-4 text-[#91A982]" />
                   <span className="text-[12px] font-semibold text-[#5B7350]">
-                    点击从本地选择演示视频（MP4 / MOV / WebM）
+                    点击从本地选择演示视频
                   </span>
                 </button>
               )}
@@ -452,10 +583,11 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                 type="url"
                 value={pubVideoUrl.startsWith('blob:') ? '' : pubVideoUrl}
                 onChange={(e) => {
+                  revokeLocalVideoBlob();
                   setPubVideoName('');
                   setPubVideoUrl(e.target.value);
                 }}
-                placeholder="或粘贴视频直链（可选，如 https://.../demo.mp4）"
+                placeholder="或粘贴视频链接（选填）"
                 className="zf-input w-full px-3 py-2 text-[12px]"
               />
             </div>
@@ -595,10 +727,11 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
 
           <button
             type="submit"
-            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[14px] font-bold shadow-[0_6px_18px_rgba(145,169,130,0.3)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            disabled={publishing}
+            className="w-full py-3 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white text-[14px] font-bold shadow-[0_6px_18px_rgba(145,169,130,0.3)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
           >
             <Sparkles className="w-4 h-4" />
-            <span>立即发表自创配方</span>
+            <span>{publishing ? '正在发表自创配方…' : '立即发表自创配方'}</span>
           </button>
         </form>
       </div>
@@ -613,7 +746,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       creatives.findIndex((c) => c.id === activeItem.id)
     );
     const heroImg =
-      customCoversByTitle[activeItem.title] ?? getCreativeCardImage(activeItem, itemIdx);
+      customCoversById[activeItem.id] ?? getCreativeCardImage(activeItem, itemIdx);
     const liked = likedIds.includes(activeItem.id);
 
     return (
@@ -721,17 +854,19 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                 <h3 className="text-[16px] font-bold text-[#42483F]">
                   解锁完整 {activeItem.steps.length} 步私房做法
                 </h3>
-                <p className="text-[12px] text-[#687063] mt-1 leading-relaxed">
-                  包含 {activeItem.ingredients.length} 项精准勺/克双标注食材与{' '}
-                  {activeItem.steps.length} 步独家手法细节。演示环境支持免费体验解锁，不会产生真实扣款。
+                <p className="text-[12px] text-[#687063] mt-1">
+                  含 {activeItem.ingredients.length} 项食材与 {activeItem.steps.length} 步做法
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => unlockCreative(activeItem.id)}
-                className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[14px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] zf-num cursor-pointer transition-colors"
+                disabled={unlockingId === activeItem.id}
+                onClick={() => void handleUnlockCreative(activeItem.id)}
+                className="w-full py-3 rounded-full bg-[#E99A68] hover:bg-[#DF8E5B] text-[#42483F] text-[14px] font-bold shadow-[0_6px_18px_rgba(233,154,104,0.3)] zf-num cursor-pointer transition-colors disabled:opacity-60"
               >
-                免费体验解锁（¥{activeItem.price?.toFixed(1)}）
+                {unlockingId === activeItem.id
+                  ? '正在解锁…'
+                  : `免费体验解锁（¥${activeItem.price?.toFixed(1)}）`}
               </button>
             </section>
           ) : (
@@ -848,7 +983,6 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
     <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
       <SubPageHeader
         title="创意厨房"
-        subtitle="饮品 · 甜品 · 菜肴，一站切换探索"
         onBack={goBack}
         rightSlot={
           <button
@@ -974,7 +1108,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
           filteredItems.map((item, idx) => {
             const isLocked = item.isPaid && !item.unlocked;
             const liked = likedIds.includes(item.id);
-            const cover = customCoversByTitle[item.title] ?? getCreativeCardImage(item, idx);
+            const cover = customCoversById[item.id] ?? getCreativeCardImage(item, idx);
 
             return (
               <article

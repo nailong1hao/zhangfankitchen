@@ -11,7 +11,8 @@ export type SQLInputValue = string | number | bigint | Uint8Array | null | undef
 export interface SqlStatement {
   get: (...params: SQLInputValue[]) => Record<string, unknown> | undefined;
   all: (...params: SQLInputValue[]) => Array<Record<string, unknown>>;
-  run: (...params: SQLInputValue[]) => void;
+  /** 返回本次语句实际影响的行数（sql.js getRowsModified） */
+  run: (...params: SQLInputValue[]) => { changes: number };
 }
 
 export interface SqlDb {
@@ -24,6 +25,17 @@ let rawDb: Database | null = null;
 let compatDb: SqlDb | null = null;
 let lastSyncedAt = formatChinaTimeHHMMSS();
 let dirty = false;
+let lastExportedByteLength = 0;
+
+// 防抖落盘：事务提交后只标记脏并安排一次延迟导出，避免每次写操作都全库导出 + fsync
+const FLUSH_DEBOUNCE_MS = 1000;
+let flushTimer: NodeJS.Timeout | null = null;
+
+const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSyncMs(ms: number): void {
+  Atomics.wait(SLEEP_BUFFER, 0, 0, ms);
+}
 
 export function getDatabaseEngineLabel(): 'sqlite-wasm' {
   return 'sqlite-wasm';
@@ -82,6 +94,7 @@ function wrapSqlJsDb(db: Database): SqlDb {
               stmt.run();
             }
             dirty = true;
+            return { changes: db.getRowsModified() };
           } finally {
             stmt.free();
           }
@@ -121,6 +134,7 @@ function loadFromBytes(SQL: SqlJsStatic, bytes?: Uint8Array | null): SqlDb {
   rawDb = instance;
   compatDb = wrapped;
   instance.exec(SCHEMA_SQL);
+
   const ensureColumn = (table: string, column: string, definition: string): boolean => {
     const cols = wrapped.prepare(`PRAGMA table_info(${table});`).all();
     const names = new Set(cols.map((c) => String(c.name ?? '')));
@@ -128,23 +142,60 @@ function loadFromBytes(SQL: SqlJsStatic, bytes?: Uint8Array | null): SqlDb {
     instance.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
     return true;
   };
+
   let schemaMigrated = false;
-  schemaMigrated = ensureColumn('user_profiles', 'theme_id', "TEXT NOT NULL DEFAULT ''") || schemaMigrated;
-  schemaMigrated = ensureColumn('user_profiles', 'ui_style_id', "TEXT NOT NULL DEFAULT ''") || schemaMigrated;
-  schemaMigrated = ensureColumn('check_ins', 'mood_id', 'TEXT') || schemaMigrated;
-  schemaMigrated = ensureColumn('check_ins', 'mood_label', 'TEXT') || schemaMigrated;
-  schemaMigrated = ensureColumn('creatives', 'video_url', 'TEXT') || schemaMigrated;
-  schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_count', 'REAL') || schemaMigrated;
-  schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_type', 'TEXT') || schemaMigrated;
-  schemaMigrated = ensureColumn('recipe_ingredients', 'gram_hint', 'TEXT') || schemaMigrated;
+  instance.exec('BEGIN IMMEDIATE;');
+  try {
+    schemaMigrated =
+      ensureColumn('user_profiles', 'theme_id', "TEXT NOT NULL DEFAULT ''") || schemaMigrated;
+    schemaMigrated =
+      ensureColumn('user_profiles', 'ui_style_id', "TEXT NOT NULL DEFAULT ''") || schemaMigrated;
+    schemaMigrated = ensureColumn('check_ins', 'mood_id', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('check_ins', 'mood_label', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('creatives', 'video_url', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_count', 'REAL') || schemaMigrated;
+    schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_type', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('recipe_ingredients', 'gram_hint', 'TEXT') || schemaMigrated;
+    instance.exec('COMMIT;');
+  } catch (err) {
+    try {
+      instance.exec('ROLLBACK;');
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
 
   const wasSeeded = wrapped
     .prepare("SELECT value FROM app_meta WHERE key = 'catalog_seeded' LIMIT 1;")
     .get();
   const seedUpgraded = seedCatalogAndDemoIfNeeded(wrapped);
   dirty = !bytes || bytes.byteLength === 0 || !wasSeeded || schemaMigrated || seedUpgraded;
+  if (bytes && bytes.byteLength > 0) {
+    lastExportedByteLength = bytes.byteLength;
+  }
   touchSyncedAt();
   return wrapped;
+}
+
+function renameWithWindowsRetry(srcPath: string, destPath: string): void {
+  const maxAttempts = 3;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      fs.renameSync(srcPath, destPath);
+      return;
+    } catch (err) {
+      lastError = err;
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < maxAttempts) {
+        sleepSyncMs(35 * attempt);
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
 }
 
 function flushToLocalFile(): void {
@@ -152,31 +203,128 @@ function flushToLocalFile(): void {
   const dbDir = path.dirname(config.dbPath);
   fs.mkdirSync(dbDir, { recursive: true });
   const bytes = rawDb.export();
-  fs.writeFileSync(config.dbPath, Buffer.from(bytes));
-  dirty = false;
-  touchSyncedAt();
+  const buffer = Buffer.from(bytes);
+  const tmpPath = `${config.dbPath}.tmp.${process.pid}.${Date.now()}`;
+
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(tmpPath, 'w');
+    let offset = 0;
+    while (offset < buffer.length) {
+      offset += fs.writeSync(fd, buffer, offset, buffer.length - offset);
+    }
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+
+    renameWithWindowsRetry(tmpPath, config.dbPath);
+    lastExportedByteLength = bytes.byteLength;
+    dirty = false;
+    touchSyncedAt();
+  } catch (err) {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath);
+      }
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+}
+
+function clearScheduledFlush(): void {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+}
+
+/** 安排一次防抖落盘；已有待执行的定时器时不重复安排 */
+function scheduleFlush(): void {
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    try {
+      flushIfDirty();
+    } catch (err) {
+      // 落盘失败时内存数据仍在且保持 dirty，稍后自动重试
+      console.error('[zhangfan-db] 防抖落盘失败，将在稍后重试：', err);
+      if (dirty) scheduleFlush();
+    }
+  }, FLUSH_DEBOUNCE_MS);
+  flushTimer.unref();
+}
+
+/** 立即同步落盘（如有未保存改动）；进程退出前务必调用 */
+export function flushIfDirty(): void {
+  clearScheduledFlush();
+  if (rawDb && dirty) {
+    flushToLocalFile();
+  }
+}
+
+function archiveLegacyWalFiles(): void {
+  const walPath = `${config.dbPath}-wal`;
+  const shmPath = `${config.dbPath}-shm`;
+
+  if (fs.existsSync(walPath)) {
+    try {
+      const walStat = fs.statSync(walPath);
+      if (walStat.size > 0) {
+        const legacyBackupBase = `${config.dbPath}.wal.legacy.bak`;
+        const backupPath = fs.existsSync(legacyBackupBase)
+          ? `${legacyBackupBase}.${Date.now()}`
+          : legacyBackupBase;
+        renameWithWindowsRetry(walPath, backupPath);
+        console.warn(
+          `[zhangfan-db] 警告：检测到非空外部 WAL 日志文件（${path.basename(walPath)}，${walStat.size} bytes）。当前 sql.js 引擎不会自动合并外部 WAL 文件，已安全归档至 ${path.basename(backupPath)} 避免覆盖冲突；如需提取 WAL 内历史数据，请用原生 SQLite 配合备份文件恢复。`
+        );
+      } else {
+        fs.unlinkSync(walPath);
+      }
+    } catch (err) {
+      console.warn('[zhangfan-db] 归档外部 WAL 文件失败：', err);
+    }
+  }
+
+  if (fs.existsSync(shmPath)) {
+    try {
+      fs.unlinkSync(shmPath);
+    } catch {
+      // ignore shm cleanup errors
+    }
+  }
 }
 
 export async function initDatabase(): Promise<SqlDb> {
   const SQL = await ensureSqlJs();
   if (compatDb) return compatDb;
-  const walPath = `${config.dbPath}-wal`;
-  if (fs.existsSync(walPath)) {
+
+  archiveLegacyWalFiles();
+
+  const hasExistingFile = fs.existsSync(config.dbPath);
+  if (hasExistingFile) {
     try {
-      const walStat = fs.statSync(walPath);
-      if (walStat.size > 0) {
-        console.warn(
-          `[zhangfan-db] 警告：检测到非空外部 WAL 日志文件（${path.basename(walPath)}，${walStat.size} bytes）。当前 sql.js 引擎不会自动合并外部 WAL 文件，已保留原文件未做修改；如需保留 WAL 中的历史数据，请先使用原生 SQLite 执行 checkpoint。`
-        );
-      }
-    } catch {
-      // ignore stat errors
+      fs.copyFileSync(config.dbPath, `${config.dbPath}.bak`);
+    } catch (err) {
+      console.warn('[zhangfan-db] 创建启动滚动备份（.bak）失败：', err);
     }
   }
-  const bytes = fs.existsSync(config.dbPath) ? new Uint8Array(fs.readFileSync(config.dbPath)) : null;
+
+  const bytes = hasExistingFile ? new Uint8Array(fs.readFileSync(config.dbPath)) : null;
   const wrapped = loadFromBytes(SQL, bytes);
-  if (dirty || !fs.existsSync(config.dbPath)) {
+  if (dirty || !hasExistingFile) {
     flushToLocalFile();
+  } else if (bytes) {
+    lastExportedByteLength = bytes.byteLength;
   }
   return wrapped;
 }
@@ -191,13 +339,12 @@ export function getDb(): SqlDb {
 export function runTx<T>(fn: (db: SqlDb) => T): T {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE;');
+  let result: T;
   try {
-    const result = fn(db);
+    result = fn(db);
     db.exec('COMMIT;');
-    dirty = true;
-    flushToLocalFile();
-    return result;
   } catch (err) {
+    // 仅在 COMMIT 之前（或 COMMIT 本身）失败时回滚
     try {
       db.exec('ROLLBACK;');
     } catch {
@@ -205,6 +352,10 @@ export function runTx<T>(fn: (db: SqlDb) => T): T {
     }
     throw err;
   }
+  // 已提交：内存库即为权威数据，落盘交给防抖定时器，落盘失败不影响本次请求结果
+  dirty = true;
+  scheduleFlush();
+  return result;
 }
 
 const USER_SCOPED_EXPORT_TABLES = [
@@ -225,6 +376,7 @@ const USER_SCOPED_EXPORT_TABLES = [
   'chat_messages',
   'notifications',
   'direct_messages',
+  'user_follows',
 ] as const;
 
 export function getSanitizedDatabaseFileBytes(userId: string): Buffer {
@@ -236,23 +388,49 @@ export function getSanitizedDatabaseFileBytes(userId: string): Buffer {
     // 关闭外键级联，确保移除其他用户记录时保留公共社区帖等共享目录表
     cloned.exec('PRAGMA foreign_keys = OFF;');
 
-    const runDelete = (sql: string, param: string) => {
+    const runParams = (sql: string, params: SqlValue[]) => {
       const stmt = cloned.prepare(sql);
       try {
-        stmt.run([param]);
+        stmt.run(params);
       } finally {
         stmt.free();
       }
     };
 
-    runDelete('DELETE FROM users WHERE id != ?;', userId);
-    runDelete('DELETE FROM ingredients WHERE user_id IS NOT NULL AND user_id != ?;', userId);
+    // 屏蔽当前用户未解锁且非本人创建的付费创意配方正文
+    runParams(
+      `UPDATE creatives
+         SET ingredients_json = '[]',
+             steps_json = '[]',
+             video_url = NULL
+       WHERE is_paid = 1
+         AND (created_by_user_id IS NULL OR created_by_user_id != ?)
+         AND id NOT IN (SELECT creative_id FROM creative_unlocks WHERE user_id = ?);`,
+      [userId, userId]
+    );
+
+    runParams('DELETE FROM users WHERE id != ?;', [userId]);
+    runParams('DELETE FROM ingredients WHERE user_id IS NOT NULL AND user_id != ?;', [userId]);
     for (const table of USER_SCOPED_EXPORT_TABLES) {
-      runDelete(`DELETE FROM ${table} WHERE user_id != ?;`, userId);
+      runParams(`DELETE FROM ${table} WHERE user_id != ?;`, [userId]);
+    }
+
+    // 匿名化共享表中的其他用户 ID，并插入匿名占位用户保持 community_posts 外键自洽
+    cloned.exec(
+      "INSERT OR IGNORE INTO users (id, username, password_hash, created_at) VALUES ('user-redacted', 'community_member', '[REDACTED]', '');"
+    );
+    runParams("UPDATE community_posts SET author_id = 'user-redacted' WHERE author_id != ?;", [
+      userId,
+    ]);
+    for (const sharedTable of ['challenges', 'creatives', 'seasonal_dishes', 'restaurants']) {
+      runParams(
+        `UPDATE ${sharedTable} SET created_by_user_id = NULL WHERE created_by_user_id IS NOT NULL AND created_by_user_id != ?;`,
+        [userId]
+      );
     }
 
     cloned.exec("UPDATE users SET password_hash = '[REDACTED]';");
-    cloned.exec("UPDATE user_profiles SET api_key = '';");
+    cloned.exec("UPDATE user_profiles SET api_key = '', api_base_url = '';");
     // 执行 VACUUM 清除已删除用户留在空闲页中的残余字节
     cloned.exec('VACUUM;');
     return Buffer.from(cloned.export());
@@ -262,9 +440,21 @@ export function getSanitizedDatabaseFileBytes(userId: string): Buffer {
 }
 
 export function getDatabaseFileSize(): number {
+  if (lastExportedByteLength > 0) {
+    return lastExportedByteLength;
+  }
+  try {
+    if (fs.existsSync(config.dbPath)) {
+      lastExportedByteLength = fs.statSync(config.dbPath).size;
+      return lastExportedByteLength;
+    }
+  } catch {
+    // ignore stat error
+  }
   if (!rawDb) return 0;
   try {
-    return rawDb.export().byteLength;
+    lastExportedByteLength = rawDb.export().byteLength;
+    return lastExportedByteLength;
   } catch {
     return 0;
   }

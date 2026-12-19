@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Eye, EyeOff, Lock, Sparkles, User, Utensils } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -16,18 +16,65 @@ export const AuthPage: React.FC = () => {
   const [demoLoading, setDemoLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const usernameRef = useRef<HTMLInputElement | null>(null);
+  const passwordRef = useRef<HTMLInputElement | null>(null);
+  const nicknameRef = useRef<HTMLInputElement | null>(null);
+
+  const syncUsernameValue = (val: string) => {
+    setUsername(val);
+    if (errorMsg) setErrorMsg(null);
+  };
+
+  const syncPasswordValue = (val: string) => {
+    setPassword(val);
+    if (errorMsg) setErrorMsg(null);
+  };
+
+  const syncNicknameValue = (val: string) => {
+    setNickname(val);
+    if (errorMsg) setErrorMsg(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || demoLoading) return;
 
-    const cleanUser = username.trim();
-    const cleanPass = password;
+    // 优先读取实时 DOM 值，兼容安卓自动填充与手机输入法未提交组合态
+    const liveUsername = usernameRef.current?.value ?? username;
+    const livePassword = passwordRef.current?.value ?? password;
+    const liveNickname = nicknameRef.current?.value ?? nickname;
+
+    if (liveUsername !== username) setUsername(liveUsername);
+    if (livePassword !== password) setPassword(livePassword);
+    if (liveNickname !== nickname) setNickname(liveNickname);
+
+    const cleanUser = liveUsername.trim();
+    const cleanPass = livePassword;
+    const cleanNickname = liveNickname.trim();
     if (!cleanUser) {
       setErrorMsg('请输入账号名称');
       return;
     }
-    if (cleanPass.length < 4) {
-      setErrorMsg('密码长度至少 4 位');
+    if (tab === 'register') {
+      if (cleanUser.length < 2 || cleanUser.length > 32) {
+        setErrorMsg('用户名长度需在 2-32 个字符之间');
+        return;
+      }
+      if (/^npc_/i.test(cleanUser)) {
+        setErrorMsg('该前缀为系统保留，请换一个账号名');
+        return;
+      }
+      if (/[\s\u0000-\u001F\u007F]/.test(cleanUser)) {
+        setErrorMsg('用户名不能包含空白或控制字符');
+        return;
+      }
+      if (cleanNickname.length > 16) {
+        setErrorMsg('昵称长度不能超过 16 个字符');
+        return;
+      }
+    }
+    if (cleanPass.length < 4 || cleanPass.length > 72) {
+      setErrorMsg('密码长度需在 4-72 位之间');
       return;
     }
 
@@ -37,7 +84,7 @@ export const AuthPage: React.FC = () => {
       if (tab === 'login') {
         await login(cleanUser, cleanPass);
       } else {
-        await register(cleanUser, cleanPass, nickname.trim() || undefined);
+        await register(cleanUser, cleanPass, cleanNickname || undefined);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '操作失败，请稍后重试');
@@ -60,7 +107,7 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar px-5 py-6 pt-safe pb-safe bg-[#FAFAF6]">
+    <div className="relative flex-1 min-h-0 flex flex-col justify-start overflow-y-auto no-scrollbar px-5 pt-[max(env(safe-area-inset-top),36px)] pb-[max(env(safe-area-inset-bottom),24px)] bg-[#FAFAF6]">
       {/* 顶部柔和暖杏与鼠尾草氛围晕染 */}
       <div
         aria-hidden="true"
@@ -72,7 +119,7 @@ export const AuthPage: React.FC = () => {
       />
 
       {/* 品牌欢迎区 */}
-      <div className="relative z-10 pt-3 pb-5 flex flex-col items-center text-center">
+      <div className="relative z-10 pt-4 pb-5 flex flex-col items-center text-center shrink-0">
         <div className="w-20 h-20 rounded-[26px] bg-[#E8EFE3] border border-[#91A982]/25 shadow-[0_10px_28px_rgba(145,169,130,0.2)] flex items-center justify-center p-2 mb-3">
           <img
             src={CHEF_CHAR_IMG}
@@ -82,14 +129,11 @@ export const AuthPage: React.FC = () => {
           />
         </div>
         <span className="inline-block px-3 py-0.5 rounded-full bg-[#E8EFE3] text-[#6E8760] text-[11px] font-semibold tracking-wide">
-          掌饭小厨 · 你的自然系美食搭子
+          掌饭小厨
         </span>
-        <h1 className="text-[24px] font-bold mt-2 text-[#42483F] tracking-tight leading-tight">
+        <h1 className="text-[23px] font-bold mt-2 text-[#42483F] tracking-tight leading-tight">
           发现好味道，认真过好每一餐
         </h1>
-        <p className="text-[12.5px] mt-1.5 max-w-[276px] leading-relaxed text-[#8A9185]">
-          冰箱余料管理、心情食谱推荐与小厨 AI 助手都会随账号独立保存。
-        </p>
       </div>
 
       {/* 登录 / 注册主卡片 */}
@@ -134,12 +178,21 @@ export const AuthPage: React.FC = () => {
             <div className="relative">
               <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#8A9185]" />
               <input
+                ref={usernameRef}
                 id="auth-username"
+                name="username"
                 type="text"
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                enterKeyHint="next"
+                maxLength={32}
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="输入用户名（如 xiaochu）"
+                onChange={(e) => syncUsernameValue(e.target.value)}
+                onInput={(e) => syncUsernameValue(e.currentTarget.value)}
+                onCompositionEnd={(e) => syncUsernameValue(e.currentTarget.value)}
+                onBlur={(e) => syncUsernameValue(e.currentTarget.value)}
+                placeholder={tab === 'register' ? '2-32 位，不含空格' : '输入账号名'}
                 className="w-full pl-10 pr-3.5 py-2.5 text-[13.5px] zf-input"
               />
             </div>
@@ -155,12 +208,19 @@ export const AuthPage: React.FC = () => {
             <div className="relative">
               <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#8A9185]" />
               <input
+                ref={passwordRef}
                 id="auth-password"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
+                enterKeyHint={tab === 'login' ? 'done' : 'next'}
+                maxLength={72}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="至少 4 位字符"
+                onChange={(e) => syncPasswordValue(e.target.value)}
+                onInput={(e) => syncPasswordValue(e.currentTarget.value)}
+                onCompositionEnd={(e) => syncPasswordValue(e.currentTarget.value)}
+                onBlur={(e) => syncPasswordValue(e.currentTarget.value)}
+                placeholder="4-72 位字符"
                 className="w-full pl-10 pr-10 py-2.5 text-[13.5px] zf-input"
               />
               <button
@@ -185,12 +245,18 @@ export const AuthPage: React.FC = () => {
               <div className="relative">
                 <Utensils className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#8A9185]" />
                 <input
+                  ref={nicknameRef}
                   id="auth-nickname"
+                  name="nickname"
                   type="text"
+                  enterKeyHint="done"
                   value={nickname}
-                  onChange={(e) => setNickname(e.target.value)}
+                  onChange={(e) => syncNicknameValue(e.target.value)}
+                  onInput={(e) => syncNicknameValue(e.currentTarget.value)}
+                  onCompositionEnd={(e) => syncNicknameValue(e.currentTarget.value)}
+                  onBlur={(e) => syncNicknameValue(e.currentTarget.value)}
                   maxLength={16}
-                  placeholder="例如：爱吃番茄的小厨"
+                  placeholder="最多 16 字，选填"
                   className="w-full pl-10 pr-3.5 py-2.5 text-[13.5px] zf-input"
                 />
               </div>
@@ -232,18 +298,8 @@ export const AuthPage: React.FC = () => {
           className="w-full py-2.5 text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer zf-btn-soft disabled:opacity-60"
         >
           <Sparkles className="w-4 h-4 text-[#E99A68]" />
-          <span>{demoLoading ? '正在进入演示厨房…' : '一键体验演示账号 (demo / 123456)'}</span>
+          <span>{demoLoading ? '正在进入演示厨房…' : '一键体验演示账号'}</span>
         </button>
-      </div>
-
-      {/* 底部轻提示 */}
-      <div className="relative z-10 mt-auto pt-5 text-center space-y-1">
-        <p className="text-[11.5px] text-[#8A9185]">
-          新注册用户将自动进入 3 步个性化口味引导
-        </p>
-        <p className="text-[11px] text-[#A2A99D]">
-          自然清爽饮食 · 你的日常厨房小助手
-        </p>
       </div>
     </div>
   );

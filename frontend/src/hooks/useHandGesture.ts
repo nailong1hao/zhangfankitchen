@@ -30,6 +30,8 @@ export interface UseHandGestureOptions {
   mirrorPreview?: boolean;
   /** 是否自动在 canvasRef 上绘制 21 关键点骨架，默认 true */
   drawSkeleton?: boolean;
+  /** 是否将 landmarks 同步到 React state（默认 false，避免无消费方时高频重渲染） */
+  syncLandmarks?: boolean;
 }
 
 export interface UseHandGestureReturn {
@@ -54,8 +56,21 @@ export interface UseHandGestureReturn {
 }
 
 const CAMERA_TIMEOUT_MS = 8_000;
+const VIDEO_METADATA_TIMEOUT_MS = 2_500;
+const MIN_INFER_INTERVAL_MS = 55; // ~18 FPS 限频，兼顾流畅度与移动端功耗
 const MODEL_SLOW_FALLBACK_MSG =
   '网络加载较慢，已先开启模拟手势（点重试可再次加载真实模型）';
+
+function stopStreamTracks(stream: MediaStream | null | undefined): void {
+  if (!stream) return;
+  for (const track of stream.getTracks()) {
+    try {
+      track.stop();
+    } catch {
+      // 忽略关闭轨道异常
+    }
+  }
+}
 
 async function acquireCameraWithTimeout(
   isCancelled: () => boolean
@@ -93,37 +108,81 @@ async function acquireCameraWithTimeout(
     }
   };
 
-  let timedOut = false;
-  let timerId: number | undefined;
-
-  const streamPromise = requestStream().then((stream) => {
-    if (timedOut || isCancelled()) {
-      for (const track of stream.getTracks()) {
-        try {
-          track.stop();
-        } catch {
-          // 忽略关闭轨道异常
-        }
-      }
-      throw new Error('CAMERA_CANCELLED');
-    }
-    return stream;
-  });
-
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timerId = window.setTimeout(() => {
-      timedOut = true;
+  return await new Promise<MediaStream>((resolve, reject) => {
+    let settled = false;
+    const timerId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
       reject(new Error('CAMERA_TIMEOUT'));
     }, CAMERA_TIMEOUT_MS);
+
+    requestStream().then(
+      (stream) => {
+        window.clearTimeout(timerId);
+        if (settled || isCancelled()) {
+          stopStreamTracks(stream);
+          if (!settled) {
+            settled = true;
+            reject(new Error('CAMERA_CANCELLED'));
+          }
+          return;
+        }
+        settled = true;
+        resolve(stream);
+      },
+      (err) => {
+        window.clearTimeout(timerId);
+        if (settled) return;
+        settled = true;
+        reject(err);
+      }
+    );
+  });
+}
+
+async function ensureVideoPlaying(
+  videoEl: HTMLVideoElement,
+  isCancelled: () => boolean
+): Promise<boolean> {
+  try {
+    await videoEl.play();
+    if (videoEl.readyState >= 2) return true;
+  } catch {
+    // 移动端浏览器在 metadata 加载前可能拒绝 play()，下面监听 loadedmetadata 重试
+  }
+
+  if (isCancelled()) return false;
+
+  await new Promise<void>((resolve) => {
+    if (videoEl.readyState >= 2) {
+      resolve();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timerId);
+      videoEl.removeEventListener('loadedmetadata', onReady);
+      videoEl.removeEventListener('canplay', onReady);
+      resolve();
+    };
+    const onReady = () => finish();
+    const timerId = window.setTimeout(finish, VIDEO_METADATA_TIMEOUT_MS);
+    videoEl.addEventListener('loadedmetadata', onReady, { once: true });
+    videoEl.addEventListener('canplay', onReady, { once: true });
   });
 
-  try {
-    return await Promise.race([streamPromise, timeoutPromise]);
-  } finally {
-    if (timerId !== undefined) {
-      window.clearTimeout(timerId);
+  if (isCancelled()) return false;
+
+  if (videoEl.paused) {
+    try {
+      await videoEl.play();
+    } catch {
+      return videoEl.readyState >= 2;
     }
   }
+  return !isCancelled();
 }
 
 function classifyMediaError(err: unknown): string {
@@ -158,6 +217,7 @@ export function useHandGesture(
     staticHoldFrames = 6,
     mirrorPreview = true,
     drawSkeleton = true,
+    syncLandmarks = false,
   } = options;
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -169,6 +229,12 @@ export function useHandGesture(
   const runTokenRef = useRef(0);
   const onGestureRef = useRef(onGesture);
   onGestureRef.current = onGesture;
+  const mirrorPreviewRef = useRef(mirrorPreview);
+  mirrorPreviewRef.current = mirrorPreview;
+  const drawSkeletonRef = useRef(drawSkeleton);
+  drawSkeletonRef.current = drawSkeleton;
+  const syncLandmarksRef = useRef(syncLandmarks);
+  syncLandmarksRef.current = syncLandmarks;
 
   const [status, setStatus] = useState<HandGestureStatus>('idle');
   const [delegate, setDelegate] = useState<HandDelegateMode | null>(null);
@@ -184,22 +250,23 @@ export function useHandGesture(
   const [cameraReady, setCameraReady] = useState(false);
   const [retrySeed, setRetrySeed] = useState(0);
 
+  // 动态同步手势参数至已初始化引擎，避免变更选项时重启摄像头
+  useEffect(() => {
+    engineRef.current?.updateOptions({
+      cooldownMs,
+      staticHoldFrames,
+      mirrorX: mirrorPreview,
+    });
+  }, [cooldownMs, staticHoldFrames, mirrorPreview]);
+
   const stopCameraAndLoop = useCallback(() => {
     if (rafRef.current !== null) {
       window.cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
 
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        try {
-          track.stop();
-        } catch {
-          // 忽略关闭轨道异常
-        }
-      }
-      streamRef.current = null;
-    }
+    stopStreamTracks(streamRef.current);
+    streamRef.current = null;
 
     const videoEl = videoRef.current;
     if (videoEl) {
@@ -271,9 +338,10 @@ export function useHandGesture(
 
     let cancelled = false;
     let pipelineAborted = false;
+    const isStale = () => pipelineAborted || cancelled || runTokenRef.current !== token;
 
     const abortToFallback = (msg: string) => {
-      if (pipelineAborted || cancelled || runTokenRef.current !== token) return;
+      if (isStale()) return;
       pipelineAborted = true;
       stopCameraAndLoop();
       setCameraReady(false);
@@ -309,16 +377,20 @@ export function useHandGesture(
         engineRef.current = new HandGestureEngine({
           cooldownMs,
           staticHoldFrames,
-          mirrorX: mirrorPreview,
+          mirrorX: mirrorPreviewRef.current,
+        });
+      } else {
+        engineRef.current.updateOptions({
+          cooldownMs,
+          staticHoldFrames,
+          mirrorX: mirrorPreviewRef.current,
         });
       }
 
-      const cameraPromise = acquireCameraWithTimeout(
-        () => pipelineAborted || cancelled || runTokenRef.current !== token
-      ).then(
+      const cameraPromise = acquireCameraWithTimeout(isStale).then(
         async (stream) => {
-          if (pipelineAborted || cancelled || runTokenRef.current !== token) {
-            for (const t of stream.getTracks()) t.stop();
+          if (isStale()) {
+            stopStreamTracks(stream);
             return false;
           }
 
@@ -329,23 +401,21 @@ export function useHandGesture(
             videoEl.srcObject = stream;
             videoEl.playsInline = true;
             videoEl.muted = true;
-            try {
-              await videoEl.play();
-            } catch {
-              // 某些移动端策略在播放前需等待 loadedmetadata
-            }
+            await ensureVideoPlaying(videoEl, isStale);
           }
 
-          if (pipelineAborted || cancelled || runTokenRef.current !== token) {
+          if (isStale()) {
             stopCameraAndLoop();
             return false;
           }
 
-          // 摄像头流就绪后立即呈现真实画面，无需等模型下载完成
           setCameraReady(true);
           return true;
         },
         (mediaErr) => {
+          if (mediaErr instanceof Error && mediaErr.message === 'CAMERA_CANCELLED') {
+            return false;
+          }
           const msg =
             mediaErr instanceof Error && mediaErr.message === 'CAMERA_TIMEOUT'
               ? '摄像头启动超时，已自动切换模拟演示模式'
@@ -357,7 +427,7 @@ export function useHandGesture(
 
       const modelPromise = engineRef.current
         .init((info) => {
-          if (pipelineAborted || cancelled || runTokenRef.current !== token) return;
+          if (isStale()) return;
           setLoadingPercent(info.percent);
           setLoadingLabel(info.label);
         })
@@ -371,13 +441,7 @@ export function useHandGesture(
         modelPromise,
       ]);
 
-      if (
-        !cameraOk ||
-        !usedDelegate ||
-        pipelineAborted ||
-        cancelled ||
-        runTokenRef.current !== token
-      ) {
+      if (!cameraOk || !usedDelegate || isStale()) {
         return;
       }
 
@@ -386,9 +450,11 @@ export function useHandGesture(
       setLoadingLabel('手势引擎已就绪');
       setStatus('active');
 
-      // 4. 启动 requestAnimationFrame 实时推理循环
+      // 4. 启动限频（~18 FPS）+ 视频帧去重的实时推理循环
       let frameCount = 0;
       let fpsWindowStart = performance.now();
+      let lastInferAt = 0;
+      let lastVideoTime = -1;
       let prevDetected = false;
       let prevPendingKey = '';
       let lastLandmarksSyncAt = 0;
@@ -399,64 +465,81 @@ export function useHandGesture(
         const video = videoRef.current;
         const engine = engineRef.current;
 
-        if (video && engine && video.readyState >= 2 && video.videoWidth > 0) {
-          const detection = engine.detectForVideo(video, nowMs);
+        if (
+          video &&
+          engine &&
+          video.readyState >= 2 &&
+          video.videoWidth > 0 &&
+          nowMs - lastInferAt >= MIN_INFER_INTERVAL_MS
+        ) {
+          const curTime = video.currentTime;
+          const isDuplicateFrame = curTime > 0 && curTime === lastVideoTime;
+          if (!isDuplicateFrame) {
+            lastInferAt = nowMs;
+            if (curTime > 0) lastVideoTime = curTime;
 
-          // 实时绘制 21 关键点与骨骼连线（不触发 React 重渲染）
-          if (drawSkeleton && canvasRef.current) {
-            const canvas = canvasRef.current;
-            const targetW = video.videoWidth || 320;
-            const targetH = video.videoHeight || 240;
-            if (canvas.width !== targetW || canvas.height !== targetH) {
-              canvas.width = targetW;
-              canvas.height = targetH;
+            const detection = engine.detectForVideo(video, nowMs);
+
+            // 实时绘制 21 关键点与骨骼连线（不触发 React 重渲染）
+            if (drawSkeletonRef.current && canvasRef.current) {
+              const canvas = canvasRef.current;
+              const targetW = video.videoWidth || 320;
+              const targetH = video.videoHeight || 240;
+              if (canvas.width !== targetW || canvas.height !== targetH) {
+                canvas.width = targetW;
+                canvas.height = targetH;
+              }
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                drawHandSkeleton(ctx, detection.landmarks, targetW, targetH, {
+                  mirrorX: mirrorPreviewRef.current,
+                  glow: false,
+                });
+              }
             }
-            const ctx = canvas.getContext('2d');
-            if (ctx) {
-              drawHandSkeleton(ctx, detection.landmarks, targetW, targetH, {
-                mirrorX: mirrorPreview,
-              });
+
+            if (detection.handDetected !== prevDetected) {
+              prevDetected = detection.handDetected;
+              setHandDetected(detection.handDetected);
+              if (!detection.handDetected && syncLandmarksRef.current) {
+                setLandmarks(null);
+              }
             }
-          }
 
-          if (detection.handDetected !== prevDetected) {
-            prevDetected = detection.handDetected;
-            setHandDetected(detection.handDetected);
-            if (!detection.handDetected) {
-              setLandmarks(null);
+            if (
+              syncLandmarksRef.current &&
+              detection.landmarks &&
+              nowMs - lastLandmarksSyncAt > 120
+            ) {
+              lastLandmarksSyncAt = nowMs;
+              setLandmarks(detection.landmarks);
             }
-          }
 
-          // 适度节流 landmarks 状态同步（Canvas 已全帧率绘制）
-          if (detection.landmarks && nowMs - lastLandmarksSyncAt > 120) {
-            lastLandmarksSyncAt = nowMs;
-            setLandmarks(detection.landmarks);
-          }
+            const pendingKey = detection.pendingPose
+              ? `${detection.pendingPose.kind}:${Math.round(
+                  detection.pendingPose.progress * 5
+                )}`
+              : '';
+            if (pendingKey !== prevPendingKey) {
+              prevPendingKey = pendingKey;
+              setPendingPose(detection.pendingPose);
+            }
 
-          const pendingKey = detection.pendingPose
-            ? `${detection.pendingPose.kind}:${Math.round(
-                detection.pendingPose.progress * 5
-              )}`
-            : '';
-          if (pendingKey !== prevPendingKey) {
-            prevPendingKey = pendingKey;
-            setPendingPose(detection.pendingPose);
-          }
+            if (detection.triggeredGesture) {
+              setLastGesture(detection.triggeredGesture);
+              setConfidence(detection.triggeredGesture.confidence);
+              onGestureRef.current?.(detection.triggeredGesture);
+            }
 
-          if (detection.triggeredGesture) {
-            setLastGesture(detection.triggeredGesture);
-            setConfidence(detection.triggeredGesture.confidence);
-            onGestureRef.current?.(detection.triggeredGesture);
-          }
-
-          frameCount += 1;
-          if (nowMs - fpsWindowStart >= 800) {
-            const computedFps = Math.round(
-              (frameCount * 1000) / (nowMs - fpsWindowStart)
-            );
-            setFps(computedFps);
-            frameCount = 0;
-            fpsWindowStart = nowMs;
+            frameCount += 1;
+            if (nowMs - fpsWindowStart >= 800) {
+              const computedFps = Math.round(
+                (frameCount * 1000) / (nowMs - fpsWindowStart)
+              );
+              setFps(computedFps);
+              frameCount = 0;
+              fpsWindowStart = nowMs;
+            }
           }
         }
 
@@ -478,15 +561,9 @@ export function useHandGesture(
       cancelled = true;
       stopCameraAndLoop();
     };
-  }, [
-    enabled,
-    cooldownMs,
-    staticHoldFrames,
-    mirrorPreview,
-    drawSkeleton,
-    retrySeed,
-    stopCameraAndLoop,
-  ]);
+    // cooldownMs / staticHoldFrames / mirrorPreview 通过轻量 effect 动态同步，不重启摄像头
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, retrySeed, stopCameraAndLoop]);
 
   // 组件卸载时彻底释放 MediaPipe 底层资源
   useEffect(() => {

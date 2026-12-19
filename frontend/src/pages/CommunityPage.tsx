@@ -117,7 +117,7 @@ export const CommunityPage: React.FC = () => {
             aria-label={fav ? '取消收藏动态' : '收藏动态'}
             onClick={(e) => {
               e.stopPropagation();
-              toggleFavorite('notes', post.id);
+              void toggleFavorite('notes', post.id).catch(() => {});
             }}
             className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors shadow-2xs ${
               fav
@@ -153,7 +153,7 @@ export const CommunityPage: React.FC = () => {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                toggleLike('notes', post.id);
+                void toggleLike('notes', post.id).catch(() => {});
               }}
               aria-label="点赞鼓励"
               className={`inline-flex items-center gap-0.5 shrink-0 cursor-pointer zf-num ${

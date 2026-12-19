@@ -4,32 +4,22 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#F2F6FC" />
+    <meta name="theme-color" content="#FAFAF6" />
     <title>掌饭小厨 · 离线提示</title>
     <style>
       :root {
-        --bg: #f2f6fc;
-        --card: rgba(255, 255, 255, 0.88);
-        --border: #d6e2f0;
-        --text: #0f172a;
-        --muted: #64748b;
-        --brand: #1d6cf2;
-        --brand-hover: #1353c7;
-        --soft: #e7eef8;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #0a0f1a;
-          --card: rgba(19, 27, 44, 0.9);
-          --border: #2b3a54;
-          --text: #f1f5f9;
-          --muted: #94a3b8;
-          --brand: #3b82f6;
-          --brand-hover: #60a5fa;
-          --soft: #1a2438;
-        }
+        --bg: #fafaf6;
+        --stage: #eef2eb;
+        --card: rgba(255, 255, 255, 0.94);
+        --border: #e8ece4;
+        --text: #42483f;
+        --muted: #616a5d;
+        --brand: #5b7350;
+        --brand-hover: #4b6141;
+        --soft: #e8efe3;
+        --accent: #b55b27;
       }
       * {
         box-sizing: border-box;
@@ -41,6 +31,9 @@
         min-height: 100%;
         font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
         background: var(--bg);
+        background-image:
+          radial-gradient(circle at 18% 16%, rgba(145, 169, 130, 0.16) 0%, transparent 45%),
+          radial-gradient(circle at 84% 84%, rgba(233, 154, 104, 0.12) 0%, transparent 44%);
         color: var(--text);
         display: flex;
         align-items: center;
@@ -49,10 +42,10 @@
       .wrap {
         width: min(92vw, 380px);
         padding: 28px 24px;
-        border-radius: 24px;
+        border-radius: 26px;
         background: var(--card);
         border: 1px solid var(--border);
-        box-shadow: 0 18px 40px -24px rgba(15, 23, 42, 0.25);
+        box-shadow: 0 18px 40px -24px rgba(66, 72, 63, 0.22);
         text-align: center;
       }
       .icon {
@@ -61,6 +54,7 @@
         margin: 0 auto 16px;
         border-radius: 20px;
         background: var(--soft);
+        border: 1px solid rgba(145, 169, 130, 0.28);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -68,19 +62,20 @@
       }
       .badge {
         display: inline-block;
-        padding: 4px 10px;
+        padding: 4px 12px;
         border-radius: 999px;
         background: var(--soft);
         color: var(--brand);
-        font-size: 11px;
+        font-size: 11.5px;
         font-weight: 700;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.03em;
         margin-bottom: 10px;
       }
       h1 {
         margin: 0 0 8px;
         font-size: 20px;
         font-weight: 700;
+        color: var(--text);
       }
       p {
         margin: 0 0 22px;
@@ -91,22 +86,26 @@
       .btn {
         width: 100%;
         border: none;
-        border-radius: 14px;
+        border-radius: 999px;
         padding: 13px 18px;
         font-size: 15px;
         font-weight: 700;
         color: #ffffff;
-        background: var(--brand);
+        background: linear-gradient(135deg, #6e8760 0%, #5b7350 100%);
         cursor: pointer;
+        box-shadow: 0 6px 18px rgba(91, 115, 80, 0.25);
         transition: opacity 0.15s ease, transform 0.15s ease;
+      }
+      .btn:hover {
+        background: var(--brand-hover);
       }
       .btn:active {
         transform: scale(0.98);
-        opacity: 0.9;
+        opacity: 0.92;
       }
       .tip {
         margin-top: 14px;
-        font-size: 11.5px;
+        font-size: 12px;
         color: var(--muted);
       }
     </style>
@@ -114,26 +113,58 @@
   <body>
     <main class="wrap">
       <div class="icon" aria-hidden="true">🍳</div>
-      <div class="badge">掌饭小厨 · 在线热更新模式</div>
-      <h1>暂时无法连接线上厨房</h1>
-      <p>
-        当前设备处于无网络或信号较弱状态，未能拉取最新线上页面。<br />
-        请检查 Wi-Fi 或移动数据后点击下方按钮重新连接。
-      </p>
+      <div class="badge">掌饭小厨</div>
+      <h1>暂时无法连接网络</h1>
+      <p>请检查无线网络或移动数据后重试。</p>
       <button class="btn" type="button" id="retryBtn">重新连接</button>
-      <div class="tip" id="statusTip">恢复网络后将自动同步最新食谱与功能</div>
+      <div class="tip" id="statusTip">恢复网络后将自动重连</div>
     </main>
     <script>
       const retryBtn = document.getElementById('retryBtn');
       const statusTip = document.getElementById('statusTip');
-      function retryConnect() {
+      // 与 capacitor.config.ts 中 server.url 保持一致：APK 内本页由本地 https://localhost 提供，
+      // 直接 reload 只会重载本地错误页，因此需要显式跳回线上服务地址
+      const FALLBACK_SERVER_URL = 'https://202.112.195.68:18080';
+      function resolveServerOrigin() {
+        const loc = window.location;
+        const isHttp = loc.protocol === 'http:' || loc.protocol === 'https:';
+        const isLocalHost = loc.hostname === 'localhost' || loc.hostname === '127.0.0.1';
+        if (isHttp && !isLocalHost) return loc.origin;
+        return FALLBACK_SERVER_URL;
+      }
+      let retrying = false;
+      async function retryConnect() {
+        if (retrying) return;
+        retrying = true;
+        retryBtn.disabled = true;
         statusTip.textContent = '正在尝试重新连接线上服务…';
-        window.location.reload();
+        const origin = resolveServerOrigin();
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+        try {
+          // 跨源（APK 本地页 → 线上服务）时用 no-cors 只探测连通性，不依赖后端 CORS 白名单
+          const crossOrigin = origin !== window.location.origin;
+          const resp = await fetch(origin + '/api/health?t=' + Date.now(), {
+            cache: 'no-store',
+            mode: crossOrigin ? 'no-cors' : 'same-origin',
+            signal: controller ? controller.signal : undefined,
+          });
+          if (!(resp.ok || resp.type === 'opaque')) throw new Error('HTTP ' + resp.status);
+          statusTip.textContent = '连接成功，正在进入掌饭小厨…';
+          window.location.replace(origin + '/');
+          return;
+        } catch (e) {
+          statusTip.textContent = '仍无法连接线上服务，请检查网络后再试';
+        } finally {
+          if (timer) clearTimeout(timer);
+          retrying = false;
+          retryBtn.disabled = false;
+        }
       }
       retryBtn.addEventListener('click', retryConnect);
       window.addEventListener('online', () => {
         statusTip.textContent = '已检测到网络恢复，正在重新连接…';
-        window.location.reload();
+        retryConnect();
       });
     </script>
   </body>

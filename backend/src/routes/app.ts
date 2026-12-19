@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { getDb, getSanitizedDatabaseFileBytes, runTx } from '../db/database.js';
+import { config } from '../config.js';
+import { getDb, getSanitizedDatabaseFileBytes, runTx, type SqlDb } from '../db/database.js';
 import {
   getDbStatsForUser,
   hydrateUserState,
@@ -11,15 +12,18 @@ import {
   readLikedSeasonalIds,
   readUserChatMessages,
   readUserDirectMessages,
+  readUserFollowedAuthorIds,
   readUserFridgeItems,
   readUserProfile,
   readUserThemePrefs,
+  safeJsonParse,
   VALID_THEME_IDS,
   VALID_UI_STYLE_IDS,
   writeUserProfile,
 } from '../db/repository.js';
 import { resetUserPersonalData, seedStarterDirectMessages, WELCOME_CHAT_MESSAGE } from '../db/seed.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/rateLimit.js';
 import { generateAssistantReply } from '../services/aiAssistant.js';
 import { formatChinaDateTime, formatChinaTimeHHMM } from '../utils/timeFormat.js';
 import type {
@@ -29,6 +33,7 @@ import type {
   CheckInRecord,
   CommunityPost,
   CookingPersona,
+  CreativeCategory,
   CreativeItem,
   DailyMealPlan,
   DietGoal,
@@ -40,6 +45,8 @@ import type {
   FridgeItem,
   HomeFilterTag,
   Ingredient,
+  IngredientCategory,
+  MarketItem,
   MoodTagItem,
   OrderItem,
   PostComment,
@@ -58,10 +65,54 @@ export const appRouter = Router();
 
 appRouter.use(requireAuth);
 
+const assistantRateLimit = createRateLimiter({
+  bucket: 'assistant-chat',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 30,
+  message: 'AI 小厨请求过于频繁，请稍后再试',
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'unknown',
+});
+
+const dbExportRateLimit = createRateLimiter({
+  bucket: 'db-export',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 10,
+  message: '数据库导出过于频繁，请稍后再试',
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'unknown',
+});
+
+let dbExportInFlight = false;
+
+// 单用户数据量上限，防止恶意刷写撑爆内存库
+const MAX_FRIDGE_ITEMS_PER_USER = 300;
+const MAX_CHECK_INS_PER_USER = 2000;
+const MAX_DRAFTS_PER_USER = 200;
+// 单条帖子 / 时令风味的评论数上限（评论以 JSON 整体存储在一行内）
+const MAX_COMMENTS_PER_ITEM = 500;
+
+function countUserRows(
+  db: SqlDb,
+  table: 'fridge_items' | 'check_ins' | 'drafts',
+  userId: string
+): number {
+  const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE user_id = ?;`).get(userId);
+  return Number(row?.c ?? 0);
+}
+
 const VALID_PERSONAS = new Set<CookingPersona>(['novice', 'mom', 'homecook', 'fitness', 'occasional']);
 const VALID_SPICE_LEVELS = new Set<SpiceLevel>(['不辣', '微辣', '中辣', '特辣', '爆辣']);
 const VALID_SALT_LEVELS = new Set<SaltLevel>(['清淡', '适中', '浓郁']);
 const VALID_DIET_GOALS = new Set<DietGoal>(['正常均衡', '减脂轻食', '增肌高蛋白', '重口解馋']);
+const VALID_INGREDIENT_CATEGORIES = new Set<IngredientCategory>([
+  '鲜蔬',
+  '水果',
+  '肉蛋',
+  '水产',
+  '主食',
+  '调料',
+]);
+const VALID_CREATIVE_CATEGORIES = new Set<CreativeCategory>(['drink', 'dessert', 'dish']);
+const VALID_FITNESS_GOALS = new Set<FitnessGoalType>(['fat-loss', 'muscle-gain', 'maintain']);
 const VALID_FAVORITE_CATEGORIES = new Set<string>([
   'notes',
   'recipes',
@@ -70,13 +121,106 @@ const VALID_FAVORITE_CATEGORIES = new Set<string>([
   'seasonal',
 ]);
 
-// 服务端权威市集商品目录价格，防止客户端篡改单价
-const MARKET_CATALOG_PRICES: Record<string, number> = {
-  'mk-1': 26.8,
-  'mk-2': 19.9,
-  'mk-3': 29.9,
-  'mk-4': 9.9,
+// 服务端权威市集商品目录白名单，防止客户端伪造商品或篡改单价
+const MARKET_CATALOG_ITEMS: Record<string, MarketItem> = {
+  'mk-1': {
+    id: 'mk-1',
+    name: '迁西现剥油栗仁（免剥即炖 500g）',
+    seller: '燕山果农直供',
+    category: '特色食材',
+    price: 26.8,
+    originalPrice: 34.0,
+    sales: 1820,
+    description: '当季新鲜去壳真空锁鲜，做板栗烧鸡粉糯香甜不费手',
+    art: 'chestnut-chicken',
+    badge: '秋日热销',
+  },
+  'mk-2': {
+    id: 'mk-2',
+    name: '手作金秋糖桂花酱（零添加 260g）',
+    seller: '桂香小馆手作',
+    category: '手工酱料',
+    price: 19.9,
+    originalPrice: 28.0,
+    sales: 2430,
+    description: '满罐金桂花瓣配冰糖慢熬，泡拿铁、煮酒酿圆子都绝香',
+    art: 'osmanthus-latte',
+    badge: '复购王',
+  },
+  'mk-3': {
+    id: 'mk-3',
+    name: '低卡油醋汁 + 研磨黑胡椒海盐组',
+    seller: '轻食实验室',
+    category: '手工酱料',
+    price: 29.9,
+    originalPrice: 39.9,
+    sales: 1560,
+    description: '健身随性派必备组合，0 蔗糖清爽提鲜，沙拉煎肉百搭',
+    art: 'shrimp-salad',
+    badge: '健身推荐',
+  },
+  'mk-4': {
+    id: 'mk-4',
+    name: '《新手 30 天不翻车快手菜谱电子手账》',
+    seller: '厨房新手阿糯',
+    category: '创新食谱',
+    price: 9.9,
+    originalPrice: 19.9,
+    sales: 940,
+    description: '含 30 道瓷勺定量图解食谱与采购清单，彻底告别“少许盐”',
+    art: 'tomato-egg',
+    badge: '达人共创',
+  },
 };
+
+const MAX_IMAGE_DATA_URL_LENGTH = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_DATA_URL_RE = /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+const ALLOWED_HTTP_OR_RELATIVE_URL_RE = /^(?:https?:\/\/[^\s<>"']+|\/[^\s<>"']*)$/i;
+
+function sanitizeImageUrl(
+  raw: unknown
+): { ok: true; value?: string } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (typeof raw !== 'string') {
+    return { ok: false, error: '图片地址格式无效' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: undefined };
+  if (/^(?:blob:|javascript:|vbscript:|file:|data:image\/svg|data:text\/)/i.test(trimmed)) {
+    return { ok: false, error: '不支持该类型的图片地址（请上传图片或使用有效链接）' };
+  }
+  if (trimmed.startsWith('data:')) {
+    if (trimmed.length > MAX_IMAGE_DATA_URL_LENGTH) {
+      return { ok: false, error: '图片体积过大，请压缩后重新上传' };
+    }
+    if (!ALLOWED_IMAGE_DATA_URL_RE.test(trimmed)) {
+      return { ok: false, error: '仅支持 JPG/PNG/WebP/GIF 格式图片' };
+    }
+    return { ok: true, value: trimmed };
+  }
+  if (trimmed.length > 2048 || !ALLOWED_HTTP_OR_RELATIVE_URL_RE.test(trimmed)) {
+    return { ok: false, error: '图片链接格式无效' };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function sanitizeVideoUrl(
+  raw: unknown
+): { ok: true; value?: string } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (typeof raw !== 'string') {
+    return { ok: false, error: '视频地址格式无效' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: undefined };
+  if (/^(?:blob:|javascript:|vbscript:|file:|data:)/i.test(trimmed)) {
+    return { ok: false, error: '不支持本地临时地址或脚本协议，请填写有效的 http(s) 视频链接' };
+  }
+  if (trimmed.length > 2048 || !ALLOWED_HTTP_OR_RELATIVE_URL_RE.test(trimmed)) {
+    return { ok: false, error: '视频链接格式无效' };
+  }
+  return { ok: true, value: trimmed };
+}
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
@@ -173,6 +317,9 @@ function sanitizeCartItems(
   if (!Array.isArray(rawCart)) {
     return { ok: false, error: '购物车数据格式无效' };
   }
+  if (rawCart.length > 50) {
+    return { ok: false, error: '购物车商品种类过多' };
+  }
 
   const merged = new Map<string, CartItem>();
   for (const entry of rawCart) {
@@ -185,38 +332,30 @@ function sanitizeCartItems(
       return { ok: false, error: '购物车商品信息缺失' };
     }
     const itemId = typeof rawItem.id === 'string' ? rawItem.id.trim() : '';
-    const itemName = typeof rawItem.name === 'string' ? rawItem.name.trim() : '';
-    if (!itemId || !itemName) {
-      return { ok: false, error: '购物车商品缺少有效标识或名称' };
+    if (!itemId) {
+      return { ok: false, error: '购物车商品缺少有效标识' };
+    }
+
+    const catalogItem = MARKET_CATALOG_ITEMS[itemId];
+    if (!catalogItem) {
+      return { ok: false, error: `商品「${itemId}」不在官方市集目录中` };
     }
 
     const quantity = Number(rawEntry.quantity);
     if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 99) {
-      return { ok: false, error: `商品「${itemName}」数量必须为 1-99 的正整数` };
-    }
-
-    const catalogPrice = MARKET_CATALOG_PRICES[itemId];
-    const clientPrice = Number(rawItem.price);
-    const unitPrice = catalogPrice !== undefined ? catalogPrice : clientPrice;
-    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-      return { ok: false, error: `商品「${itemName}」单价无效` };
+      return { ok: false, error: `商品「${catalogItem.name}」数量必须为 1-99 的正整数` };
     }
 
     const existing = merged.get(itemId);
     if (existing) {
       const combinedQty = existing.quantity + quantity;
       if (combinedQty > 99) {
-        return { ok: false, error: `商品「${itemName}」单次购买数量不能超过 99` };
+        return { ok: false, error: `商品「${catalogItem.name}」单次购买数量不能超过 99` };
       }
       existing.quantity = combinedQty;
     } else {
       merged.set(itemId, {
-        item: {
-          ...rawItem,
-          id: itemId,
-          name: itemName,
-          price: Number(unitPrice.toFixed(2)),
-        },
+        item: { ...catalogItem },
         quantity,
       });
     }
@@ -255,7 +394,7 @@ appRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
   }
   if (typeof rawPatch.nickname === 'string') {
     const trimmed = rawPatch.nickname.trim();
-    if (trimmed) safePatch.nickname = trimmed.slice(0, 40);
+    if (trimmed) safePatch.nickname = trimmed.slice(0, 16);
   }
   if (typeof rawPatch.avatarEmoji === 'string') {
     const trimmed = rawPatch.avatarEmoji.trim();
@@ -327,7 +466,7 @@ appRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
       showcaseItems: current.showcaseItems,
     };
     writeUserProfile(db, user.id, next, themePrefsPatch);
-    const prefs = readUserThemePrefs(db, user.id);
+    const prefs = readUserThemePrefs();
     return {
       profile: next,
       ...(prefs.themeId ? { themeId: prefs.themeId } : {}),
@@ -365,17 +504,20 @@ appRouter.post('/profile/friends/toggle', (req: AuthenticatedRequest, res) => {
 
 appRouter.post('/profile/friends/add', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const keyword = typeof req.body?.keyword === 'string' ? req.body.keyword.trim() : '';
+  const keyword = typeof req.body?.keyword === 'string' ? req.body.keyword.trim().slice(0, 40) : '';
   if (!keyword) {
     res.status(400).json({ error: '请输入好友昵称或 ID' });
     return;
   }
 
-  const updated = runTx((db) => {
+  const outcome = runTx((db) => {
     const current = readUserProfile(db, user.id);
     const exists = current.friends.find(
       (f) => f.nickname === keyword || f.id.toLowerCase() === keyword.toLowerCase()
     );
+    if (!exists && current.friends.length >= 200) {
+      return { error: '好友列表已达上限（200 人）' };
+    }
     let friends = current.friends;
     if (exists) {
       friends = current.friends.map((f) => (f.id === exists.id ? { ...f, isAdded: true } : f));
@@ -398,35 +540,47 @@ appRouter.post('/profile/friends/add', (req: AuthenticatedRequest, res) => {
       friendsCount: friends.filter((f) => f.isAdded).length,
     };
     writeUserProfile(db, user.id, next);
-    return next;
+    return { profile: next };
   });
 
-  res.json({ profile: updated });
+  if ('error' in outcome) {
+    res.status(400).json({ error: outcome.error });
+    return;
+  }
+  res.json({ profile: outcome.profile });
 });
 
 appRouter.post('/profile/showcase', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const { title, type, price, description, art } = (req.body ?? {}) as Partial<ShowcaseItem>;
-  if (!title?.trim()) {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 60) : '';
+  if (!title) {
     res.status(400).json({ error: '请填写橱窗商品名称' });
     return;
   }
 
-  const parsedPrice = Number(price ?? 0);
-  if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-    res.status(400).json({ error: '商品价格必须为非负数字' });
+  const parsedPrice = Number(body.price ?? 0);
+  if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || parsedPrice > 99999) {
+    res.status(400).json({ error: '商品价格必须为有效的非负数字' });
     return;
   }
 
+  const description = typeof body.description === 'string' ? body.description.trim().slice(0, 300) : '';
+  const type = body.type === '食材' ? '食材' : '创新食谱';
+  const art = (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind;
+
   const result = runTx((db) => {
     const current = readUserProfile(db, user.id);
+    if (current.showcaseItems.length >= 100) {
+      return { error: '橱窗商品已达上限（100 件）' };
+    }
     const item: ShowcaseItem = {
       id: makeId('sc'),
-      title: title.trim(),
-      type: type === '食材' ? '食材' : '创新食谱',
+      title,
+      type,
       price: Number(parsedPrice.toFixed(2)),
-      description: (description ?? '').trim(),
-      art: (art ?? 'tomato-egg') as FoodArtKind,
+      description,
+      art,
     };
     const next: UserProfile = {
       ...current,
@@ -436,6 +590,10 @@ appRouter.post('/profile/showcase', (req: AuthenticatedRequest, res) => {
     return { profile: next, item };
   });
 
+  if ('error' in result) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
   res.status(201).json(result);
 });
 
@@ -444,11 +602,28 @@ appRouter.post('/profile/showcase', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.post('/ingredients/custom', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const rawName = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 40) : '';
   if (!rawName) {
     res.status(400).json({ error: '请输入食材名称' });
     return;
   }
+
+  const inferred = inferIngredientMeta(rawName);
+  const category =
+    typeof req.body?.category === 'string' &&
+    VALID_INGREDIENT_CATEGORIES.has(req.body.category as IngredientCategory)
+      ? (req.body.category as IngredientCategory)
+      : inferred.category;
+
+  const rawShelfDays =
+    req.body?.defaultShelfDays !== undefined
+      ? Number(req.body.defaultShelfDays)
+      : inferred.defaultShelfDays;
+  if (!Number.isFinite(rawShelfDays) || rawShelfDays < 1 || rawShelfDays > 3650) {
+    res.status(400).json({ error: '默认保质期必须为 1-3650 天的有效数字' });
+    return;
+  }
+  const defaultShelfDays = Math.round(rawShelfDays);
 
   const ingredient = runTx((db) => {
     const existing = db
@@ -466,23 +641,29 @@ appRouter.post('/ingredients/custom', (req: AuthenticatedRequest, res) => {
         defaultShelfDays: Number(existing.default_shelf_days ?? 5),
         unit: String(existing.unit ?? '份'),
         nutritionHint: String(existing.nutrition_hint ?? ''),
-        relatedRecipeIds: JSON.parse(String(existing.related_recipe_ids_json || '[]')) as string[],
+        relatedRecipeIds: safeJsonParse<string[]>(existing.related_recipe_ids_json, []),
         isCustom: Number(existing.is_custom ?? 0) === 1,
       } satisfies Ingredient;
     }
 
-    const inferred = inferIngredientMeta(rawName);
     const created: Ingredient = {
       id: makeId('ing-custom'),
       name: rawName,
-      category: req.body?.category ?? inferred.category,
-      emoji: (typeof req.body?.emoji === 'string' && req.body.emoji.trim()) || inferred.emoji,
-      defaultShelfDays: Number(req.body?.defaultShelfDays ?? inferred.defaultShelfDays),
-      unit: (typeof req.body?.unit === 'string' && req.body.unit.trim()) || '份',
+      category,
+      emoji:
+        (typeof req.body?.emoji === 'string' && req.body.emoji.trim().slice(0, 16)) || inferred.emoji,
+      defaultShelfDays,
+      unit: (typeof req.body?.unit === 'string' && req.body.unit.trim().slice(0, 16)) || '份',
       nutritionHint:
-        (typeof req.body?.nutritionHint === 'string' && req.body.nutritionHint.trim()) ||
+        (typeof req.body?.nutritionHint === 'string' && req.body.nutritionHint.trim().slice(0, 200)) ||
         '自定义食材，灵活搭配家常好味',
-      relatedRecipeIds: Array.isArray(req.body?.relatedRecipeIds) ? req.body.relatedRecipeIds : [],
+      relatedRecipeIds: Array.isArray(req.body?.relatedRecipeIds)
+        ? (req.body.relatedRecipeIds as unknown[])
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .slice(0, 20)
+        : [],
       isCustom: true,
     };
 
@@ -516,28 +697,66 @@ appRouter.post('/ingredients/custom', (req: AuthenticatedRequest, res) => {
 
 appRouter.post('/fridge', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const body = (req.body ?? {}) as Partial<FridgeItem>;
-  if (!body.name?.trim()) {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 40) : '';
+  if (!name) {
     res.status(400).json({ error: '缺少食材名称' });
     return;
   }
 
-  const inferred = inferIngredientMeta(body.name);
+  const inferred = inferIngredientMeta(name);
+  const category =
+    typeof body.category === 'string' && VALID_INGREDIENT_CATEGORIES.has(body.category as IngredientCategory)
+      ? (body.category as IngredientCategory)
+      : inferred.category;
+  const remainingDaysNum =
+    body.remainingDays !== undefined && body.remainingDays !== null
+      ? Number(body.remainingDays)
+      : inferred.defaultShelfDays;
+  if (!Number.isFinite(remainingDaysNum) || remainingDaysNum < -365 || remainingDaysNum > 3650) {
+    res.status(400).json({ error: '剩余天数无效' });
+    return;
+  }
+
+  let shelfLifeDays: number | undefined;
+  if (body.shelfLifeDays !== undefined && body.shelfLifeDays !== null && body.shelfLifeDays !== '') {
+    const parsed = Number(body.shelfLifeDays);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 3650) {
+      res.status(400).json({ error: '保质期天数无效' });
+      return;
+    }
+    shelfLifeDays = Math.round(parsed);
+  }
+
+  const quantityStr = typeof body.quantity === 'string' ? body.quantity.trim().slice(0, 40) : '';
   const item: FridgeItem = {
-    id: body.id || makeId('fr'),
-    ingredientId: body.ingredientId,
-    name: body.name.trim(),
-    category: body.category ?? inferred.category,
-    emoji: body.emoji?.trim() || inferred.emoji,
-    quantity: body.quantity?.trim() ?? '',
-    remainingDays: Number(body.remainingDays ?? inferred.defaultShelfDays),
+    id: makeId('fr'),
+    ingredientId:
+      typeof body.ingredientId === 'string' && body.ingredientId.trim()
+        ? body.ingredientId.trim().slice(0, 80)
+        : undefined,
+    name,
+    category,
+    emoji:
+      (typeof body.emoji === 'string' && body.emoji.trim().slice(0, 16)) || inferred.emoji,
+    quantity: quantityStr || undefined,
+    remainingDays: Math.round(remainingDaysNum),
     inputType: body.inputType === 'seasoning' ? 'seasoning' : 'fresh',
-    productionDate: body.productionDate,
-    shelfLifeDays: body.shelfLifeDays,
-    addedAt: body.addedAt || '刚刚',
+    productionDate:
+      typeof body.productionDate === 'string' && body.productionDate.trim()
+        ? body.productionDate.trim().slice(0, 32)
+        : undefined,
+    shelfLifeDays,
+    addedAt:
+      typeof body.addedAt === 'string' && body.addedAt.trim()
+        ? body.addedAt.trim().slice(0, 32)
+        : '刚刚',
   };
 
-  runTx((db) => {
+  const fridgeOutcome = runTx((db) => {
+    if (countUserRows(db, 'fridge_items', user.id) >= MAX_FRIDGE_ITEMS_PER_USER) {
+      return { error: `冰箱食材已达上限（${MAX_FRIDGE_ITEMS_PER_USER} 件），请先清理后再添加` };
+    }
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM fridge_items WHERE user_id = ?;')
       .get(user.id) as { m: number };
@@ -562,15 +781,49 @@ appRouter.post('/fridge', (req: AuthenticatedRequest, res) => {
       item.addedAt,
       Number(minRow?.m ?? 0) - 1
     );
+    return { ok: true as const };
   });
 
+  if ('error' in fridgeOutcome) {
+    res.status(400).json({ error: fridgeOutcome.error });
+    return;
+  }
   res.status(201).json({ item });
 });
 
 appRouter.patch('/fridge/:id', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
-  const patch = (req.body ?? {}) as Partial<FridgeItem>;
+  const patch = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+
+  if (patch.name !== undefined) {
+    if (typeof patch.name !== 'string' || !patch.name.trim()) {
+      res.status(400).json({ error: '食材名称不能为空' });
+      return;
+    }
+  }
+  if (
+    patch.category !== undefined &&
+    (typeof patch.category !== 'string' ||
+      !VALID_INGREDIENT_CATEGORIES.has(patch.category as IngredientCategory))
+  ) {
+    res.status(400).json({ error: '食材分类无效' });
+    return;
+  }
+  if (patch.remainingDays !== undefined) {
+    const num = Number(patch.remainingDays);
+    if (!Number.isFinite(num) || num < -365 || num > 3650) {
+      res.status(400).json({ error: '剩余天数无效' });
+      return;
+    }
+  }
+  if (patch.shelfLifeDays !== undefined && patch.shelfLifeDays !== null) {
+    const num = Number(patch.shelfLifeDays);
+    if (!Number.isFinite(num) || num < 1 || num > 3650) {
+      res.status(400).json({ error: '保质期天数无效' });
+      return;
+    }
+  }
 
   const updated = runTx((db) => {
     const row = db
@@ -578,44 +831,74 @@ appRouter.patch('/fridge/:id', (req: AuthenticatedRequest, res) => {
       .get(user.id, id) as Record<string, unknown> | undefined;
     if (!row) return null;
 
-    const next: FridgeItem = {
-      id: String(row.id),
-      ingredientId:
-        patch.ingredientId !== undefined
-          ? patch.ingredientId
+    // 显式支持传入 null 清空可选字段（quantity / productionDate / shelfLifeDays / ingredientId）
+    const nextIngredientId =
+      patch.ingredientId === null
+        ? undefined
+        : typeof patch.ingredientId === 'string'
+          ? patch.ingredientId.trim().slice(0, 80) || undefined
           : row.ingredient_id
             ? String(row.ingredient_id)
-            : undefined,
-      name: patch.name !== undefined ? patch.name : String(row.name),
-      category: (patch.category ?? row.category) as FridgeItem['category'],
-      emoji: patch.emoji !== undefined ? patch.emoji : String(row.emoji),
-      quantity:
-        patch.quantity !== undefined
-          ? patch.quantity
+            : undefined;
+
+    const nextQuantity =
+      patch.quantity === null
+        ? undefined
+        : typeof patch.quantity === 'string'
+          ? patch.quantity.trim().slice(0, 40) || undefined
           : row.quantity
             ? String(row.quantity)
-            : undefined,
-      remainingDays:
-        patch.remainingDays !== undefined ? Number(patch.remainingDays) : Number(row.remaining_days),
-      inputType:
-        patch.inputType !== undefined
-          ? patch.inputType
-          : String(row.input_type) === 'seasoning'
-            ? 'seasoning'
-            : 'fresh',
-      productionDate:
-        patch.productionDate !== undefined
-          ? patch.productionDate
+            : undefined;
+
+    const nextProductionDate =
+      patch.productionDate === null
+        ? undefined
+        : typeof patch.productionDate === 'string'
+          ? patch.productionDate.trim().slice(0, 32) || undefined
           : row.production_date
             ? String(row.production_date)
-            : undefined,
-      shelfLifeDays:
-        patch.shelfLifeDays !== undefined
-          ? patch.shelfLifeDays
+            : undefined;
+
+    const nextShelfLifeDays =
+      patch.shelfLifeDays === null
+        ? undefined
+        : patch.shelfLifeDays !== undefined
+          ? Math.round(Number(patch.shelfLifeDays))
           : row.shelf_life_days !== null && row.shelf_life_days !== undefined
             ? Number(row.shelf_life_days)
-            : undefined,
-      addedAt: patch.addedAt !== undefined ? patch.addedAt : String(row.added_at),
+            : undefined;
+
+    const nextInputType: 'fresh' | 'seasoning' =
+      patch.inputType !== undefined
+        ? patch.inputType === 'seasoning'
+          ? 'seasoning'
+          : 'fresh'
+        : String(row.input_type) === 'seasoning'
+          ? 'seasoning'
+          : 'fresh';
+
+    const next: FridgeItem = {
+      id: String(row.id),
+      ingredientId: nextIngredientId,
+      name:
+        typeof patch.name === 'string' ? patch.name.trim().slice(0, 40) : String(row.name),
+      category: (patch.category ?? row.category) as FridgeItem['category'],
+      emoji:
+        typeof patch.emoji === 'string' && patch.emoji.trim()
+          ? patch.emoji.trim().slice(0, 16)
+          : String(row.emoji),
+      quantity: nextQuantity,
+      remainingDays:
+        patch.remainingDays !== undefined
+          ? Math.round(Number(patch.remainingDays))
+          : Number(row.remaining_days),
+      inputType: nextInputType,
+      productionDate: nextProductionDate,
+      shelfLifeDays: nextShelfLifeDays,
+      addedAt:
+        typeof patch.addedAt === 'string' && patch.addedAt.trim()
+          ? patch.addedAt.trim().slice(0, 32)
+          : String(row.added_at),
     };
 
     db.prepare(
@@ -650,17 +933,37 @@ appRouter.patch('/fridge/:id', (req: AuthenticatedRequest, res) => {
 appRouter.delete('/fridge/:id', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
-  runTx((db) => {
-    db.prepare('DELETE FROM fridge_items WHERE user_id = ? AND id = ?;').run(user.id, id);
-  });
+  const changes = runTx(
+    (db) => db.prepare('DELETE FROM fridge_items WHERE user_id = ? AND id = ?;').run(user.id, id).changes
+  );
+  if (changes === 0) {
+    res.status(404).json({ error: '该冰箱食材不存在' });
+    return;
+  }
   res.json({ ok: true, id });
 });
 
+const MAX_BASKET_NAMES = 100;
+const MAX_BASKET_NAME_LENGTH = 40;
+
 appRouter.put('/basket', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const names = Array.isArray(req.body?.names)
-    ? Array.from(new Set((req.body.names as unknown[]).map((x) => String(x).trim()).filter(Boolean)))
+  const rawNames = req.body?.names;
+  if (rawNames !== undefined && !Array.isArray(rawNames)) {
+    res.status(400).json({ error: '菜篮数据格式无效' });
+    return;
+  }
+  const names = Array.isArray(rawNames)
+    ? Array.from(new Set((rawNames as unknown[]).map((x) => String(x).trim()).filter(Boolean)))
     : [];
+  if (names.length > MAX_BASKET_NAMES) {
+    res.status(400).json({ error: `菜篮最多保存 ${MAX_BASKET_NAMES} 种食材` });
+    return;
+  }
+  if (names.some((name) => name.length > MAX_BASKET_NAME_LENGTH)) {
+    res.status(400).json({ error: `食材名称不能超过 ${MAX_BASKET_NAME_LENGTH} 个字符` });
+    return;
+  }
 
   runTx((db) => {
     db.prepare('DELETE FROM user_basket_items WHERE user_id = ?;').run(user.id);
@@ -698,28 +1001,36 @@ appRouter.put('/recent-recipes', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.post('/mood-tags', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+  const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 30) : '';
   if (!label) {
     res.status(400).json({ error: '标签名不能为空' });
     return;
   }
+
+  const keywords = Array.isArray(req.body?.keywords)
+    ? (req.body.keywords as unknown[])
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim().slice(0, 20))
+        .filter(Boolean)
+        .slice(0, 12)
+    : [label];
 
   const created = runTx((db) => {
     const maxRow = db
       .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM mood_tags WHERE user_id = ?;')
       .get(user.id) as { m: number };
     const tag: MoodTagItem = {
-      id: req.body?.id || makeId('mood-custom'),
+      id: makeId('mood-custom'),
       label,
       hint:
-        (typeof req.body?.hint === 'string' && req.body.hint.trim()) ||
+        (typeof req.body?.hint === 'string' && req.body.hint.trim().slice(0, 120)) ||
         `按「${label}」此刻状态，为你挑选合拍的家常治愈菜`,
-      keywords: Array.isArray(req.body?.keywords) ? req.body.keywords : [label],
-      moodKey: req.body?.moodKey,
+      keywords: keywords.length > 0 ? keywords : [label],
+      moodKey: typeof req.body?.moodKey === 'string' ? (req.body.moodKey as MoodTagItem['moodKey']) : undefined,
       isCustom: true,
     };
     db.prepare(
-      `INSERT OR REPLACE INTO mood_tags (
+      `INSERT INTO mood_tags (
         id, user_id, label, hint, keywords_json, mood_key, is_custom, sort_order
       ) VALUES (?, ?, ?, ?, ?, ?, 1, ?);`
     ).run(
@@ -740,34 +1051,57 @@ appRouter.post('/mood-tags', (req: AuthenticatedRequest, res) => {
 appRouter.delete('/mood-tags/:id', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
-  runTx((db) => {
-    db.prepare('DELETE FROM mood_tags WHERE user_id = ? AND id = ?;').run(user.id, id);
-  });
+  const changes = runTx(
+    (db) => db.prepare('DELETE FROM mood_tags WHERE user_id = ? AND id = ?;').run(user.id, id).changes
+  );
+  if (changes === 0) {
+    res.status(404).json({ error: '该心情标签不存在' });
+    return;
+  }
   res.json({ ok: true, id });
 });
 
 appRouter.post('/filter-tags', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+  const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 30) : '';
   if (!label) {
     res.status(400).json({ error: '标签名不能为空' });
     return;
   }
+
+  const keywords = Array.isArray(req.body?.keywords)
+    ? (req.body.keywords as unknown[])
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim().slice(0, 20))
+        .filter(Boolean)
+        .slice(0, 12)
+    : [label];
+
+  const validGroups = new Set(['audience', 'scene', 'flavor', 'custom']);
+  const group =
+    typeof req.body?.group === 'string' && validGroups.has(req.body.group)
+      ? (req.body.group as HomeFilterTag['group'])
+      : 'custom';
 
   const created = runTx((db) => {
     const maxRow = db
       .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM home_filter_tags WHERE user_id = ?;')
       .get(user.id) as { m: number };
     const tag: HomeFilterTag = {
-      id: req.body?.id || makeId('hf-custom'),
+      id: makeId('hf-custom'),
       label,
-      group: req.body?.group ?? 'custom',
-      keywords: Array.isArray(req.body?.keywords) ? req.body.keywords : [label],
-      routeTarget: req.body?.routeTarget,
+      group,
+      keywords: keywords.length > 0 ? keywords : [label],
+      routeTarget:
+        req.body?.routeTarget === 'fitness-plan' ||
+        req.body?.routeTarget === 'creative' ||
+        req.body?.routeTarget === 'seasonal'
+          ? req.body.routeTarget
+          : undefined,
       isCustom: true,
     };
     db.prepare(
-      `INSERT OR REPLACE INTO home_filter_tags (
+      `INSERT INTO home_filter_tags (
         id, user_id, label, group_name, keywords_json, route_target, is_custom, sort_order
       ) VALUES (?, ?, ?, ?, ?, ?, 1, ?);`
     ).run(
@@ -788,38 +1122,76 @@ appRouter.post('/filter-tags', (req: AuthenticatedRequest, res) => {
 appRouter.delete('/filter-tags/:id', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
-  runTx((db) => {
-    db.prepare('DELETE FROM home_filter_tags WHERE user_id = ? AND id = ?;').run(user.id, id);
-  });
+  const changes = runTx(
+    (db) =>
+      db.prepare('DELETE FROM home_filter_tags WHERE user_id = ? AND id = ?;').run(user.id, id).changes
+  );
+  if (changes === 0) {
+    res.status(404).json({ error: '该筛选标签不存在' });
+    return;
+  }
   res.json({ ok: true, id });
 });
 
 // ============================================================
 // Meal Plans
 // ============================================================
+function isValidMealPlan(plan: unknown): plan is DailyMealPlan {
+  if (!plan || typeof plan !== 'object') return false;
+  const p = plan as Record<string, unknown>;
+  return (
+    typeof p.id === 'string' &&
+    p.id.trim().length > 0 &&
+    typeof p.goal === 'string' &&
+    VALID_FITNESS_GOALS.has(p.goal as FitnessGoalType) &&
+    typeof p.title === 'string' &&
+    p.title.trim().length > 0 &&
+    Boolean(p.meals && typeof p.meals === 'object') &&
+    typeof p.totalCalories === 'number' &&
+    Number.isFinite(p.totalCalories) &&
+    typeof p.createdAt === 'string'
+  );
+}
+
 appRouter.put('/meal-plans', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const activeMealPlans = (req.body?.activeMealPlans ?? {}) as Record<
-    FitnessGoalType,
-    DailyMealPlan
-  >;
-  const savedMealPlanRecords = (req.body?.savedMealPlanRecords ?? {}) as Record<
-    string,
-    DailyMealPlan
-  >;
+  const rawActive = req.body?.activeMealPlans;
+  const rawSaved = req.body?.savedMealPlanRecords;
+
+  if (
+    (rawActive !== undefined && (!rawActive || typeof rawActive !== 'object' || Array.isArray(rawActive))) ||
+    (rawSaved !== undefined && (!rawSaved || typeof rawSaved !== 'object' || Array.isArray(rawSaved)))
+  ) {
+    res.status(400).json({ error: '食谱方案数据格式无效' });
+    return;
+  }
+
+  const activeMealPlans = (rawActive ?? {}) as Record<FitnessGoalType, DailyMealPlan>;
+  const savedMealPlanRecords = (rawSaved ?? {}) as Record<string, DailyMealPlan>;
+
+  const activeIds = new Set<string>();
+  const savedIds = new Set<string>();
+  const merged = new Map<string, DailyMealPlan>();
+
+  for (const [key, p] of Object.entries(savedMealPlanRecords)) {
+    if (!isValidMealPlan(p)) {
+      res.status(400).json({ error: `收藏的食谱方案（${key}）字段不完整` });
+      return;
+    }
+    savedIds.add(p.id);
+    merged.set(p.id, p);
+  }
+  for (const [goalKey, p] of Object.entries(activeMealPlans)) {
+    if (!isValidMealPlan(p)) {
+      res.status(400).json({ error: `当前食谱方案（${goalKey}）字段不完整` });
+      return;
+    }
+    activeIds.add(p.id);
+    merged.set(p.id, p);
+  }
 
   runTx((db) => {
     db.prepare('DELETE FROM meal_plans WHERE user_id = ?;').run(user.id);
-    const activeIds = new Set(Object.values(activeMealPlans).map((p) => p.id));
-    const savedIds = new Set(Object.keys(savedMealPlanRecords));
-    const merged = new Map<string, DailyMealPlan>();
-    for (const p of Object.values(savedMealPlanRecords)) {
-      if (p?.id) merged.set(p.id, p);
-    }
-    for (const p of Object.values(activeMealPlans)) {
-      if (p?.id) merged.set(p.id, p);
-    }
-
     const stmt = db.prepare(
       `INSERT OR REPLACE INTO meal_plans (
         user_id, plan_id, goal, title, meals_json, total_calories, created_at, is_active, is_saved, updated_at
@@ -831,10 +1203,10 @@ appRouter.put('/meal-plans', (req: AuthenticatedRequest, res) => {
         user.id,
         plan.id,
         plan.goal,
-        plan.title,
+        plan.title.trim().slice(0, 80),
         JSON.stringify(plan.meals),
-        plan.totalCalories,
-        plan.createdAt,
+        Math.round(plan.totalCalories),
+        plan.createdAt.slice(0, 40),
         activeIds.has(plan.id) ? 1 : 0,
         savedIds.has(plan.id) ? 1 : 0,
         now
@@ -850,9 +1222,17 @@ appRouter.put('/meal-plans', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const body = (req.body ?? {}) as Partial<CheckInRecord>;
-  if (!body.recipeId || !body.recipeName) {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const recipeId = typeof body.recipeId === 'string' ? body.recipeId.trim().slice(0, 80) : '';
+  const recipeName = typeof body.recipeName === 'string' ? body.recipeName.trim().slice(0, 80) : '';
+  if (!recipeId || !recipeName) {
     res.status(400).json({ error: '缺少食谱信息' });
+    return;
+  }
+
+  const imageCheck = sanitizeImageUrl(body.imageUrl);
+  if (!imageCheck.ok) {
+    res.status(400).json({ error: imageCheck.error });
     return;
   }
 
@@ -863,19 +1243,25 @@ appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
   });
 
   const checkIn: CheckInRecord = {
-    id: body.id || makeId('chk'),
-    recipeId: body.recipeId,
-    recipeName: body.recipeName,
-    art: (body.art ?? 'tomato-egg') as FoodArtKind,
-    imageUrl: body.imageUrl,
-    note: body.note ?? '',
+    id: makeId('chk'),
+    recipeId,
+    recipeName,
+    art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind,
+    imageUrl: imageCheck.value,
+    note: typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : '',
     moodEmoji: mood.moodEmoji,
     moodId: mood.moodId,
     moodLabel: mood.moodLabel,
-    createdAt: body.createdAt || '刚刚',
+    createdAt:
+      typeof body.createdAt === 'string' && body.createdAt.trim()
+        ? body.createdAt.trim().slice(0, 40)
+        : '刚刚',
   };
 
-  runTx((db) => {
+  const checkInOutcome = runTx((db) => {
+    if (countUserRows(db, 'check_ins', user.id) >= MAX_CHECK_INS_PER_USER) {
+      return { error: `打卡记录已达上限（${MAX_CHECK_INS_PER_USER} 条）` };
+    }
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM check_ins WHERE user_id = ?;')
       .get(user.id) as { m: number };
@@ -897,8 +1283,13 @@ appRouter.post('/check-ins', (req: AuthenticatedRequest, res) => {
       checkIn.createdAt,
       Number(minRow?.m ?? 0) - 1
     );
+    return { ok: true as const };
   });
 
+  if ('error' in checkInOutcome) {
+    res.status(400).json({ error: checkInOutcome.error });
+    return;
+  }
   res.status(201).json({ checkIn });
 });
 
@@ -910,7 +1301,7 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
   const kind = req.body?.kind === 'like' ? 'like' : 'favorite';
   const category = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
   const targetId = typeof req.body?.targetId === 'string' ? req.body.targetId.trim() : '';
-  const extraPlan = req.body?.extraPlan as DailyMealPlan | undefined;
+  const extraPlan = req.body?.extraPlan as unknown;
 
   if (!category || !targetId) {
     res.status(400).json({ error: '缺少 category 或 targetId' });
@@ -922,6 +1313,11 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
   }
 
   if (category === 'seasonal') {
+    if (req.body?.kind === 'favorite') {
+      res.status(400).json({ error: '时令风味仅支持点赞操作' });
+      return;
+    }
+
     const seasonalResult = runTx((db) => {
       const dishRow = db
         .prepare('SELECT id, likes FROM seasonal_dishes WHERE id = ? LIMIT 1;')
@@ -982,12 +1378,33 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  const result = runTx((db) => {
+  if (category === 'mealPlans' && extraPlan !== undefined) {
+    if (!isValidMealPlan(extraPlan) || extraPlan.id !== targetId) {
+      res.status(400).json({ error: '附带的食谱方案无效或与 targetId 不匹配' });
+      return;
+    }
+  }
+
+  const outcome = runTx((db) => {
     const exists = db
       .prepare(
         'SELECT 1 AS ok FROM favorites_likes WHERE user_id = ? AND kind = ? AND category = ? AND target_id = ? LIMIT 1;'
       )
       .get(user.id, kind, category, targetId);
+
+    // 新增收藏/点赞时校验目标是否存在，避免写入脏引用
+    if (!exists) {
+      if (category === 'notes') {
+        const target = db.prepare('SELECT id FROM community_posts WHERE id = ? LIMIT 1;').get(targetId);
+        if (!target) return { notFound: '帖子不存在' as const };
+      } else if (category === 'recipes') {
+        const target = db.prepare('SELECT id FROM recipes WHERE id = ? LIMIT 1;').get(targetId);
+        if (!target) return { notFound: '食谱不存在' as const };
+      } else if (category === 'challenges') {
+        const target = db.prepare('SELECT id FROM challenges WHERE id = ? LIMIT 1;').get(targetId);
+        if (!target) return { notFound: '挑战赛不存在' as const };
+      }
+    }
 
     const active = !exists;
     if (exists) {
@@ -995,18 +1412,10 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
         'DELETE FROM favorites_likes WHERE user_id = ? AND kind = ? AND category = ? AND target_id = ?;'
       ).run(user.id, kind, category, targetId);
 
-      if (category === 'mealPlans') {
-        const otherKind = kind === 'favorite' ? 'like' : 'favorite';
-        const stillMarked = db
-          .prepare(
-            'SELECT 1 AS ok FROM favorites_likes WHERE user_id = ? AND kind = ? AND category = ? AND target_id = ? LIMIT 1;'
-          )
-          .get(user.id, otherKind, category, targetId);
-        if (!stillMarked) {
-          db.prepare(
-            'UPDATE meal_plans SET is_saved = 0, updated_at = ? WHERE user_id = ? AND plan_id = ?;'
-          ).run(new Date().toISOString(), user.id, targetId);
-        }
+      if (category === 'mealPlans' && kind === 'favorite') {
+        db.prepare(
+          'UPDATE meal_plans SET is_saved = 0, updated_at = ? WHERE user_id = ? AND plan_id = ?;'
+        ).run(new Date().toISOString(), user.id, targetId);
       }
     } else {
       const minRow = db
@@ -1018,29 +1427,31 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
         'INSERT INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, ?, ?, ?, ?);'
       ).run(user.id, kind, category, targetId, Number(minRow?.m ?? 0) - 1);
 
-      if (category === 'mealPlans' && extraPlan?.id) {
-        const existingPlan = db
-          .prepare('SELECT is_active FROM meal_plans WHERE user_id = ? AND plan_id = ? LIMIT 1;')
-          .get(user.id, extraPlan.id) as { is_active: number } | undefined;
-        db.prepare(
-          `INSERT OR REPLACE INTO meal_plans (
-            user_id, plan_id, goal, title, meals_json, total_calories, created_at, is_active, is_saved, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?);`
-        ).run(
-          user.id,
-          extraPlan.id,
-          extraPlan.goal,
-          extraPlan.title,
-          JSON.stringify(extraPlan.meals),
-          extraPlan.totalCalories,
-          extraPlan.createdAt,
-          existingPlan ? Number(existingPlan.is_active ?? 0) : 0,
-          new Date().toISOString()
-        );
-      } else if (category === 'mealPlans') {
-        db.prepare(
-          'UPDATE meal_plans SET is_saved = 1, updated_at = ? WHERE user_id = ? AND plan_id = ?;'
-        ).run(new Date().toISOString(), user.id, targetId);
+      if (category === 'mealPlans' && kind === 'favorite') {
+        if (isValidMealPlan(extraPlan)) {
+          const existingPlan = db
+            .prepare('SELECT is_active FROM meal_plans WHERE user_id = ? AND plan_id = ? LIMIT 1;')
+            .get(user.id, extraPlan.id) as { is_active: number } | undefined;
+          db.prepare(
+            `INSERT OR REPLACE INTO meal_plans (
+              user_id, plan_id, goal, title, meals_json, total_calories, created_at, is_active, is_saved, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?);`
+          ).run(
+            user.id,
+            extraPlan.id,
+            extraPlan.goal,
+            extraPlan.title.trim().slice(0, 80),
+            JSON.stringify(extraPlan.meals),
+            Math.round(extraPlan.totalCalories),
+            extraPlan.createdAt.slice(0, 40),
+            existingPlan ? Number(existingPlan.is_active ?? 0) : 0,
+            new Date().toISOString()
+          );
+        } else {
+          db.prepare(
+            'UPDATE meal_plans SET is_saved = 1, updated_at = ? WHERE user_id = ? AND plan_id = ?;'
+          ).run(new Date().toISOString(), user.id, targetId);
+        }
       }
     }
 
@@ -1076,17 +1487,24 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
 
     const { favorites, likes } = readFavoritesAndLikes(db, user.id);
     return {
-      active,
-      kind,
-      category: category as FavoriteCategory,
-      targetId,
-      favorites,
-      likes,
-      ...(likesCount !== undefined ? { likesCount } : {}),
+      payload: {
+        active,
+        kind,
+        category: category as FavoriteCategory,
+        targetId,
+        favorites,
+        likes,
+        ...(likesCount !== undefined ? { likesCount } : {}),
+      },
     };
   });
 
-  res.json(result);
+  if ('notFound' in outcome) {
+    res.status(404).json({ error: outcome.notFound });
+    return;
+  }
+
+  res.json(outcome.payload);
 });
 
 // ============================================================
@@ -1094,12 +1512,21 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.post('/challenges', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const body = req.body ?? {};
-  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 80) : '';
   if (!title) {
     res.status(400).json({ error: '挑战标题不能为空' });
     return;
   }
+
+  const prizes =
+    Array.isArray(body.prizes) && body.prizes.length > 0
+      ? (body.prizes as unknown[])
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) => x.trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 10)
+      : [];
 
   const challenge = runTx((db) => {
     const profile = readUserProfile(db, user.id);
@@ -1107,21 +1534,20 @@ appRouter.post('/challenges', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM challenges;')
       .get() as { m: number };
     const created: Challenge = {
-      id: body.id || makeId('ch'),
+      id: makeId('ch'),
       title,
-      subtitle: (typeof body.subtitle === 'string' && body.subtitle.trim()) || `由 ${profile.nickname} 发起`,
-      description: typeof body.description === 'string' ? body.description.trim() : '',
-      rules: typeof body.rules === 'string' ? body.rules.trim() : '',
+      subtitle:
+        (typeof body.subtitle === 'string' && body.subtitle.trim().slice(0, 120)) ||
+        `由 ${profile.nickname} 发起`,
+      description: typeof body.description === 'string' ? body.description.trim().slice(0, 600) : '',
+      rules: typeof body.rules === 'string' ? body.rules.trim().slice(0, 600) : '',
       isOfficial: false,
       author: profile.nickname,
       participants: 1,
       likes: 1,
-      prizes:
-        Array.isArray(body.prizes) && body.prizes.length > 0
-          ? body.prizes
-          : ['一等奖：掌饭荣誉小厨称号'],
+      prizes: prizes.length > 0 ? prizes : ['一等奖：掌饭荣誉小厨称号'],
       joined: true,
-      art: (body.art ?? 'tomato-egg') as FoodArtKind,
+      art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind,
       tag: '我发起的',
       endDate: '30天后截止',
     };
@@ -1151,6 +1577,16 @@ appRouter.post('/challenges', (req: AuthenticatedRequest, res) => {
     db.prepare(
       'INSERT OR REPLACE INTO challenge_joins (user_id, challenge_id, joined_at) VALUES (?, ?, ?);'
     ).run(user.id, created.id, new Date().toISOString());
+
+    // 同步创建者的初始点赞记录，避免后续点赞/取消点赞计数错位
+    const minLikeRow = db
+      .prepare(
+        "SELECT COALESCE(MIN(sort_order), 0) AS m FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'challenges';"
+      )
+      .get(user.id) as { m: number };
+    db.prepare(
+      "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'challenges', ?, ?);"
+    ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
 
     return created;
   });
@@ -1197,7 +1633,7 @@ appRouter.post('/challenges/:id/join', (req: AuthenticatedRequest, res) => {
       author: String(row.author),
       participants: nextParticipants,
       likes: Number(row.likes ?? 0),
-      prizes: JSON.parse(String(row.prizes_json || '[]')) as string[],
+      prizes: safeJsonParse<string[]>(row.prizes_json, []),
       joined: nextJoined,
       art: String(row.art) as FoodArtKind,
       tag: String(row.tag),
@@ -1217,42 +1653,76 @@ appRouter.post('/challenges/:id/join', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const body = req.body ?? {};
-  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 80) : '';
   if (!title) {
     res.status(400).json({ error: '作品标题不能为空' });
     return;
   }
+
+  const videoCheck = sanitizeVideoUrl(body.videoUrl);
+  if (!videoCheck.ok) {
+    res.status(400).json({ error: videoCheck.error });
+    return;
+  }
+
+  const category =
+    typeof body.category === 'string' && VALID_CREATIVE_CATEGORIES.has(body.category as CreativeCategory)
+      ? (body.category as CreativeCategory)
+      : 'dish';
+
+  const isPaid = Boolean(body.isPaid);
+  let price: number | undefined;
+  if (isPaid) {
+    const parsedPrice = Number(body.price ?? 0);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || parsedPrice > 9999) {
+      res.status(400).json({ error: '付费配方价格必须为有效的非负数字' });
+      return;
+    }
+    price = Number(parsedPrice.toFixed(2));
+  }
+
+  const tags = Array.isArray(body.tags)
+    ? (body.tags as unknown[])
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim().slice(0, 24))
+        .filter(Boolean)
+        .slice(0, 10)
+    : [];
 
   const creative = runTx((db) => {
     const profile = readUserProfile(db, user.id);
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM creatives;')
       .get() as { m: number };
-    const parsedIngredients = parseNaturalList(body.ingredients, 'ingredients');
-    const parsedSteps = parseNaturalList(body.steps, 'steps');
-    const videoUrl =
-      typeof body.videoUrl === 'string' && body.videoUrl.trim() ? body.videoUrl.trim() : undefined;
+    const parsedIngredients = parseNaturalList(body.ingredients, 'ingredients').slice(0, 40);
+    const parsedSteps = parseNaturalList(body.steps, 'steps').slice(0, 40);
 
     const created: CreativeItem = {
-      id: body.id || makeId('cr'),
-      category: body.category ?? 'dish',
-      subCategory: body.subCategory,
+      id: makeId('cr'),
+      category,
+      subCategory:
+        typeof body.subCategory === 'string' && body.subCategory.trim()
+          ? body.subCategory.trim().slice(0, 32)
+          : undefined,
       title,
       author: profile.nickname,
       authorAvatar: profile.avatarEmoji,
-      summary: typeof body.summary === 'string' ? body.summary : '',
+      summary: typeof body.summary === 'string' ? body.summary.trim().slice(0, 400) : '',
       ingredients: parsedIngredients,
       steps: parsedSteps,
-      art: (body.art ?? 'tomato-egg') as FoodArtKind,
-      isPaid: Boolean(body.isPaid),
-      price: body.price !== undefined ? Number(body.price) : undefined,
+      art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind,
+      isPaid,
+      price,
       unlocked: true,
       likes: 1,
       learners: 1,
-      tags: Array.isArray(body.tags) ? body.tags : [],
-      recipeId: body.recipeId,
-      ...(videoUrl ? { videoUrl } : {}),
+      tags,
+      recipeId:
+        typeof body.recipeId === 'string' && body.recipeId.trim()
+          ? body.recipeId.trim().slice(0, 80)
+          : undefined,
+      ...(videoCheck.value ? { videoUrl: videoCheck.value } : {}),
     };
 
     db.prepare(
@@ -1297,15 +1767,22 @@ appRouter.post('/creatives/:id/unlock', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
 
-  const creative = runTx((db) => {
+  const outcome = runTx((db) => {
     const row = db
       .prepare('SELECT * FROM creatives WHERE id = ? LIMIT 1;')
       .get(id) as Record<string, unknown> | undefined;
-    if (!row) return null;
+    if (!row) return { status: 404 as const };
+
+    const isPaid = Number(row.is_paid ?? 0) === 1;
+    const createdByMe = row.created_by_user_id ? String(row.created_by_user_id) === user.id : false;
 
     const already = db
       .prepare('SELECT 1 FROM creative_unlocks WHERE user_id = ? AND creative_id = ? LIMIT 1;')
       .get(user.id, id);
+
+    if (isPaid && !createdByMe && !already && !config.allowMockUnlock) {
+      return { status: 403 as const };
+    }
 
     let learners = Number(row.learners ?? 0);
     if (!already) {
@@ -1316,7 +1793,7 @@ appRouter.post('/creatives/:id/unlock', (req: AuthenticatedRequest, res) => {
       db.prepare('UPDATE creatives SET learners = ? WHERE id = ?;').run(learners, id);
     }
 
-    return {
+    const creative: CreativeItem = {
       id: String(row.id),
       category: String(row.category) as CreativeItem['category'],
       subCategory: row.sub_category ? String(row.sub_category) : undefined,
@@ -1324,25 +1801,30 @@ appRouter.post('/creatives/:id/unlock', (req: AuthenticatedRequest, res) => {
       author: String(row.author),
       authorAvatar: String(row.author_avatar),
       summary: String(row.summary),
-      ingredients: JSON.parse(String(row.ingredients_json || '[]')) as string[],
-      steps: JSON.parse(String(row.steps_json || '[]')) as string[],
+      ingredients: safeJsonParse<string[]>(row.ingredients_json, []),
+      steps: safeJsonParse<string[]>(row.steps_json, []),
       art: String(row.art) as FoodArtKind,
-      isPaid: Number(row.is_paid ?? 0) === 1,
+      isPaid,
       price: row.price !== null && row.price !== undefined ? Number(row.price) : undefined,
       unlocked: true,
       likes: Number(row.likes ?? 0),
       learners,
-      tags: JSON.parse(String(row.tags_json || '[]')) as string[],
+      tags: safeJsonParse<string[]>(row.tags_json, []),
       recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
       videoUrl: row.video_url ? String(row.video_url) : undefined,
-    } satisfies CreativeItem;
+    };
+    return { status: 200 as const, creative };
   });
 
-  if (!creative) {
+  if (outcome.status === 404) {
     res.status(404).json({ error: '创意配方不存在' });
     return;
   }
-  res.json({ creative });
+  if (outcome.status === 403) {
+    res.status(403).json({ error: '当前环境已关闭免支付演示解锁，请完成购买后查看' });
+    return;
+  }
+  res.json({ creative: outcome.creative });
 });
 
 // ============================================================
@@ -1350,12 +1832,32 @@ appRouter.post('/creatives/:id/unlock', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.post('/seasonal-dishes', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const body = req.body ?? {};
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
   if (!name) {
     res.status(400).json({ error: '菜品名称不能为空' });
     return;
   }
+
+  const imageCheck = sanitizeImageUrl(body.imageUrl);
+  if (!imageCheck.ok) {
+    res.status(400).json({ error: imageCheck.error });
+    return;
+  }
+
+  const validSeasonKeys = new Set(['春', '夏', '秋', '冬']);
+  const seasonKey =
+    typeof body.seasonKey === 'string' && validSeasonKeys.has(body.seasonKey)
+      ? (body.seasonKey as SeasonalDish['seasonKey'])
+      : undefined;
+
+  const tags = Array.isArray(body.tags)
+    ? (body.tags as unknown[])
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim().slice(0, 24))
+        .filter(Boolean)
+        .slice(0, 10)
+    : [];
 
   const dish = runTx((db) => {
     const profile = readUserProfile(db, user.id);
@@ -1363,18 +1865,27 @@ appRouter.post('/seasonal-dishes', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM seasonal_dishes;')
       .get() as { m: number };
     const created: SeasonalDish = {
-      id: body.id || makeId('sd'),
-      city: typeof body.city === 'string' && body.city.trim() ? body.city.trim() : profile.city,
-      season: typeof body.season === 'string' ? body.season : '秋日赏味',
-      seasonKey: body.seasonKey,
+      id: makeId('sd'),
+      city:
+        typeof body.city === 'string' && body.city.trim()
+          ? body.city.trim().slice(0, 40)
+          : profile.city,
+      season:
+        typeof body.season === 'string' && body.season.trim()
+          ? body.season.trim().slice(0, 32)
+          : '秋日赏味',
+      seasonKey,
       name,
-      description: typeof body.description === 'string' ? body.description : '',
+      description: typeof body.description === 'string' ? body.description.trim().slice(0, 600) : '',
       isOfficial: false,
       author: profile.nickname,
-      art: (body.art ?? 'chestnut-chicken') as FoodArtKind,
-      imageUrl: body.imageUrl,
-      recipeId: body.recipeId,
-      tags: Array.isArray(body.tags) ? body.tags : [],
+      art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'chestnut-chicken') as FoodArtKind,
+      imageUrl: imageCheck.value,
+      recipeId:
+        typeof body.recipeId === 'string' && body.recipeId.trim()
+          ? body.recipeId.trim().slice(0, 80)
+          : undefined,
+      tags,
       likes: 1,
       comments: [],
     };
@@ -1401,6 +1912,16 @@ appRouter.post('/seasonal-dishes', (req: AuthenticatedRequest, res) => {
       Number(minRow?.m ?? 0) - 1
     );
 
+    // 同步创建者的初始点赞记录
+    const minLikeRow = db
+      .prepare(
+        "SELECT COALESCE(MIN(sort_order), 0) AS m FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'seasonal';"
+      )
+      .get(user.id) as { m: number };
+    db.prepare(
+      "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'seasonal', ?, ?);"
+    ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
+
     return created;
   });
 
@@ -1410,7 +1931,7 @@ appRouter.post('/seasonal-dishes', (req: AuthenticatedRequest, res) => {
 appRouter.post('/seasonal-dishes/:id/comments', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
-  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 500) : '';
   if (!content) {
     res.status(400).json({ error: '评论内容不能为空' });
     return;
@@ -1423,7 +1944,10 @@ appRouter.post('/seasonal-dishes/:id/comments', (req: AuthenticatedRequest, res)
     if (!row) return null;
 
     const profile = readUserProfile(db, user.id);
-    const comments = JSON.parse(String(row.comments_json || '[]')) as SeasonalComment[];
+    const comments = safeJsonParse<SeasonalComment[]>(row.comments_json, []);
+    if (comments.length >= MAX_COMMENTS_PER_ITEM) {
+      return { error: `该时令风味的评论已达上限（${MAX_COMMENTS_PER_ITEM} 条）` };
+    }
     const comment: SeasonalComment = {
       id: makeId('sc'),
       author: profile.nickname,
@@ -1449,7 +1973,7 @@ appRouter.post('/seasonal-dishes/:id/comments', (req: AuthenticatedRequest, res)
       art: String(row.art) as FoodArtKind,
       imageUrl: row.image_url ? String(row.image_url) : undefined,
       recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
-      tags: JSON.parse(String(row.tags_json || '[]')) as string[],
+      tags: safeJsonParse<string[]>(row.tags_json, []),
       likes: Number(row.likes ?? 0),
       comments: nextComments,
     };
@@ -1460,15 +1984,32 @@ appRouter.post('/seasonal-dishes/:id/comments', (req: AuthenticatedRequest, res)
     res.status(404).json({ error: '未找到该时令风味' });
     return;
   }
+  if ('error' in result) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
   res.status(201).json(result);
 });
 
 appRouter.post('/restaurants', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const body = req.body ?? {};
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  if (!name || !body.dishId) {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
+  const dishId = typeof body.dishId === 'string' ? body.dishId.trim().slice(0, 80) : '';
+  if (!name || !dishId) {
     res.status(400).json({ error: '缺少店铺名称或关联菜品' });
+    return;
+  }
+
+  const rating = Number(body.rating ?? 4.8);
+  if (!Number.isFinite(rating) || rating < 0 || rating > 5) {
+    res.status(400).json({ error: '评分需在 0-5 之间' });
+    return;
+  }
+
+  const pricePerPerson = Number(body.pricePerPerson ?? 45);
+  if (!Number.isFinite(pricePerPerson) || pricePerPerson < 0 || pricePerPerson > 99999) {
+    res.status(400).json({ error: '人均消费必须为有效的非负数字' });
     return;
   }
 
@@ -1478,15 +2019,21 @@ appRouter.post('/restaurants', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM restaurants;')
       .get() as { m: number };
     const created: RestaurantSpot = {
-      id: body.id || makeId('rest'),
-      dishId: String(body.dishId),
+      id: makeId('rest'),
+      dishId,
       name,
-      distance: typeof body.distance === 'string' ? body.distance : '1.0 km',
-      rating: Number(body.rating ?? 4.8),
-      pricePerPerson: Number(body.pricePerPerson ?? 45),
-      address: typeof body.address === 'string' ? body.address : '',
-      highlight: typeof body.highlight === 'string' ? body.highlight : '',
-      recommendedBy: body.recommendedBy || profile.nickname,
+      distance:
+        typeof body.distance === 'string' && body.distance.trim()
+          ? body.distance.trim().slice(0, 32)
+          : '1.0 km',
+      rating: Number(rating.toFixed(1)),
+      pricePerPerson: Number(pricePerPerson.toFixed(0)),
+      address: typeof body.address === 'string' ? body.address.trim().slice(0, 200) : '',
+      highlight: typeof body.highlight === 'string' ? body.highlight.trim().slice(0, 200) : '',
+      recommendedBy:
+        typeof body.recommendedBy === 'string' && body.recommendedBy.trim()
+          ? body.recommendedBy.trim().slice(0, 32)
+          : profile.nickname,
     };
     db.prepare(
       `INSERT INTO restaurants (
@@ -1517,13 +2064,33 @@ appRouter.post('/restaurants', (req: AuthenticatedRequest, res) => {
 // ============================================================
 appRouter.post('/posts', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const body = req.body ?? {};
-  const title = typeof body.title === 'string' ? body.title.trim() : '';
-  const content = typeof body.content === 'string' ? body.content.trim() : '';
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 100) : '';
+  const content = typeof body.content === 'string' ? body.content.trim().slice(0, 4000) : '';
   if (!title || !content) {
     res.status(400).json({ error: '标题和正文不能为空' });
     return;
   }
+
+  const imageCheck = sanitizeImageUrl(body.imageUrl);
+  if (!imageCheck.ok) {
+    res.status(400).json({ error: imageCheck.error });
+    return;
+  }
+
+  const tags =
+    Array.isArray(body.tags) && body.tags.length > 0
+      ? (body.tags as unknown[])
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) => x.trim().slice(0, 24))
+          .filter(Boolean)
+          .slice(0, 10)
+      : [];
+
+  const challengeId =
+    typeof body.challengeId === 'string' && body.challengeId.trim()
+      ? body.challengeId.trim().slice(0, 80)
+      : undefined;
 
   const post = runTx((db) => {
     const profile = readUserProfile(db, user.id);
@@ -1531,7 +2098,7 @@ appRouter.post('/posts', (req: AuthenticatedRequest, res) => {
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM community_posts;')
       .get() as { m: number };
     const created: CommunityPost = {
-      id: body.id || makeId('post'),
+      id: makeId('post'),
       author: profile.nickname,
       authorId: user.id,
       authorAvatar: profile.avatarEmoji,
@@ -1539,24 +2106,28 @@ appRouter.post('/posts', (req: AuthenticatedRequest, res) => {
       city: profile.city,
       title,
       content,
-      art: (body.art ?? 'tomato-egg') as FoodArtKind,
-      imageUrl: body.imageUrl,
-      tags: Array.isArray(body.tags) && body.tags.length > 0 ? body.tags : ['#掌饭打卡'],
-      recipeId: body.recipeId,
-      challengeId: body.challengeId,
+      art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind,
+      imageUrl: imageCheck.value,
+      tags: tags.length > 0 ? tags : ['#掌饭打卡'],
+      recipeId:
+        typeof body.recipeId === 'string' && body.recipeId.trim()
+          ? body.recipeId.trim().slice(0, 80)
+          : undefined,
+      challengeId,
       likes: 1,
       comments: [],
       createdAt: '刚刚',
-      encouragementBadge: body.challengeId ? '大赛参赛作品 🏆' : '新鲜出炉 ✨',
+      encouragementBadge: challengeId ? '大赛参赛作品 🏆' : '新鲜出炉 ✨',
       isMine: true,
     };
 
+    // is_followed 列保持 0，改由 user_follows 按用户维度隔离计算
     db.prepare(
       `INSERT INTO community_posts (
         id, author, author_id, author_avatar, is_followed, city, title, content,
         art, image_url, tags_json, recipe_id, challenge_id, likes, comments_json,
         created_at, encouragement_badge, sort_order
-      ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?);`
+      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?);`
     ).run(
       created.id,
       created.author,
@@ -1576,17 +2147,32 @@ appRouter.post('/posts', (req: AuthenticatedRequest, res) => {
       Number(minRow?.m ?? 0) - 1
     );
 
+    // 同步创建者的初始点赞记录
+    const minLikeRow = db
+      .prepare(
+        "SELECT COALESCE(MIN(sort_order), 0) AS m FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'notes';"
+      )
+      .get(user.id) as { m: number };
+    db.prepare(
+      "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'notes', ?, ?);"
+    ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
+
     if (created.challengeId) {
-      const joined = db
-        .prepare('SELECT 1 FROM challenge_joins WHERE user_id = ? AND challenge_id = ? LIMIT 1;')
-        .get(user.id, created.challengeId);
-      if (!joined) {
-        db.prepare(
-          'INSERT INTO challenge_joins (user_id, challenge_id, joined_at) VALUES (?, ?, ?);'
-        ).run(user.id, created.challengeId, new Date().toISOString());
-        db.prepare('UPDATE challenges SET participants = participants + 1 WHERE id = ?;').run(
-          created.challengeId
-        );
+      const challengeExists = db
+        .prepare('SELECT id FROM challenges WHERE id = ? LIMIT 1;')
+        .get(created.challengeId);
+      if (challengeExists) {
+        const joined = db
+          .prepare('SELECT 1 FROM challenge_joins WHERE user_id = ? AND challenge_id = ? LIMIT 1;')
+          .get(user.id, created.challengeId);
+        if (!joined) {
+          db.prepare(
+            'INSERT INTO challenge_joins (user_id, challenge_id, joined_at) VALUES (?, ?, ?);'
+          ).run(user.id, created.challengeId, new Date().toISOString());
+          db.prepare('UPDATE challenges SET participants = participants + 1 WHERE id = ?;').run(
+            created.challengeId
+          );
+        }
       }
     }
 
@@ -1599,7 +2185,7 @@ appRouter.post('/posts', (req: AuthenticatedRequest, res) => {
 appRouter.post('/posts/:id/comments', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
-  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 500) : '';
   if (!content) {
     res.status(400).json({ error: '评论内容不能为空' });
     return;
@@ -1612,7 +2198,11 @@ appRouter.post('/posts/:id/comments', (req: AuthenticatedRequest, res) => {
     if (!row) return null;
 
     const profile = readUserProfile(db, user.id);
-    const comments = JSON.parse(String(row.comments_json || '[]')) as PostComment[];
+    const followedAuthorIds = readUserFollowedAuthorIds(db, user.id);
+    const comments = safeJsonParse<PostComment[]>(row.comments_json, []);
+    if (comments.length >= MAX_COMMENTS_PER_ITEM) {
+      return { error: `该帖子的评论已达上限（${MAX_COMMENTS_PER_ITEM} 条）` };
+    }
     const comment: PostComment = {
       id: makeId('cmt'),
       author: profile.nickname,
@@ -1626,25 +2216,26 @@ appRouter.post('/posts/:id/comments', (req: AuthenticatedRequest, res) => {
       id
     );
 
+    const authorId = String(row.author_id);
     const post: CommunityPost = {
       id: String(row.id),
       author: String(row.author),
-      authorId: String(row.author_id),
+      authorId,
       authorAvatar: String(row.author_avatar),
-      isFollowed: Number(row.is_followed ?? 0) === 1,
+      isFollowed: authorId === user.id || followedAuthorIds.has(authorId),
       city: String(row.city),
       title: String(row.title),
       content: String(row.content),
       art: String(row.art) as FoodArtKind,
       imageUrl: row.image_url ? String(row.image_url) : undefined,
-      tags: JSON.parse(String(row.tags_json || '[]')) as string[],
+      tags: safeJsonParse<string[]>(row.tags_json, []),
       recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
       challengeId: row.challenge_id ? String(row.challenge_id) : undefined,
       likes: Number(row.likes ?? 0),
       comments: nextComments,
       createdAt: String(row.created_at),
       encouragementBadge: row.encouragement_badge ? String(row.encouragement_badge) : undefined,
-      isMine: String(row.author_id) === user.id,
+      isMine: authorId === user.id,
     };
 
     return { post, comment };
@@ -1652,6 +2243,10 @@ appRouter.post('/posts/:id/comments', (req: AuthenticatedRequest, res) => {
 
   if (!result) {
     res.status(404).json({ error: '帖子不存在' });
+    return;
+  }
+  if ('error' in result) {
+    res.status(400).json({ error: result.error });
     return;
   }
   res.status(201).json(result);
@@ -1668,6 +2263,8 @@ appRouter.delete('/posts/:id', (req: AuthenticatedRequest, res) => {
     if (!row) return 'not_found';
     if (row.author_id !== user.id) return 'forbidden';
     db.prepare('DELETE FROM community_posts WHERE id = ? AND author_id = ?;').run(id, user.id);
+    // 联动清理所有用户对该帖的收藏与点赞脏引用
+    db.prepare("DELETE FROM favorites_likes WHERE category = 'notes' AND target_id = ?;").run(id);
     return 'deleted';
   });
 
@@ -1698,10 +2295,16 @@ appRouter.post('/notifications/read-all', (req: AuthenticatedRequest, res) => {
 // ============================================================
 const handleGetDirectMessages = (req: AuthenticatedRequest, res: import('express').Response) => {
   const user = getUserOrThrow(req);
-  const data = runTx((db) => {
-    seedStarterDirectMessages(db, user.id);
-    return readUserDirectMessages(db, user.id);
-  });
+  const db = getDb();
+  const countRow = db
+    .prepare('SELECT COUNT(*) AS c FROM direct_messages WHERE user_id = ?;')
+    .get(user.id) as { c: number } | undefined;
+  if (Number(countRow?.c ?? 0) === 0) {
+    runTx((txDb) => {
+      seedStarterDirectMessages(txDb, user.id);
+    });
+  }
+  const data = readUserDirectMessages(db, user.id);
   res.json(data);
 };
 
@@ -1871,22 +2474,20 @@ appRouter.put('/cart', (req: AuthenticatedRequest, res) => {
 
 appRouter.post('/orders/checkout', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const hasBodyCart = req.body?.cart !== undefined;
+  const hasBodyCart = Array.isArray(req.body?.cart) && req.body.cart.length > 0;
 
   const outcome = runTx((db) => {
     const dbCartRows = db
       .prepare('SELECT item_json, quantity FROM cart_items WHERE user_id = ? ORDER BY sort_order ASC;')
       .all(user.id) as Array<{ item_json: string; quantity: number }>;
 
-    const rawItems: unknown =
-      dbCartRows.length > 0
-        ? dbCartRows.map((r) => ({
-            item: JSON.parse(r.item_json) as CartItem['item'],
-            quantity: Number(r.quantity),
-          }))
-        : hasBodyCart
-          ? req.body.cart
-          : [];
+    // 兼容前端直接传入 req.body.cart 同步结账；未传时回退读取服务端购物车
+    const rawItems: unknown = hasBodyCart
+      ? req.body.cart
+      : dbCartRows.map((r) => ({
+          item: safeJsonParse<CartItem['item']>(r.item_json, {} as CartItem['item']),
+          quantity: Number(r.quantity),
+        }));
 
     const validated = sanitizeCartItems(rawItems);
     if (!validated.ok) {
@@ -1942,24 +2543,47 @@ appRouter.post('/orders/checkout', (req: AuthenticatedRequest, res) => {
 
 appRouter.post('/drafts', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const body = (req.body ?? {}) as Partial<DraftItem>;
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const imageCheck = sanitizeImageUrl(body.imageUrl);
+  if (!imageCheck.ok) {
+    res.status(400).json({ error: imageCheck.error });
+    return;
+  }
+
+  const tags = Array.isArray(body.tags)
+    ? (body.tags as unknown[])
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim().slice(0, 24))
+        .filter(Boolean)
+        .slice(0, 10)
+    : [];
+
   const draft: DraftItem = {
-    id: body.id || makeId('dr'),
-    title: body.title ?? '',
-    content: body.content ?? '',
-    tags: Array.isArray(body.tags) ? body.tags : [],
-    art: (body.art ?? 'tomato-egg') as FoodArtKind,
-    imageUrl: body.imageUrl,
-    challengeId: body.challengeId,
-    savedAt: body.savedAt || '刚刚',
+    id: makeId('dr'),
+    title: typeof body.title === 'string' ? body.title.trim().slice(0, 100) : '',
+    content: typeof body.content === 'string' ? body.content.trim().slice(0, 4000) : '',
+    tags,
+    art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind,
+    imageUrl: imageCheck.value,
+    challengeId:
+      typeof body.challengeId === 'string' && body.challengeId.trim()
+        ? body.challengeId.trim().slice(0, 80)
+        : undefined,
+    savedAt:
+      typeof body.savedAt === 'string' && body.savedAt.trim()
+        ? body.savedAt.trim().slice(0, 40)
+        : '刚刚',
   };
 
-  runTx((db) => {
+  const draftOutcome = runTx((db) => {
+    if (countUserRows(db, 'drafts', user.id) >= MAX_DRAFTS_PER_USER) {
+      return { error: `草稿箱已满（${MAX_DRAFTS_PER_USER} 篇），请先删除旧草稿` };
+    }
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM drafts WHERE user_id = ?;')
       .get(user.id) as { m: number };
     db.prepare(
-      `INSERT OR REPLACE INTO drafts (
+      `INSERT INTO drafts (
         id, user_id, title, content, tags_json, art, image_url, challenge_id, saved_at, sort_order
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
     ).run(
@@ -1974,36 +2598,50 @@ appRouter.post('/drafts', (req: AuthenticatedRequest, res) => {
       draft.savedAt,
       Number(minRow?.m ?? 0) - 1
     );
+    return { ok: true as const };
   });
 
+  if ('error' in draftOutcome) {
+    res.status(400).json({ error: draftOutcome.error });
+    return;
+  }
   res.status(201).json({ draft });
 });
 
 appRouter.delete('/drafts/:id', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
-  runTx((db) => {
-    db.prepare('DELETE FROM drafts WHERE user_id = ? AND id = ?;').run(user.id, id);
-  });
+  const changes = runTx(
+    (db) => db.prepare('DELETE FROM drafts WHERE user_id = ? AND id = ?;').run(user.id, id).changes
+  );
+  if (changes === 0) {
+    res.status(404).json({ error: '该草稿不存在' });
+    return;
+  }
   res.json({ ok: true, id });
 });
 
 // ============================================================
 // AI Assistant Chat
 // ============================================================
-appRouter.post('/assistant/chat', async (req: AuthenticatedRequest, res, next) => {
+appRouter.post('/assistant/chat', assistantRateLimit, async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = getUserOrThrow(req);
-    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     const imageLabel =
       typeof req.body?.imageLabel === 'string' && req.body.imageLabel.trim()
-        ? req.body.imageLabel.trim()
+        ? req.body.imageLabel.trim().slice(0, 120)
         : undefined;
 
-    if (!message) {
+    if (!rawMessage) {
       res.status(400).json({ error: '消息内容不能为空' });
       return;
     }
+    if (rawMessage.length > 2000) {
+      res.status(400).json({ error: '单条消息长度不能超过 2000 字' });
+      return;
+    }
+    const message = rawMessage;
 
     const nowTime = formatChinaTimeHHMM();
     const userMsg: ChatMessage = {
@@ -2059,6 +2697,12 @@ appRouter.post('/assistant/chat', async (req: AuthenticatedRequest, res, next) =
     };
 
     runTx((db) => {
+      // 若等待 AI 期间用户已清空对话或重置数据，则跳过回写防止幽灵消息残留
+      const stillExists = db
+        .prepare('SELECT 1 AS ok FROM chat_messages WHERE user_id = ? AND id = ? LIMIT 1;')
+        .get(user.id, userMsg.id);
+      if (!stillExists) return;
+
       const maxRow = db
         .prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM chat_messages WHERE user_id = ?;')
         .get(user.id) as { m: number };
@@ -2118,9 +2762,31 @@ appRouter.get('/system/db-stats', (req: AuthenticatedRequest, res) => {
   res.json(stats);
 });
 
-appRouter.get('/system/db-export', (req: AuthenticatedRequest, res) => {
+appRouter.get('/system/db-export', dbExportRateLimit, (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  const bytes = getSanitizedDatabaseFileBytes(user.id);
+  // 全局互斥：克隆整库 + VACUUM + 发送期间内存占用较大，同一时间只允许一个导出
+  if (dbExportInFlight) {
+    res.setHeader('Retry-After', '5');
+    res.status(429).json({ error: '已有数据库导出任务正在进行，请稍后再试' });
+    return;
+  }
+  dbExportInFlight = true;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    dbExportInFlight = false;
+  };
+  // 锁覆盖到响应发送完成（或连接中断）为止
+  res.on('finish', release);
+  res.on('close', release);
+  let bytes: Buffer;
+  try {
+    bytes = getSanitizedDatabaseFileBytes(user.id);
+  } catch (err) {
+    release();
+    throw err;
+  }
   res.setHeader('Content-Type', 'application/x-sqlite3');
   res.setHeader('Content-Disposition', 'attachment; filename="zhangfan-kitchen.sqlite"');
   res.setHeader('Content-Length', String(bytes.byteLength));

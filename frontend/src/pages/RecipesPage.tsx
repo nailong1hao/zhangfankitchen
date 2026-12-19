@@ -435,7 +435,7 @@ export const RecipesPage: React.FC = () => {
                 <button
                   type="button"
                   aria-label="点赞"
-                  onClick={() => toggleLike('recipes', recipe.id)}
+                  onClick={() => void toggleLike('recipes', recipe.id).catch(() => {})}
                   className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     liked ? 'bg-[#FDF0EA] text-[#E99A68]' : 'bg-[#FAFAF6] text-[#8A9185]'
                   }`}
@@ -445,7 +445,7 @@ export const RecipesPage: React.FC = () => {
                 <button
                   type="button"
                   aria-label="收藏"
-                  onClick={() => toggleFavorite('recipes', recipe.id)}
+                  onClick={() => void toggleFavorite('recipes', recipe.id).catch(() => {})}
                   className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                     faved ? 'bg-[#E8EFE3] text-[#5B7350]' : 'bg-[#FAFAF6] text-[#8A9185]'
                   }`}
@@ -474,7 +474,7 @@ export const RecipesPage: React.FC = () => {
               <Clock className="w-3 h-3 text-[#91A982]" /> {recipe.cookTime}分钟
             </span>
             <span className="inline-flex items-center gap-0.5">
-              <Flame className="w-3 h-3 text-[#E99A68]" /> {recipe.calories} kcal
+              <Flame className="w-3 h-3 text-[#E99A68]" /> {recipe.calories} 千卡
             </span>
             <span>{recipe.difficulty}</span>
           </div>
@@ -488,12 +488,7 @@ export const RecipesPage: React.FC = () => {
       {/* 顶部标题 + 搜索 + 漏斗多维筛选 */}
       <header className="shrink-0 pt-safe px-4 pb-3 bg-[#FAFAF6]/95 backdrop-blur-md border-b border-[#E8EFE3]">
         <div className="flex items-end justify-between mb-2.5">
-          <div>
-            <h1 className="text-[20px] font-bold text-[#42483F] leading-tight">食谱广场</h1>
-            <p className="text-[11px] text-[#8A9185] mt-0.5">
-              结合你的口味偏好、今日心情与冰箱库存为你精选
-            </p>
-          </div>
+          <h1 className="text-[20px] font-bold text-[#42483F] leading-tight">食谱广场</h1>
           <span className="zf-num text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E8EFE3] text-[#5B7350]">
             {filteredRecipes.length} 道菜谱
           </span>
@@ -680,7 +675,7 @@ export const RecipesPage: React.FC = () => {
                         {recipe.name}
                       </h3>
                       <p className="text-[10.5px] text-[#8A9185] truncate mt-0.5">
-                        {recipe.cookTime}分钟 · {recipe.difficulty} · {recipe.calories} kcal
+                        {recipe.cookTime}分钟 · {recipe.difficulty} · {recipe.calories} 千卡
                       </p>
                     </div>
 
@@ -695,7 +690,7 @@ export const RecipesPage: React.FC = () => {
                         aria-label={`点赞 ${recipe.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          toggleLike('recipes', recipe.id);
+                          void toggleLike('recipes', recipe.id).catch(() => {});
                         }}
                         className={`inline-flex items-center gap-0.5 text-[10.5px] cursor-pointer ${
                           liked ? 'text-[#E99A68] font-semibold' : 'text-[#8A9185]'
@@ -888,10 +883,7 @@ export const RecipesPage: React.FC = () => {
             </div>
 
             <div className="shrink-0 px-4 pb-3 pt-1 bg-white border-b border-[#E8EFE3] flex items-center justify-between">
-              <div>
-                <h3 className="text-[16px] font-bold text-[#42483F]">多维菜谱筛选</h3>
-                <p className="text-[11px] text-[#8A9185]">按烹饪方式、时间、人群与口味精准筛菜</p>
-              </div>
+              <h3 className="text-[16px] font-bold text-[#42483F]">多维菜谱筛选</h3>
               <button
                 type="button"
                 onClick={() => setShowFilterDrawer(false)}
@@ -908,9 +900,6 @@ export const RecipesPage: React.FC = () => {
                   <div className="min-w-0">
                     <div className="text-[11.5px] font-bold text-[#42483F]">
                       当前含食材限定：{draftIngredientFilter}
-                    </div>
-                    <div className="text-[10px] text-[#5C6657]">
-                      可单独取消，或点左下角「重置全部」一并清除
                     </div>
                   </div>
                   <button

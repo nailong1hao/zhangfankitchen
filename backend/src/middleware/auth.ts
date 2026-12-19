@@ -15,6 +15,7 @@ interface JwtPayload {
 
 export function signAuthToken(user: AuthUser): string {
   return jwt.sign({ sub: user.id, username: user.username }, config.jwtSecret, {
+    algorithm: 'HS256',
     expiresIn: '7d',
   });
 }
@@ -37,7 +38,9 @@ export function requireAuth(
   }
 
   try {
-    const decoded = jwt.verify(token, config.jwtSecret) as JwtPayload;
+    const decoded = jwt.verify(token, config.jwtSecret, {
+      algorithms: ['HS256'],
+    }) as JwtPayload;
     if (!decoded?.sub) {
       res.status(401).json({ error: '无效的认证令牌' });
       return;

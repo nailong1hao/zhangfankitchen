@@ -7,6 +7,71 @@ import { config } from './config.js';
 import { getDatabaseEngineLabel } from './db/database.js';
 import { appRouter } from './routes/app.js';
 import { authRouter } from './routes/auth.js';
+import { mediaRouter } from './routes/media.js';
+
+interface AndroidReleasePayload {
+  available: boolean;
+  versionCode: number;
+  versionName: string;
+  downloadUrl: string;
+  sha256: string;
+  sizeBytes: number;
+  releaseNotes: string;
+  forceUpdate: boolean;
+  publishedAt: string;
+}
+
+const DEFAULT_ANDROID_DOWNLOAD_URL = '/downloads/zhangfan-latest.apk';
+
+// Vite 默认产物命名：assets/[name]-[hash].[ext]，hash 为 8 位 base64url 字符（如 index-R6mSngTn.js、MeasureVisual-D35RId9-.js）
+const VITE_HASHED_ASSET_RE = /\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.(?:js|mjs|css|woff2?)$/;
+
+function buildEmptyAndroidRelease(): AndroidReleasePayload {
+  return {
+    available: false,
+    versionCode: 0,
+    versionName: '',
+    downloadUrl: DEFAULT_ANDROID_DOWNLOAD_URL,
+    sha256: '',
+    sizeBytes: 0,
+    releaseNotes: '',
+    forceUpdate: false,
+    publishedAt: '',
+  };
+}
+
+function readAndroidReleaseMetadata(): AndroidReleasePayload {
+  const manifestPath = path.join(config.androidReleasesDir, 'android-release.json');
+  if (!fs.existsSync(manifestPath)) {
+    return buildEmptyAndroidRelease();
+  }
+  try {
+    const raw = fs.readFileSync(manifestPath, 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') {
+      return buildEmptyAndroidRelease();
+    }
+    const versionCode = Number(parsed.versionCode ?? 0);
+    const sizeBytes = Number(parsed.sizeBytes ?? 0);
+    return {
+      available: true,
+      versionCode: Number.isFinite(versionCode) ? Math.max(0, Math.round(versionCode)) : 0,
+      versionName: typeof parsed.versionName === 'string' ? parsed.versionName : '',
+      downloadUrl:
+        typeof parsed.downloadUrl === 'string' && parsed.downloadUrl.trim()
+          ? parsed.downloadUrl.trim()
+          : DEFAULT_ANDROID_DOWNLOAD_URL,
+      sha256: typeof parsed.sha256 === 'string' ? parsed.sha256 : '',
+      sizeBytes: Number.isFinite(sizeBytes) ? Math.max(0, Math.round(sizeBytes)) : 0,
+      releaseNotes: typeof parsed.releaseNotes === 'string' ? parsed.releaseNotes : '',
+      forceUpdate: Boolean(parsed.forceUpdate),
+      publishedAt: typeof parsed.publishedAt === 'string' ? parsed.publishedAt : '',
+    };
+  } catch (err) {
+    console.warn('[zhangfan-backend] 读取 android-release.json 失败：', err);
+    return buildEmptyAndroidRelease();
+  }
+}
 
 function resolveFrontendDistDir(): string | null {
   const candidates = [config.frontendDistDir];
@@ -27,25 +92,121 @@ function resolveShowcaseSiteDir(): string | null {
 
 export function createApp(): express.Express {
   const app = express();
+  app.disable('x-powered-by');
+  // 仅在显式配置 TRUST_PROXY 时才从 X-Forwarded-For 解析 req.ip，防止客户端伪造 IP 绕过限流
+  app.set('trust proxy', config.trustProxy);
+
   const frontendDistDir = resolveFrontendDistDir();
   const showcaseSiteDir = resolveShowcaseSiteDir();
 
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
+    next();
+  });
+
   app.use(compression());
-  app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json({ limit: '10mb' }));
+
+  const allowedOrigins = new Set(config.corsOrigins);
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.trim().replace(/\/+$/, '');
+        if (allowedOrigins.has(normalized)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
+      credentials: true,
+    })
+  );
+
+  // 普通接口限制 1mb，仅含图片/附件上传的路由放宽至 6mb
+  const largeJsonPaths = new Set([
+    '/api/posts',
+    '/api/check-ins',
+    '/api/seasonal-dishes',
+    '/api/drafts',
+    '/api/creatives',
+    '/api/assistant/chat',
+  ]);
+  const jsonParserDefault = express.json({ limit: '1mb' });
+  const jsonParserLarge = express.json({ limit: '6mb' });
+  app.use((req, res, next) => {
+    if (largeJsonPaths.has(req.path)) {
+      jsonParserLarge(req, res, next);
+      return;
+    }
+    jsonParserDefault(req, res, next);
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       engine: getDatabaseEngineLabel(),
       aiConfigured: Boolean(config.aiBaseUrl && config.aiApiKey),
-      aiModel: config.aiModel,
+      ...(config.isProduction ? {} : { aiModel: config.aiModel }),
       frontendServed: Boolean(frontendDistDir),
       ...(showcaseSiteDir ? { showcaseServed: true } : {}),
     });
   });
 
+  // 免鉴权：Android 原生 APK 自动更新元数据接口
+  app.get('/api/app/android-release', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(readAndroidReleaseMetadata());
+  });
+
+  // 免鉴权：Android 最新安装包下载（流式发送）
+  app.get('/downloads/zhangfan-latest.apk', (_req, res, next) => {
+    const apkPath = path.join(config.androidReleasesDir, 'zhangfan-latest.apk');
+    if (!fs.existsSync(apkPath)) {
+      res.status(404).json({ error: '暂无可下载的 Android 安装包' });
+      return;
+    }
+
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(apkPath);
+      if (!stat.isFile()) {
+        res.status(404).json({ error: '暂无可下载的 Android 安装包' });
+        return;
+      }
+    } catch {
+      res.status(404).json({ error: '暂无可下载的 Android 安装包' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Content-Disposition', 'attachment; filename="zhangfan-latest.apk"');
+    res.setHeader('Content-Length', String(stat.size));
+
+    const stream = fs.createReadStream(apkPath);
+    stream.on('error', (err) => {
+      if (!res.headersSent) {
+        next(err);
+      } else {
+        res.destroy(err);
+      }
+    });
+    res.on('close', () => {
+      if (!stream.destroyed) {
+        stream.destroy();
+      }
+    });
+    stream.pipe(res);
+  });
+
   app.use('/api/auth', authRouter);
+  app.use('/api', mediaRouter);
   app.use('/api', appRouter);
 
   // 未匹配的 API 路由一律返回 JSON 404，避免落入前端 HTML 回退
@@ -79,13 +240,18 @@ export function createApp(): express.Express {
           if (ext === '.html' || ext === '.js' || ext === '.css') {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
           } else if (normalized.includes('/assets/')) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
           } else {
             res.setHeader('Cache-Control', 'public, max-age=3600');
           }
         },
       })
     );
+
+    // /site/* 未命中文件返回独立 404，不回退到主站 SPA index.html
+    app.use('/site', (_req, res) => {
+      res.status(404).type('text/plain; charset=utf-8').send('Not Found');
+    });
   }
 
   // 同源静态托管已构建的 frontend/dist
@@ -99,12 +265,15 @@ export function createApp(): express.Express {
           const baseName = path.basename(normalized);
           if (baseName === 'index.html' || baseName === 'sw.js' || baseName === 'version.json') {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (VITE_HASHED_ASSET_RE.test(normalized)) {
+            // 仅 Vite 构建产物（文件名带内容哈希）可永久缓存
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           } else if (
             normalized.includes('/assets/') ||
             normalized.includes('/mediapipe/') ||
             normalized.includes('/videos/')
           ) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
           } else {
             res.setHeader('Cache-Control', 'public, max-age=3600');
           }
@@ -117,7 +286,14 @@ export function createApp(): express.Express {
         next();
         return;
       }
-      if (req.path === '/api' || req.path.startsWith('/api/')) {
+      if (
+        req.path === '/api' ||
+        req.path.startsWith('/api/') ||
+        req.path === '/site' ||
+        req.path.startsWith('/site/') ||
+        req.path === '/downloads' ||
+        req.path.startsWith('/downloads/')
+      ) {
         next();
         return;
       }
@@ -131,10 +307,25 @@ export function createApp(): express.Express {
       err: unknown,
       _req: express.Request,
       res: express.Response,
-      _next: express.NextFunction
+      next: express.NextFunction
     ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+
       const rawMessage = err instanceof Error ? err.message : String(err ?? '');
+      const errObj = err as { status?: unknown; type?: unknown };
       console.error('[API Error]', err);
+
+      if (errObj?.type === 'entity.too.large') {
+        res.status(413).json({ error: '请求体过大，请压缩图片或精简内容后重试' });
+        return;
+      }
+      if (errObj?.type === 'entity.parse.failed') {
+        res.status(400).json({ error: '请求体 JSON 格式有误' });
+        return;
+      }
 
       if (/UNIQUE constraint failed|PRIMARY KEY constraint failed/i.test(rawMessage)) {
         res.status(409).json({ error: '记录已存在或标识冲突，请勿重复提交' });
@@ -145,12 +336,9 @@ export function createApp(): express.Express {
         return;
       }
 
-      const status =
-        typeof (err as { status?: unknown })?.status === 'number'
-          ? Number((err as { status: number }).status)
-          : 500;
+      const status = typeof errObj?.status === 'number' ? Number(errObj.status) : 500;
       if (status >= 400 && status < 500) {
-        res.status(status).json({ error: rawMessage || '请求参数有误' });
+        res.status(status).json({ error: '请求参数有误' });
         return;
       }
 

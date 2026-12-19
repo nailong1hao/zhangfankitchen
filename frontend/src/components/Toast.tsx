@@ -1,15 +1,16 @@
 import React from 'react';
 import { AlertTriangle, Check, Info } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 
 export const ToastContainer: React.FC = () => {
-  const { toasts } = useApp();
+  const { toasts } = useToast();
 
   if (toasts.length === 0) return null;
 
   return (
     <div
-      className="pointer-events-none absolute top-12 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 w-[90%] max-w-[340px]"
+      style={{ top: 'calc(env(safe-area-inset-top, 0px) + 48px)' }}
+      className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2 w-[90%] max-w-[340px]"
       role="status"
       aria-live="polite"
     >

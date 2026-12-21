@@ -592,7 +592,7 @@ export class HandGestureEngine {
   private candidatePose: HandGestureKind | null = null;
   private candidateFrames = 0;
   private candidateStartMs = 0;
-  private lastTriggeredAt = 0;
+  private lastTriggeredAt = -Infinity;
   private lastSwipeKind: 'swipe_left' | 'swipe_right' | null = null;
   private lastSwipeAt = 0;
   private handSettledSinceLastSwipe = true;
@@ -924,6 +924,7 @@ export class HandGestureEngine {
     this.candidatePose = null;
     this.candidateFrames = 0;
     this.candidateStartMs = 0;
+    this.lastTriggeredAt = -Infinity;
     this.lastSwipeKind = null;
     this.lastSwipeAt = 0;
     this.handSettledSinceLastSwipe = true;
@@ -994,7 +995,7 @@ export class HandGestureEngine {
     );
 
     if (!this.landmarker || video.readyState < 2 || video.videoWidth === 0) {
-      return {
+      const emptyRes: FrameDetectionResult = {
         handDetected: false,
         landmarks: null,
         handedness: null,
@@ -1002,13 +1003,15 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs,
       };
+      this.lastFrameResult = emptyRes;
+      return emptyRes;
     }
 
     let result: HandLandmarkerResult;
     try {
       result = this.landmarker.detectForVideo(video, safeTs);
     } catch {
-      return {
+      const errRes: FrameDetectionResult = {
         handDetected: false,
         landmarks: null,
         handedness: null,
@@ -1016,6 +1019,8 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs,
       };
+      this.lastFrameResult = errRes;
+      return errRes;
     }
 
     const rawLandmarks = result.landmarks?.[0];
@@ -1024,9 +1029,10 @@ export class HandGestureEngine {
       this.trajectory = [];
       this.candidatePose = null;
       this.candidateFrames = 0;
+      this.candidateStartMs = 0;
       this.handSettledSinceLastSwipe = true;
       this.calmFramesSinceSwipe = 0;
-      return {
+      const noHandRes: FrameDetectionResult = {
         handDetected: false,
         landmarks: null,
         handedness: null,
@@ -1034,6 +1040,8 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs,
       };
+      this.lastFrameResult = noHandRes;
+      return noHandRes;
     }
 
     const landmarks: HandLandmarkPoint[] = rawLandmarks.map((pt) => ({
@@ -1075,7 +1083,8 @@ export class HandGestureEngine {
     if (cooldownRemainingMs > 0) {
       this.candidatePose = null;
       this.candidateFrames = 0;
-      return {
+      this.candidateStartMs = 0;
+      const cooldownRes: FrameDetectionResult = {
         handDetected: true,
         landmarks,
         handedness,
@@ -1083,6 +1092,8 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs,
       };
+      this.lastFrameResult = cooldownRes;
+      return cooldownRes;
     }
 
     // 2. 优先检测动态挥手滑动（左/右快进后退 10 秒）
@@ -1098,6 +1109,7 @@ export class HandGestureEngine {
       this.trajectory = [];
       this.candidatePose = null;
       this.candidateFrames = 0;
+      this.candidateStartMs = 0;
 
       const event: GestureEvent = {
         kind: swipeResult.kind,
@@ -1107,7 +1119,7 @@ export class HandGestureEngine {
         meta: GESTURE_META[swipeResult.kind],
       };
 
-      return {
+      const swipeFrameRes: FrameDetectionResult = {
         handDetected: true,
         landmarks,
         handedness,
@@ -1115,13 +1127,16 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs: this.cooldownMs,
       };
+      this.lastFrameResult = { ...swipeFrameRes, triggeredGesture: null };
+      return swipeFrameRes;
     }
 
     // 3. 若手部处于高速移动中，暂缓静态手势确认，降低挥手途中误触静态姿势的概率
     if (this.isMovingFast()) {
       this.candidatePose = null;
       this.candidateFrames = 0;
-      return {
+      this.candidateStartMs = 0;
+      const fastRes: FrameDetectionResult = {
         handDetected: true,
         landmarks,
         handedness,
@@ -1129,6 +1144,8 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs: 0,
       };
+      this.lastFrameResult = fastRes;
+      return fastRes;
     }
 
     // 4. 静态手势按持续时长防抖（兼容 18fps / 60Hz / 120Hz 一致手感）

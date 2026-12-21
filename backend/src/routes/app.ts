@@ -182,6 +182,7 @@ const MARKET_CATALOG_ITEMS: Record<string, MarketItem> = {
 
 const MAX_IMAGE_DATA_URL_LENGTH = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_DATA_URL_RE = /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+const ALLOWED_IMAGE_HTTPS_OR_RELATIVE_URL_RE = /^(?:https:\/\/[^\s<>"']+|\/[^\s<>"']*)$/i;
 const ALLOWED_HTTP_OR_RELATIVE_URL_RE = /^(?:https?:\/\/[^\s<>"']+|\/[^\s<>"']*)$/i;
 
 function sanitizeImageUrl(
@@ -205,8 +206,8 @@ function sanitizeImageUrl(
     }
     return { ok: true, value: trimmed };
   }
-  if (trimmed.length > 2048 || !ALLOWED_HTTP_OR_RELATIVE_URL_RE.test(trimmed)) {
-    return { ok: false, error: '图片链接格式无效' };
+  if (trimmed.length > 2048 || !ALLOWED_IMAGE_HTTPS_OR_RELATIVE_URL_RE.test(trimmed)) {
+    return { ok: false, error: '图片链接仅支持 HTTPS 或站内相对路径' };
   }
   return { ok: true, value: trimmed };
 }
@@ -1399,17 +1400,24 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
       )
       .get(user.id, kind, category, targetId);
 
-    // 新增收藏/点赞时校验目标是否存在，避免写入脏引用
+    // 新增收藏/点赞时校验目标是否存在且对当前用户可见，避免越权操作待审/驳回帖或下线大赛
     if (!exists) {
       if (category === 'notes') {
-        const target = db.prepare('SELECT id FROM community_posts WHERE id = ? LIMIT 1;').get(targetId);
-        if (!target) return { notFound: '帖子不存在' as const };
+        const target = db
+          .prepare('SELECT id, author_id, moderation_status FROM community_posts WHERE id = ? LIMIT 1;')
+          .get(targetId) as { id: string; author_id: string; moderation_status?: string } | undefined;
+        const modStatus = String(target?.moderation_status ?? 'approved');
+        if (!target || (modStatus !== 'approved' && target.author_id !== user.id)) {
+          return { notFound: '帖子不存在或尚未公开' as const };
+        }
       } else if (category === 'recipes') {
         const target = db.prepare('SELECT id FROM recipes WHERE id = ? LIMIT 1;').get(targetId);
         if (!target) return { notFound: '食谱不存在' as const };
       } else if (category === 'challenges') {
-        const target = db.prepare('SELECT id FROM challenges WHERE id = ? LIMIT 1;').get(targetId);
-        if (!target) return { notFound: '挑战赛不存在' as const };
+        const target = db
+          .prepare("SELECT id FROM challenges WHERE id = ? AND COALESCE(status, 'active') != 'offline' LIMIT 1;")
+          .get(targetId);
+        if (!target) return { notFound: '挑战赛不存在或已下线' as const };
       }
     }
 

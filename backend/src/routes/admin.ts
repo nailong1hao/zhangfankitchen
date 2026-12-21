@@ -64,6 +64,29 @@ function getAdminUsername(req: AdminAuthenticatedRequest): string {
   return req.admin.username;
 }
 
+function syncChallengeJoinIfApproved(
+  db: ReturnType<typeof getDb>,
+  authorId: string,
+  challengeId: string
+): void {
+  if (!challengeId) return;
+  const challengeExists = db
+    .prepare('SELECT id FROM challenges WHERE id = ? LIMIT 1;')
+    .get(challengeId);
+  if (!challengeExists) return;
+  const joined = db
+    .prepare('SELECT 1 FROM challenge_joins WHERE user_id = ? AND challenge_id = ? LIMIT 1;')
+    .get(authorId, challengeId);
+  if (!joined) {
+    db.prepare(
+      'INSERT INTO challenge_joins (user_id, challenge_id, joined_at) VALUES (?, ?, ?);'
+    ).run(authorId, challengeId, new Date().toISOString());
+    db.prepare('UPDATE challenges SET participants = participants + 1 WHERE id = ?;').run(
+      challengeId
+    );
+  }
+}
+
 function mapChallengeRow(row: Record<string, unknown>): Challenge & { postCount?: number } {
   const rawStatus = String(row.status ?? 'active');
   return {
@@ -364,22 +387,7 @@ adminRouter.post('/posts/:id/review', (req: AdminAuthenticatedRequest, res) => {
     const challengeId = row.challenge_id ? String(row.challenge_id) : '';
     const authorId = String(row.author_id);
     if (challengeId && nextStatus === 'approved') {
-      const challengeExists = db
-        .prepare('SELECT id FROM challenges WHERE id = ? LIMIT 1;')
-        .get(challengeId);
-      if (challengeExists) {
-        const joined = db
-          .prepare('SELECT 1 FROM challenge_joins WHERE user_id = ? AND challenge_id = ? LIMIT 1;')
-          .get(authorId, challengeId);
-        if (!joined) {
-          db.prepare(
-            'INSERT INTO challenge_joins (user_id, challenge_id, joined_at) VALUES (?, ?, ?);'
-          ).run(authorId, challengeId, new Date().toISOString());
-          db.prepare('UPDATE challenges SET participants = participants + 1 WHERE id = ?;').run(
-            challengeId
-          );
-        }
-      }
+      syncChallengeJoinIfApproved(db, authorId, challengeId);
     }
 
     const titleLabel = String(row.title || '').trim() || '你的社区作品';
@@ -471,6 +479,10 @@ adminRouter.post(
           reviewedBy,
           id
         );
+
+        if (moderation.status === 'approved' && row.challenge_id) {
+          syncChallengeJoinIfApproved(db, String(row.author_id), String(row.challenge_id));
+        }
 
         writeAdminAuditLog(db, {
           adminUsername,
@@ -1017,6 +1029,7 @@ adminRouter.delete('/challenges/:id', (req: AdminAuthenticatedRequest, res) => {
     db.prepare('DELETE FROM challenges WHERE id = ?;').run(id);
     db.prepare('DELETE FROM challenge_joins WHERE challenge_id = ?;').run(id);
     db.prepare("DELETE FROM favorites_likes WHERE category = 'challenges' AND target_id = ?;").run(id);
+    db.prepare('UPDATE community_posts SET challenge_id = NULL WHERE challenge_id = ?;').run(id);
 
     writeAdminAuditLog(db, {
       adminUsername,
@@ -1120,7 +1133,7 @@ adminRouter.patch('/users/:id/ban', (req: AdminAuthenticatedRequest, res) => {
     });
 
     return { id, username: row.username, isBanned: banned, banReason: finalReason };
-  });
+  }, { immediateFlush: true });
 
   if (!outcome) {
     res.status(404).json({ error: '用户不存在' });
@@ -1162,7 +1175,7 @@ adminRouter.post('/users/:id/reset-password', async (req: AdminAuthenticatedRequ
         targetTitle: existing.username,
         detail: '管理员重置了该用户登录密码',
       });
-    });
+    }, { immediateFlush: true });
 
     res.json({ ok: true, id, username: existing.username });
   } catch (err) {

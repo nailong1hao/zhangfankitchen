@@ -101,7 +101,7 @@ authRouter.post('/register', registerRateLimit, async (req, res, next) => {
       });
 
       return { conflict: false as const, state: hydrateUserState(txDb, userId) };
-    });
+    }, { immediateFlush: true });
 
     if (outcome.conflict) {
       res.status(409).json({ error: '该用户名已被注册，请换一个或直接登录' });
@@ -174,13 +174,22 @@ authRouter.post('/demo', demoRateLimit, (_req, res) => {
   }
 
   const db = getDb();
-  // 按种子固定 ID 查询，避免被同名普通账号顶替
+  // 按种子固定 ID 查询，避免被同名普通账号顶替；并同步校验封禁状态
   const row = db
-    .prepare("SELECT id, username FROM users WHERE id = 'user-demo' LIMIT 1;")
-    .get() as { id: string; username: string } | undefined;
+    .prepare("SELECT id, username, is_banned, ban_reason FROM users WHERE id = 'user-demo' LIMIT 1;")
+    .get() as { id: string; username: string; is_banned?: number; ban_reason?: string } | undefined;
 
   if (!row) {
     res.status(500).json({ error: '演示账号未初始化' });
+    return;
+  }
+
+  if (Number(row.is_banned ?? 0) === 1) {
+    const reason =
+      typeof row.ban_reason === 'string' && row.ban_reason.trim()
+        ? `：${row.ban_reason.trim()}`
+        : '';
+    res.status(403).json({ error: `演示账号已被管理员暂停使用${reason}` });
     return;
   }
 

@@ -27,8 +27,8 @@ let lastSyncedAt = formatChinaTimeHHMMSS();
 let dirty = false;
 let lastExportedByteLength = 0;
 
-// 防抖落盘：事务提交后只标记脏并安排一次延迟导出，避免每次写操作都全库导出 + fsync
-const FLUSH_DEBOUNCE_MS = 1000;
+// 防抖落盘：事务提交后合并突发写入（150ms），关键账户写操作可通过 immediateFlush 立即落盘
+const FLUSH_DEBOUNCE_MS = 150;
 let flushTimer: NodeJS.Timeout | null = null;
 
 const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
@@ -360,7 +360,7 @@ export function getDb(): SqlDb {
   return compatDb;
 }
 
-export function runTx<T>(fn: (db: SqlDb) => T): T {
+export function runTx<T>(fn: (db: SqlDb) => T, options?: { immediateFlush?: boolean }): T {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE;');
   let result: T;
@@ -376,9 +376,12 @@ export function runTx<T>(fn: (db: SqlDb) => T): T {
     }
     throw err;
   }
-  // 已提交：内存库即为权威数据，落盘交给防抖定时器，落盘失败不影响本次请求结果
   dirty = true;
-  scheduleFlush();
+  if (options?.immediateFlush) {
+    flushIfDirty();
+  } else {
+    scheduleFlush();
+  }
   return result;
 }
 
@@ -460,6 +463,47 @@ export function getSanitizedDatabaseFileBytes(userId: string): Buffer {
       "DELETE FROM community_posts WHERE author_id != ? AND COALESCE(moderation_status, 'approved') != 'approved';",
       [userId]
     );
+    // 清理其余帖子 comments_json 中其他用户的待审/已驳回隐藏评论，并匿名化他人 authorId
+    const postStmt = cloned.prepare('SELECT id, comments_json FROM community_posts;');
+    const postCommentsRows: Array<{ id: string; commentsJson: string }> = [];
+    try {
+      while (postStmt.step()) {
+        const obj = postStmt.getAsObject() as Record<string, unknown>;
+        postCommentsRows.push({
+          id: String(obj.id ?? ''),
+          commentsJson: String(obj.comments_json ?? '[]'),
+        });
+      }
+    } finally {
+      postStmt.free();
+    }
+    for (const row of postCommentsRows) {
+      try {
+        const parsed = JSON.parse(row.commentsJson);
+        if (!Array.isArray(parsed)) continue;
+        const sanitizedComments = parsed
+          .filter((c: unknown) => {
+            if (!c || typeof c !== 'object') return false;
+            const rec = c as Record<string, unknown>;
+            const st = String(rec.moderationStatus ?? 'approved');
+            if (st === 'approved') return true;
+            return String(rec.authorId ?? '') === userId;
+          })
+          .map((c: unknown) => {
+            const rec = { ...(c as Record<string, unknown>) };
+            if (rec.authorId && String(rec.authorId) !== userId) {
+              rec.authorId = 'user-redacted';
+            }
+            return rec;
+          });
+        runParams('UPDATE community_posts SET comments_json = ? WHERE id = ?;', [
+          JSON.stringify(sanitizedComments),
+          row.id,
+        ]);
+      } catch {
+        // ignore invalid json
+      }
+    }
     // 执行 VACUUM 清除已删除用户留在空闲页中的残余字节
     cloned.exec('VACUUM;');
     return Buffer.from(cloned.export());

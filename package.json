@@ -18,6 +18,11 @@
     "typecheck:frontend": "npm --prefix frontend run typecheck",
     "typecheck:admin": "npm --prefix admin run typecheck",
     "typecheck:site": "npm --prefix site-src run typecheck",
+    "test": "node --test tests/backend.api.test.mjs tests/admin.moderation.test.mjs tests/frontend.unit.test.mjs",
+    "test:backend": "node --test tests/backend.api.test.mjs",
+    "test:admin": "node --test tests/admin.moderation.test.mjs",
+    "test:unit": "node --test tests/frontend.unit.test.mjs",
+    "test:e2e": "python -X utf8 tests/e2e.browser.py",
     "cap:sync": "cap sync android",
     "apk:release": "npm run build:frontend && npm run cap:sync && cd android && gradlew assembleRelease"
   },

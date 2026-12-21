@@ -80,9 +80,19 @@ if (rawAiApiKey.trim() && !aiApiKey) {
   );
 }
 
+const rawAdminPassword = process.env.ADMIN_PASSWORD_ENC || process.env.ADMIN_PASSWORD || '';
+const adminPassword = decryptSecret(rawAdminPassword, encryptionSecret);
+if (rawAdminPassword.trim() && !adminPassword) {
+  console.warn(
+    '[zhangfan-backend] 警告：检测到已配置 ADMIN_PASSWORD_ENC/ADMIN_PASSWORD，但解密结果为空，管理员后台登录将处于禁用状态。'
+  );
+}
+
 const DEV_ONLY_CORS_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
   'http://localhost:3001',
 ];
 
@@ -124,6 +134,7 @@ export const config = {
   host: process.env.HOST?.trim() || '0.0.0.0',
   port: parsedPort,
   frontendDistDir: resolveOptionalPath(process.env.FRONTEND_DIST_DIR, '../frontend/dist'),
+  adminDistDir: resolveOptionalPath(process.env.ADMIN_DIST_DIR, '../admin/dist'),
   showcaseSiteDir: resolveOptionalPath(process.env.SHOWCASE_SITE_DIR),
   androidReleasesDir: resolveOptionalPath(process.env.ANDROID_RELEASES_DIR, './releases'),
   tlsCertPath: resolveOptionalPath(process.env.TLS_CERT_PATH),
@@ -138,5 +149,8 @@ export const config = {
   aiBaseUrl: (process.env.AI_BASE_URL?.trim() || '').replace(/\/+$/, ''),
   aiApiKey,
   aiModel: process.env.AI_MODEL?.trim() || 'claude-haiku-5-5',
+  aiModerationModel: process.env.AI_MODERATION_MODEL?.trim() || 'claude-haiku-5-5',
   aiProtocol: process.env.AI_PROTOCOL?.trim() || 'chat',
+  adminUsername: process.env.ADMIN_USERNAME?.trim() || 'admin',
+  adminPassword,
 };

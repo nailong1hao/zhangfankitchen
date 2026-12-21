@@ -379,15 +379,30 @@ export const apiClient = {
     imageUrl?: string;
     recipeId?: string;
     challengeId?: string;
-  }): Promise<{ post?: CommunityPost }> {
-    return request<{ post?: CommunityPost }>('/api/posts', {
+  }): Promise<{
+    post?: CommunityPost;
+    moderation?: { status: string; reason?: string; aiModel?: string };
+  }> {
+    return request<{
+      post?: CommunityPost;
+      moderation?: { status: string; reason?: string; aiModel?: string };
+    }>('/api/posts', {
       method: 'POST',
       body: payload,
     });
   },
 
-  addPostComment(postId: string, content: string): Promise<{ comment?: PostComment }> {
-    return request<{ comment?: PostComment }>(`/api/posts/${encodeURIComponent(postId)}/comments`, {
+  addPostComment(
+    postId: string,
+    content: string
+  ): Promise<{
+    comment?: PostComment;
+    moderation?: { status: string; reason?: string; aiModel?: string };
+  }> {
+    return request<{
+      comment?: PostComment;
+      moderation?: { status: string; reason?: string; aiModel?: string };
+    }>(`/api/posts/${encodeURIComponent(postId)}/comments`, {
       method: 'POST',
       body: { content },
     });

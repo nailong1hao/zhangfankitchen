@@ -5,6 +5,8 @@ import cors from 'cors';
 import express from 'express';
 import { config } from './config.js';
 import { getDatabaseEngineLabel } from './db/database.js';
+import { isAdminAuthConfigured } from './middleware/adminAuth.js';
+import { adminRouter } from './routes/admin.js';
 import { appRouter } from './routes/app.js';
 import { authRouter } from './routes/auth.js';
 import { mediaRouter } from './routes/media.js';
@@ -90,6 +92,13 @@ function resolveShowcaseSiteDir(): string | null {
   return null;
 }
 
+function resolveAdminDistDir(): string | null {
+  if (config.adminDistDir && fs.existsSync(path.join(config.adminDistDir, 'index.html'))) {
+    return config.adminDistDir;
+  }
+  return null;
+}
+
 export function createApp(): express.Express {
   const app = express();
   app.disable('x-powered-by');
@@ -98,6 +107,7 @@ export function createApp(): express.Express {
 
   const frontendDistDir = resolveFrontendDistDir();
   const showcaseSiteDir = resolveShowcaseSiteDir();
+  const adminDistDir = resolveAdminDistDir();
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -152,8 +162,10 @@ export function createApp(): express.Express {
       ok: true,
       engine: getDatabaseEngineLabel(),
       aiConfigured: Boolean(config.aiBaseUrl && config.aiApiKey),
-      ...(config.isProduction ? {} : { aiModel: config.aiModel }),
+      ...(config.isProduction ? {} : { aiModel: config.aiModel, aiModerationModel: config.aiModerationModel }),
       frontendServed: Boolean(frontendDistDir),
+      adminServed: Boolean(adminDistDir),
+      adminAuthConfigured: isAdminAuthConfigured(),
       ...(showcaseSiteDir ? { showcaseServed: true } : {}),
     });
   });
@@ -206,6 +218,7 @@ export function createApp(): express.Express {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/admin', adminRouter);
   app.use('/api', mediaRouter);
   app.use('/api', appRouter);
 
@@ -213,6 +226,56 @@ export function createApp(): express.Express {
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: '接口不存在' });
   });
+
+  // 独立管理员后台挂载（/admin/），置于前端 SPA 回退之前
+  if (adminDistDir) {
+    const adminIndexHtmlPath = path.join(adminDistDir, 'index.html');
+    app.use((req, res, next) => {
+      if (
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        req.path === '/admin' &&
+        !req.originalUrl.startsWith('/admin/')
+      ) {
+        const queryIdx = req.originalUrl.indexOf('?');
+        const querySuffix = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : '';
+        res.redirect(301, `/admin/${querySuffix}`);
+        return;
+      }
+      next();
+    });
+
+    app.use(
+      '/admin',
+      express.static(adminDistDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, '/');
+          const baseName = path.basename(normalized);
+          if (baseName === 'index.html') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (VITE_HASHED_ASSET_RE.test(normalized)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+          }
+        },
+      })
+    );
+
+    app.use('/admin', (req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next();
+        return;
+      }
+      const ext = path.extname(req.path);
+      if (ext) {
+        res.status(404).type('text/plain; charset=utf-8').send('Not Found');
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.sendFile(adminIndexHtmlPath);
+    });
+  }
 
   // 独立展示网站挂载（/site/），置于前端 SPA 回退之前
   if (showcaseSiteDir) {
@@ -289,6 +352,8 @@ export function createApp(): express.Express {
       if (
         req.path === '/api' ||
         req.path.startsWith('/api/') ||
+        req.path === '/admin' ||
+        req.path.startsWith('/admin/') ||
         req.path === '/site' ||
         req.path.startsWith('/site/') ||
         req.path === '/downloads' ||

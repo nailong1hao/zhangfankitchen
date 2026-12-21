@@ -134,8 +134,10 @@ authRouter.post('/login', loginRateLimit, async (req, res, next) => {
 
     const db = getDb();
     const row = db
-      .prepare('SELECT id, username, password_hash FROM users WHERE username = ? LIMIT 1;')
-      .get(username) as { id: string; username: string; password_hash: string } | undefined;
+      .prepare('SELECT id, username, password_hash, is_banned, ban_reason FROM users WHERE username = ? LIMIT 1;')
+      .get(username) as
+      | { id: string; username: string; password_hash: string; is_banned?: number; ban_reason?: string }
+      | undefined;
 
     if (!row || row.password_hash === '!locked-npc') {
       res.status(401).json({ error: '用户名或密码错误' });
@@ -145,6 +147,14 @@ authRouter.post('/login', loginRateLimit, async (req, res, next) => {
     const matched = await bcrypt.compare(password, row.password_hash);
     if (!matched) {
       res.status(401).json({ error: '用户名或密码错误' });
+      return;
+    }
+
+    if (Number(row.is_banned ?? 0) === 1) {
+      const reason = typeof row.ban_reason === 'string' && row.ban_reason.trim()
+        ? `：${row.ban_reason.trim()}`
+        : '';
+      res.status(403).json({ error: `当前账号已被管理员暂停使用${reason}` });
       return;
     }
 

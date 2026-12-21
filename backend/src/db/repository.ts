@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   getDatabaseEngineLabel,
   getDatabaseFileSize,
@@ -9,6 +10,7 @@ import type {
   AudienceTag,
   CartItem,
   Challenge,
+  ChallengeStatus,
   ChatMessage,
   CheckInRecord,
   CommunityPost,
@@ -36,6 +38,9 @@ import type {
   IngredientCategory,
   MealOption,
   MealSlot,
+  ModerationRiskLevel,
+  ModerationSource,
+  ModerationStatus,
   MoodTagItem,
   MoodType,
   NotificationItem,
@@ -57,6 +62,7 @@ import type {
   UiStyleId,
   UserProfile,
 } from '../types.js';
+import { formatChinaDateTime } from '../utils/timeFormat.js';
 import { buildInitialMealPlans, getSeedCatalog } from './seed.js';
 
 export const VALID_THEME_IDS = new Set<ThemeId>(['chef-sage']);
@@ -640,9 +646,14 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     ).map((r) => String(r.challenge_id))
   );
   const challenges: Challenge[] = (
-    db.prepare('SELECT * FROM challenges ORDER BY sort_order ASC;').all() as Row[]
+    db
+      .prepare(
+        "SELECT * FROM challenges WHERE COALESCE(status, 'active') != 'offline' ORDER BY sort_order ASC;"
+      )
+      .all() as Row[]
   ).map((row) => {
     const id = String(row.id);
+    const rawStatus = String(row.status ?? 'active');
     return {
       id,
       title: String(row.title),
@@ -658,6 +669,9 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
       art: String(row.art) as FoodArtKind,
       tag: String(row.tag),
       endDate: String(row.end_date),
+      status: (rawStatus === 'offline' ? 'offline' : 'active') as ChallengeStatus,
+      pushedAt: row.pushed_at ? String(row.pushed_at) : undefined,
+      pushCount: Number(row.push_count ?? 0),
     };
   });
 
@@ -730,43 +744,29 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     recommendedBy: row.recommended_by ? String(row.recommended_by) : undefined,
   }));
 
-  // Community posts (isFollowed 按用户隔离，避免多账号全局串扰)
+  // Community posts (isFollowed 按用户隔离，且仅向他人展示已通过审核的帖子；作者本人可见自己的待审/驳回帖)
   const followedAuthorIds = readUserFollowedAuthorIds(db, userId);
-  // 首屏/登录只下发最新 HYDRATE_POSTS_LIMIT 条社区帖（sort_order 越小越新），
-  // 同时始终带上本人发布、本人点赞/收藏过的帖子，保证「我的作品」「收藏/点赞」列表完整
   const posts: CommunityPost[] = (
     db
       .prepare(
         `SELECT * FROM community_posts
-          WHERE id IN (SELECT id FROM community_posts ORDER BY sort_order ASC LIMIT ?)
-             OR author_id = ?
-             OR id IN (SELECT target_id FROM favorites_likes WHERE user_id = ? AND category = 'notes')
-          ORDER BY sort_order ASC;`
+          WHERE (
+            id IN (
+              SELECT id FROM community_posts
+               WHERE COALESCE(moderation_status, 'approved') = 'approved'
+               ORDER BY COALESCE(is_pinned, 0) DESC, sort_order ASC
+               LIMIT ?
+            )
+            OR author_id = ?
+            OR (
+              COALESCE(moderation_status, 'approved') = 'approved'
+              AND id IN (SELECT target_id FROM favorites_likes WHERE user_id = ? AND category = 'notes')
+            )
+          )
+          ORDER BY COALESCE(is_pinned, 0) DESC, sort_order ASC;`
       )
       .all(HYDRATE_POSTS_LIMIT, userId, userId) as Row[]
-  ).map((row) => {
-    const authorId = String(row.author_id);
-    return {
-      id: String(row.id),
-      author: String(row.author),
-      authorId,
-      authorAvatar: String(row.author_avatar),
-      isFollowed: authorId === userId || followedAuthorIds.has(authorId),
-      city: String(row.city),
-      title: String(row.title),
-      content: String(row.content),
-      art: String(row.art) as FoodArtKind,
-      imageUrl: row.image_url ? String(row.image_url) : undefined,
-      tags: safeJsonParse<string[]>(row.tags_json, []),
-      recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
-      challengeId: row.challenge_id ? String(row.challenge_id) : undefined,
-      likes: Number(row.likes ?? 0),
-      comments: safeJsonParse<PostComment[]>(row.comments_json, []),
-      createdAt: String(row.created_at),
-      encouragementBadge: row.encouragement_badge ? String(row.encouragement_badge) : undefined,
-      isMine: authorId === userId,
-    };
-  });
+  ).map((row) => mapCommunityPostRow(row, userId, followedAuthorIds, false));
 
   // Notifications
   const notifications: NotificationItem[] = (
@@ -934,4 +934,168 @@ export function getDbStatsForUser(db: SqlDb, userId: string) {
     persistedOnServer: true,
     tables,
   };
+}
+
+export function normalizeModerationStatus(raw: unknown): ModerationStatus {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'pending' || s === 'rejected' || s === 'approved') return s;
+  return 'approved';
+}
+
+export function filterVisibleComments(
+  comments: PostComment[],
+  viewerUserId: string
+): PostComment[] {
+  return comments.filter((c) => {
+    const status = c.moderationStatus ?? 'approved';
+    if (status === 'approved') return true;
+    return Boolean(c.authorId && c.authorId === viewerUserId);
+  });
+}
+
+export function mapCommunityPostRow(
+  row: Row,
+  viewerUserId: string,
+  followedAuthorIds: Set<string>,
+  includeAllComments = false
+): CommunityPost {
+  const authorId = String(row.author_id);
+  const allComments = safeJsonParse<PostComment[]>(row.comments_json, []);
+  const visibleComments = includeAllComments
+    ? allComments
+    : filterVisibleComments(allComments, viewerUserId);
+
+  const rawSource = String(row.moderation_source ?? '').trim();
+  const moderationSource: ModerationSource =
+    rawSource === 'ai' || rawSource === 'admin' || rawSource === 'fallback' || rawSource === 'seed'
+      ? rawSource
+      : 'seed';
+
+  const rawRisk = String(row.ai_risk_level ?? '').trim();
+  const aiRiskLevel: ModerationRiskLevel | undefined =
+    rawRisk === 'low' || rawRisk === 'medium' || rawRisk === 'high' ? rawRisk : undefined;
+
+  const rawScore = row.ai_score;
+  const aiScore =
+    rawScore !== null && rawScore !== undefined && Number.isFinite(Number(rawScore))
+      ? Number(rawScore)
+      : undefined;
+
+  return {
+    id: String(row.id),
+    author: String(row.author),
+    authorId,
+    authorAvatar: String(row.author_avatar),
+    isFollowed: authorId === viewerUserId || followedAuthorIds.has(authorId),
+    city: String(row.city),
+    title: String(row.title),
+    content: String(row.content),
+    art: String(row.art) as FoodArtKind,
+    imageUrl: row.image_url ? String(row.image_url) : undefined,
+    tags: safeJsonParse<string[]>(row.tags_json, []),
+    recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
+    challengeId: row.challenge_id ? String(row.challenge_id) : undefined,
+    likes: Number(row.likes ?? 0),
+    comments: visibleComments,
+    createdAt: String(row.created_at),
+    encouragementBadge: row.encouragement_badge ? String(row.encouragement_badge) : undefined,
+    isMine: authorId === viewerUserId,
+    moderationStatus: normalizeModerationStatus(row.moderation_status),
+    moderationReason: row.moderation_reason ? String(row.moderation_reason) : undefined,
+    moderationSource,
+    aiScore,
+    aiRiskLevel,
+    aiLabels: safeJsonParse<string[]>(row.ai_labels_json, []),
+    aiModel: row.ai_model ? String(row.ai_model) : undefined,
+    reviewedAt: row.reviewed_at ? String(row.reviewed_at) : undefined,
+    reviewedBy: row.reviewed_by ? String(row.reviewed_by) : undefined,
+    isPinned: Number(row.is_pinned ?? 0) === 1,
+  };
+}
+
+export function pushNotificationToUser(
+  db: SqlDb,
+  userId: string,
+  payload: {
+    fromUser: string;
+    avatar: string;
+    action: string;
+    targetTitle: string;
+    time?: string;
+  }
+): void {
+  const userRow = db
+    .prepare('SELECT id, password_hash FROM users WHERE id = ? LIMIT 1;')
+    .get(userId) as { id: string; password_hash: string } | undefined;
+  if (!userRow || userRow.password_hash === '!locked-npc') return;
+
+  const minRow = db
+    .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM notifications WHERE user_id = ?;')
+    .get(userId) as { m: number };
+  const id = `n-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+
+  db.prepare(
+    `INSERT INTO notifications (
+      id, user_id, from_user, avatar, action, target_title, time, read, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?);`
+  ).run(
+    id,
+    userId,
+    payload.fromUser.slice(0, 40),
+    payload.avatar.slice(0, 12),
+    payload.action.slice(0, 80),
+    payload.targetTitle.slice(0, 160),
+    payload.time || formatChinaDateTime(),
+    Number(minRow?.m ?? 0) - 1
+  );
+}
+
+export function broadcastNotificationToAllUsers(
+  db: SqlDb,
+  payload: {
+    fromUser: string;
+    avatar: string;
+    action: string;
+    targetTitle: string;
+    time?: string;
+  }
+): number {
+  const users = db
+    .prepare(
+      "SELECT id FROM users WHERE password_hash != '!locked-npc' AND COALESCE(is_banned, 0) = 0;"
+    )
+    .all() as Array<{ id: string }>;
+  const timeStr = payload.time || formatChinaDateTime();
+  for (const row of users) {
+    pushNotificationToUser(db, String(row.id), { ...payload, time: timeStr });
+  }
+  return users.length;
+}
+
+export function writeAdminAuditLog(
+  db: SqlDb,
+  entry: {
+    adminUsername: string;
+    action: string;
+    targetType: string;
+    targetId?: string;
+    targetTitle?: string;
+    detail?: string;
+  }
+): void {
+  const id = `audit-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+  db.prepare(
+    `INSERT INTO admin_audit_logs (
+      id, admin_username, action, target_type, target_id, target_title, detail, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`
+  ).run(
+    id,
+    entry.adminUsername,
+    entry.action,
+    entry.targetType,
+    entry.targetId ?? null,
+    entry.targetTitle ? entry.targetTitle.slice(0, 120) : null,
+    (entry.detail ?? '').slice(0, 500),
+    formatChinaDateTime()
+  );
 }

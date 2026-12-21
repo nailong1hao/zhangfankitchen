@@ -2044,10 +2044,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           postsRef.current = next;
           return next;
         });
-        if (data.challengeId) {
-          showToast('参赛帖子发布成功！已自动计入大赛点赞排行', 'success');
+        const modStatus = resolved.moderationStatus ?? 'approved';
+        if (modStatus !== 'approved' && incrementedChallengeId) {
+          const rollbackId = incrementedChallengeId;
+          setChallenges((prev) =>
+            prev.map((ch) =>
+              ch.id === rollbackId
+                ? {
+                    ...ch,
+                    joined: false,
+                    participants: Math.max(0, ch.participants - 1),
+                  }
+                : ch
+            )
+          );
+        }
+        if (modStatus === 'pending') {
+          showToast(
+            `作品已提交审核（目前仅自己可见）：${resolved.moderationReason || '等待管理员复核'}`,
+            'info'
+          );
+        } else if (modStatus === 'rejected') {
+          showToast(
+            `AI 自动审查未通过：${resolved.moderationReason || '内容暂不符合社区规范'}`,
+            'warning'
+          );
+        } else if (data.challengeId) {
+          showToast('参赛作品已通过 AI 审查并计入大赛排行！', 'success');
         } else {
-          showToast('作品发布成功！已同步到社区与我的作品', 'success');
+          showToast('作品已通过 AI 审查并同步到社区！', 'success');
         }
         return resolved;
       } catch (err) {
@@ -2128,7 +2153,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return next;
           });
         }
-        showToast('评论已发送，温暖互动 +1', 'success');
+        const commentStatus = res.comment?.moderationStatus ?? 'approved';
+        if (commentStatus === 'pending') {
+          showToast(
+            `评论已提交审核（仅自己可见）：${res.comment?.moderationReason || '等待管理员复核'}`,
+            'info'
+          );
+        } else if (commentStatus === 'rejected') {
+          showToast(
+            `评论未通过 AI 审查：${res.comment?.moderationReason || '内容暂不符合社区规范'}`,
+            'warning'
+          );
+        } else {
+          showToast('评论已通过审查并发送，温暖互动 +1', 'success');
+        }
       } catch (err) {
         if (gen === sessionGenRef.current) {
           setPosts((prev) => {

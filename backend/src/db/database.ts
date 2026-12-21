@@ -156,6 +156,30 @@ function loadFromBytes(SQL: SqlJsStatic, bytes?: Uint8Array | null): SqlDb {
     schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_count', 'REAL') || schemaMigrated;
     schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_type', 'TEXT') || schemaMigrated;
     schemaMigrated = ensureColumn('recipe_ingredients', 'gram_hint', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('users', 'is_banned', 'INTEGER NOT NULL DEFAULT 0') || schemaMigrated;
+    schemaMigrated = ensureColumn('users', 'ban_reason', "TEXT NOT NULL DEFAULT ''") || schemaMigrated;
+    schemaMigrated = ensureColumn('challenges', 'status', "TEXT NOT NULL DEFAULT 'active'") || schemaMigrated;
+    schemaMigrated = ensureColumn('challenges', 'pushed_at', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('challenges', 'push_count', 'INTEGER NOT NULL DEFAULT 0') || schemaMigrated;
+    schemaMigrated =
+      ensureColumn('community_posts', 'moderation_status', "TEXT NOT NULL DEFAULT 'approved'") ||
+      schemaMigrated;
+    schemaMigrated =
+      ensureColumn('community_posts', 'moderation_reason', "TEXT NOT NULL DEFAULT ''") ||
+      schemaMigrated;
+    schemaMigrated =
+      ensureColumn('community_posts', 'moderation_source', "TEXT NOT NULL DEFAULT 'seed'") ||
+      schemaMigrated;
+    schemaMigrated = ensureColumn('community_posts', 'ai_score', 'INTEGER') || schemaMigrated;
+    schemaMigrated = ensureColumn('community_posts', 'ai_risk_level', 'TEXT') || schemaMigrated;
+    schemaMigrated =
+      ensureColumn('community_posts', 'ai_labels_json', "TEXT NOT NULL DEFAULT '[]'") ||
+      schemaMigrated;
+    schemaMigrated = ensureColumn('community_posts', 'ai_model', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('community_posts', 'reviewed_at', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('community_posts', 'reviewed_by', 'TEXT') || schemaMigrated;
+    schemaMigrated =
+      ensureColumn('community_posts', 'is_pinned', 'INTEGER NOT NULL DEFAULT 0') || schemaMigrated;
     instance.exec('COMMIT;');
   } catch (err) {
     try {
@@ -429,8 +453,13 @@ export function getSanitizedDatabaseFileBytes(userId: string): Buffer {
       );
     }
 
-    cloned.exec("UPDATE users SET password_hash = '[REDACTED]';");
+    cloned.exec("UPDATE users SET password_hash = '[REDACTED]', ban_reason = '';");
     cloned.exec("UPDATE user_profiles SET api_key = '', api_base_url = '';");
+    cloned.exec('DELETE FROM admin_audit_logs;');
+    runParams(
+      "DELETE FROM community_posts WHERE author_id != ? AND COALESCE(moderation_status, 'approved') != 'approved';",
+      [userId]
+    );
     // 执行 VACUUM 清除已删除用户留在空闲页中的残余字节
     cloned.exec('VACUUM;');
     return Buffer.from(cloned.export());

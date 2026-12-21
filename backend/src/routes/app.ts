@@ -3,10 +3,13 @@ import { Router } from 'express';
 import { config } from '../config.js';
 import { getDb, getSanitizedDatabaseFileBytes, runTx, type SqlDb } from '../db/database.js';
 import {
+  filterVisibleComments,
   getDbStatsForUser,
   hydrateUserState,
   inferIngredientMeta,
+  mapCommunityPostRow,
   normalizeCheckInMood,
+  pushNotificationToUser,
   readAllRecipes,
   readFavoritesAndLikes,
   readLikedSeasonalIds,
@@ -25,6 +28,10 @@ import { resetUserPersonalData, seedStarterDirectMessages, WELCOME_CHAT_MESSAGE 
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 import { generateAssistantReply } from '../services/aiAssistant.js';
+import {
+  moderateCommentContent,
+  moderatePostContent,
+} from '../services/contentModeration.js';
 import { formatChinaDateTime, formatChinaTimeHHMM } from '../utils/timeFormat.js';
 import type {
   CartItem,
@@ -1600,7 +1607,7 @@ appRouter.post('/challenges/:id/join', (req: AuthenticatedRequest, res) => {
 
   const challenge = runTx((db) => {
     const row = db
-      .prepare('SELECT * FROM challenges WHERE id = ? LIMIT 1;')
+      .prepare("SELECT * FROM challenges WHERE id = ? AND COALESCE(status, 'active') != 'offline' LIMIT 1;")
       .get(id) as Record<string, unknown> | undefined;
     if (!row) return null;
 
@@ -2060,197 +2067,301 @@ appRouter.post('/restaurants', (req: AuthenticatedRequest, res) => {
 });
 
 // ============================================================
-// Community Posts
+// Community Posts（先审后发 + Haiku 5.5 自动审查）
 // ============================================================
-appRouter.post('/posts', (req: AuthenticatedRequest, res) => {
-  const user = getUserOrThrow(req);
-  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 100) : '';
-  const content = typeof body.content === 'string' ? body.content.trim().slice(0, 4000) : '';
+appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = getUserOrThrow(req);
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 100) : '';
+    const content = typeof body.content === 'string' ? body.content.trim().slice(0, 4000) : '';
 
-  const imageCheck = sanitizeImageUrl(body.imageUrl);
-  if (!imageCheck.ok) {
-    res.status(400).json({ error: imageCheck.error });
-    return;
-  }
-  // 标题与心得改为选填：至少需要配图、标题、心得中的一项
-  if (!imageCheck.value && !title && !content) {
-    res.status(400).json({ error: '请至少上传一张作品配图，或填写标题/心得' });
-    return;
-  }
+    const imageCheck = sanitizeImageUrl(body.imageUrl);
+    if (!imageCheck.ok) {
+      res.status(400).json({ error: imageCheck.error });
+      return;
+    }
+    // 标题与心得改为选填：至少需要配图、标题、心得中的一项
+    if (!imageCheck.value && !title && !content) {
+      res.status(400).json({ error: '请至少上传一张作品配图，或填写标题/心得' });
+      return;
+    }
 
-  const tags =
-    Array.isArray(body.tags) && body.tags.length > 0
-      ? (body.tags as unknown[])
-          .filter((x): x is string => typeof x === 'string')
-          .map((x) => x.trim().slice(0, 24))
-          .filter(Boolean)
-          .slice(0, 10)
-      : [];
+    const tags =
+      Array.isArray(body.tags) && body.tags.length > 0
+        ? (body.tags as unknown[])
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => x.trim().slice(0, 24))
+            .filter(Boolean)
+            .slice(0, 10)
+        : [];
+    const finalTags = tags.length > 0 ? tags : ['#掌饭打卡'];
 
-  const challengeId =
-    typeof body.challengeId === 'string' && body.challengeId.trim()
-      ? body.challengeId.trim().slice(0, 80)
-      : undefined;
+    const challengeId =
+      typeof body.challengeId === 'string' && body.challengeId.trim()
+        ? body.challengeId.trim().slice(0, 80)
+        : undefined;
 
-  const post = runTx((db) => {
-    const profile = readUserProfile(db, user.id);
-    const minRow = db
-      .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM community_posts;')
-      .get() as { m: number };
-    const created: CommunityPost = {
-      id: makeId('post'),
-      author: profile.nickname,
-      authorId: user.id,
-      authorAvatar: profile.avatarEmoji,
-      isFollowed: true,
-      city: profile.city,
+    const currentProfile = readUserProfile(getDb(), user.id);
+    const moderation = await moderatePostContent({
       title,
       content,
-      art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind,
-      imageUrl: imageCheck.value,
-      tags: tags.length > 0 ? tags : ['#掌饭打卡'],
-      recipeId:
-        typeof body.recipeId === 'string' && body.recipeId.trim()
-          ? body.recipeId.trim().slice(0, 80)
-          : undefined,
-      challengeId,
-      likes: 1,
-      comments: [],
-      createdAt: '刚刚',
-      encouragementBadge: challengeId ? '大赛参赛作品 🏆' : '新鲜出炉 ✨',
-      isMine: true,
-    };
+      tags: finalTags,
+      hasImage: Boolean(imageCheck.value),
+      author: currentProfile.nickname,
+    });
+    const reviewedAt = formatChinaDateTime();
+    const reviewedBy =
+      moderation.source === 'ai' ? `ai:${moderation.model}` : `system:${moderation.model}`;
 
-    // is_followed 列保持 0，改由 user_follows 按用户维度隔离计算
-    db.prepare(
-      `INSERT INTO community_posts (
-        id, author, author_id, author_avatar, is_followed, city, title, content,
-        art, image_url, tags_json, recipe_id, challenge_id, likes, comments_json,
-        created_at, encouragement_badge, sort_order
-      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?);`
-    ).run(
-      created.id,
-      created.author,
-      created.authorId,
-      created.authorAvatar,
-      created.city,
-      created.title,
-      created.content,
-      created.art,
-      created.imageUrl ?? null,
-      JSON.stringify(created.tags),
-      created.recipeId ?? null,
-      created.challengeId ?? null,
-      created.likes,
-      created.createdAt,
-      created.encouragementBadge ?? null,
-      Number(minRow?.m ?? 0) - 1
-    );
+    const post = runTx((db) => {
+      const profile = readUserProfile(db, user.id);
+      const minRow = db
+        .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM community_posts;')
+        .get() as { m: number };
+      const created: CommunityPost = {
+        id: makeId('post'),
+        author: profile.nickname,
+        authorId: user.id,
+        authorAvatar: profile.avatarEmoji,
+        isFollowed: true,
+        city: profile.city,
+        title,
+        content,
+        art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind,
+        imageUrl: imageCheck.value,
+        tags: finalTags,
+        recipeId:
+          typeof body.recipeId === 'string' && body.recipeId.trim()
+            ? body.recipeId.trim().slice(0, 80)
+            : undefined,
+        challengeId,
+        likes: 1,
+        comments: [],
+        createdAt: '刚刚',
+        encouragementBadge: challengeId ? '大赛参赛作品 🏆' : '新鲜出炉 ✨',
+        isMine: true,
+        moderationStatus: moderation.status,
+        moderationReason: moderation.reason,
+        moderationSource: moderation.source,
+        aiScore: moderation.score,
+        aiRiskLevel: moderation.riskLevel,
+        aiLabels: moderation.categories,
+        aiModel: moderation.model,
+        reviewedAt,
+        reviewedBy,
+        isPinned: false,
+      };
 
-    // 同步创建者的初始点赞记录
-    const minLikeRow = db
-      .prepare(
-        "SELECT COALESCE(MIN(sort_order), 0) AS m FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'notes';"
-      )
-      .get(user.id) as { m: number };
-    db.prepare(
-      "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'notes', ?, ?);"
-    ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
+      // is_followed 列保持 0，改由 user_follows 按用户维度隔离计算
+      db.prepare(
+        `INSERT INTO community_posts (
+          id, author, author_id, author_avatar, is_followed, city, title, content,
+          art, image_url, tags_json, recipe_id, challenge_id, likes, comments_json,
+          created_at, encouragement_badge,
+          moderation_status, moderation_reason, moderation_source,
+          ai_score, ai_risk_level, ai_labels_json, ai_model, reviewed_at, reviewed_by, is_pinned,
+          sort_order
+        ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?);`
+      ).run(
+        created.id,
+        created.author,
+        created.authorId,
+        created.authorAvatar,
+        created.city,
+        created.title,
+        created.content,
+        created.art,
+        created.imageUrl ?? null,
+        JSON.stringify(created.tags),
+        created.recipeId ?? null,
+        created.challengeId ?? null,
+        created.likes,
+        created.createdAt,
+        created.encouragementBadge ?? null,
+        moderation.status,
+        moderation.reason,
+        moderation.source,
+        moderation.score,
+        moderation.riskLevel,
+        JSON.stringify(moderation.categories),
+        moderation.model,
+        reviewedAt,
+        reviewedBy,
+        Number(minRow?.m ?? 0) - 1
+      );
 
-    if (created.challengeId) {
-      const challengeExists = db
-        .prepare('SELECT id FROM challenges WHERE id = ? LIMIT 1;')
-        .get(created.challengeId);
-      if (challengeExists) {
-        const joined = db
-          .prepare('SELECT 1 FROM challenge_joins WHERE user_id = ? AND challenge_id = ? LIMIT 1;')
-          .get(user.id, created.challengeId);
-        if (!joined) {
-          db.prepare(
-            'INSERT INTO challenge_joins (user_id, challenge_id, joined_at) VALUES (?, ?, ?);'
-          ).run(user.id, created.challengeId, new Date().toISOString());
-          db.prepare('UPDATE challenges SET participants = participants + 1 WHERE id = ?;').run(
-            created.challengeId
-          );
+      // 同步创建者的初始点赞记录
+      const minLikeRow = db
+        .prepare(
+          "SELECT COALESCE(MIN(sort_order), 0) AS m FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'notes';"
+        )
+        .get(user.id) as { m: number };
+      db.prepare(
+        "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'notes', ?, ?);"
+      ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
+
+      // 仅当审核通过时计入大赛参赛人数；待审/驳回帖待管理员通过后再补计
+      if (created.challengeId && moderation.status === 'approved') {
+        const challengeExists = db
+          .prepare("SELECT id FROM challenges WHERE id = ? AND COALESCE(status, 'active') != 'offline' LIMIT 1;")
+          .get(created.challengeId);
+        if (challengeExists) {
+          const joined = db
+            .prepare('SELECT 1 FROM challenge_joins WHERE user_id = ? AND challenge_id = ? LIMIT 1;')
+            .get(user.id, created.challengeId);
+          if (!joined) {
+            db.prepare(
+              'INSERT INTO challenge_joins (user_id, challenge_id, joined_at) VALUES (?, ?, ?);'
+            ).run(user.id, created.challengeId, new Date().toISOString());
+            db.prepare('UPDATE challenges SET participants = participants + 1 WHERE id = ?;').run(
+              created.challengeId
+            );
+          }
         }
       }
-    }
 
-    return created;
-  });
+      if (moderation.status === 'rejected') {
+        pushNotificationToUser(db, user.id, {
+          fromUser: '掌饭社区审查助手',
+          avatar: '🛡️',
+          action: 'AI 自动审查未通过你的作品：',
+          targetTitle: `${created.title || '新发布作品'}（原因：${moderation.reason}）`,
+          time: reviewedAt,
+        });
+      }
 
-  res.status(201).json({ post });
+      return created;
+    });
+
+    res.status(201).json({
+      post,
+      moderation: {
+        status: moderation.status,
+        decision: moderation.decision,
+        reason: moderation.reason,
+        source: moderation.source,
+        aiScore: moderation.score,
+        aiRiskLevel: moderation.riskLevel,
+        aiModel: moderation.model,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
-appRouter.post('/posts/:id/comments', (req: AuthenticatedRequest, res) => {
-  const user = getUserOrThrow(req);
-  const id = String(req.params.id);
-  const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 500) : '';
-  if (!content) {
-    res.status(400).json({ error: '评论内容不能为空' });
-    return;
-  }
-
-  const result = runTx((db) => {
-    const row = db
-      .prepare('SELECT * FROM community_posts WHERE id = ? LIMIT 1;')
-      .get(id) as Record<string, unknown> | undefined;
-    if (!row) return null;
-
-    const profile = readUserProfile(db, user.id);
-    const followedAuthorIds = readUserFollowedAuthorIds(db, user.id);
-    const comments = safeJsonParse<PostComment[]>(row.comments_json, []);
-    if (comments.length >= MAX_COMMENTS_PER_ITEM) {
-      return { error: `该帖子的评论已达上限（${MAX_COMMENTS_PER_ITEM} 条）` };
+appRouter.post('/posts/:id/comments', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = getUserOrThrow(req);
+    const id = String(req.params.id);
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim().slice(0, 500) : '';
+    if (!content) {
+      res.status(400).json({ error: '评论内容不能为空' });
+      return;
     }
-    const comment: PostComment = {
-      id: makeId('cmt'),
-      author: profile.nickname,
-      avatar: profile.avatarEmoji,
+
+    const existingRow = getDb()
+      .prepare('SELECT id, author_id, title, moderation_status FROM community_posts WHERE id = ? LIMIT 1;')
+      .get(id) as
+      | { id: string; author_id: string; title: string; moderation_status?: string }
+      | undefined;
+    if (!existingRow) {
+      res.status(404).json({ error: '帖子不存在' });
+      return;
+    }
+    const postModStatus = String(existingRow.moderation_status ?? 'approved');
+    if (postModStatus !== 'approved' && existingRow.author_id !== user.id) {
+      res.status(403).json({ error: '该帖子当前尚未公开，暂不可评论' });
+      return;
+    }
+
+    const currentProfile = readUserProfile(getDb(), user.id);
+    const moderation = await moderateCommentContent({
       content,
-      createdAt: '刚刚',
-    };
-    const nextComments = [...comments, comment];
-    db.prepare('UPDATE community_posts SET comments_json = ? WHERE id = ?;').run(
-      JSON.stringify(nextComments),
-      id
-    );
+      postTitle: String(existingRow.title ?? ''),
+      author: currentProfile.nickname,
+    });
+    const reviewedAt = formatChinaDateTime();
+    const reviewedBy =
+      moderation.source === 'ai' ? `ai:${moderation.model}` : `system:${moderation.model}`;
 
-    const authorId = String(row.author_id);
-    const post: CommunityPost = {
-      id: String(row.id),
-      author: String(row.author),
-      authorId,
-      authorAvatar: String(row.author_avatar),
-      isFollowed: authorId === user.id || followedAuthorIds.has(authorId),
-      city: String(row.city),
-      title: String(row.title),
-      content: String(row.content),
-      art: String(row.art) as FoodArtKind,
-      imageUrl: row.image_url ? String(row.image_url) : undefined,
-      tags: safeJsonParse<string[]>(row.tags_json, []),
-      recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
-      challengeId: row.challenge_id ? String(row.challenge_id) : undefined,
-      likes: Number(row.likes ?? 0),
-      comments: nextComments,
-      createdAt: String(row.created_at),
-      encouragementBadge: row.encouragement_badge ? String(row.encouragement_badge) : undefined,
-      isMine: authorId === user.id,
-    };
+    const result = runTx((db) => {
+      const row = db
+        .prepare('SELECT * FROM community_posts WHERE id = ? LIMIT 1;')
+        .get(id) as Record<string, unknown> | undefined;
+      if (!row) return null;
 
-    return { post, comment };
-  });
+      const profile = readUserProfile(db, user.id);
+      const followedAuthorIds = readUserFollowedAuthorIds(db, user.id);
+      const comments = safeJsonParse<PostComment[]>(row.comments_json, []);
+      if (comments.length >= MAX_COMMENTS_PER_ITEM) {
+        return { error: `该帖子的评论已达上限（${MAX_COMMENTS_PER_ITEM} 条）` };
+      }
+      const comment: PostComment = {
+        id: makeId('cmt'),
+        author: profile.nickname,
+        authorId: user.id,
+        avatar: profile.avatarEmoji,
+        content,
+        createdAt: '刚刚',
+        moderationStatus: moderation.status,
+        moderationReason: moderation.reason,
+        moderationSource: moderation.source,
+        aiScore: moderation.score,
+        aiRiskLevel: moderation.riskLevel,
+        aiModel: moderation.model,
+        reviewedAt,
+        reviewedBy,
+      };
+      const nextComments = [...comments, comment];
+      db.prepare('UPDATE community_posts SET comments_json = ? WHERE id = ?;').run(
+        JSON.stringify(nextComments),
+        id
+      );
 
-  if (!result) {
-    res.status(404).json({ error: '帖子不存在' });
-    return;
+      if (moderation.status === 'rejected') {
+        pushNotificationToUser(db, user.id, {
+          fromUser: '掌饭社区审查助手',
+          avatar: '🛡️',
+          action: '你的评论未通过 AI 自动审查：',
+          targetTitle: `${content.slice(0, 32)}（原因：${moderation.reason}）`,
+          time: reviewedAt,
+        });
+      }
+
+      const updatedRow = { ...row, comments_json: JSON.stringify(nextComments) };
+      const post = mapCommunityPostRow(updatedRow, user.id, followedAuthorIds, false);
+      const visibleComments = filterVisibleComments(nextComments, user.id);
+      post.comments = visibleComments;
+
+      return {
+        post,
+        comment,
+        moderation: {
+          status: moderation.status,
+          decision: moderation.decision,
+          reason: moderation.reason,
+          source: moderation.source,
+          aiScore: moderation.score,
+          aiRiskLevel: moderation.riskLevel,
+          aiModel: moderation.model,
+        },
+      };
+    });
+
+    if (!result) {
+      res.status(404).json({ error: '帖子不存在' });
+      return;
+    }
+    if ('error' in result) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
   }
-  if ('error' in result) {
-    res.status(400).json({ error: result.error });
-    return;
-  }
-  res.status(201).json(result);
 });
 
 appRouter.delete('/posts/:id', (req: AuthenticatedRequest, res) => {

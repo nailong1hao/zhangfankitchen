@@ -202,6 +202,8 @@ export interface DailyMealPlan {
   createdAt: string;
 }
 
+export type ChallengeStatus = 'active' | 'offline';
+
 export interface Challenge {
   id: string;
   title: string;
@@ -217,6 +219,9 @@ export interface Challenge {
   art: FoodArtKind;
   tag: string;
   endDate: string;
+  status?: ChallengeStatus;
+  pushedAt?: string;
+  pushCount?: number;
 }
 
 export type CreativeCategory = 'drink' | 'dessert' | 'dish';
@@ -281,12 +286,27 @@ export interface RestaurantSpot {
   recommendedBy?: string;
 }
 
+export type ModerationStatus = 'approved' | 'pending' | 'rejected';
+
+export type ModerationSource = 'ai' | 'admin' | 'seed' | 'fallback';
+
+export type ModerationRiskLevel = 'low' | 'medium' | 'high';
+
 export interface PostComment {
   id: string;
   author: string;
+  authorId?: string;
   avatar: string;
   content: string;
   createdAt: string;
+  moderationStatus?: ModerationStatus;
+  moderationReason?: string;
+  moderationSource?: ModerationSource;
+  aiScore?: number;
+  aiRiskLevel?: ModerationRiskLevel;
+  aiModel?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
 }
 
 export interface CommunityPost {
@@ -308,6 +328,16 @@ export interface CommunityPost {
   createdAt: string;
   encouragementBadge?: string;
   isMine?: boolean;
+  moderationStatus?: ModerationStatus;
+  moderationReason?: string;
+  moderationSource?: ModerationSource;
+  aiScore?: number;
+  aiRiskLevel?: ModerationRiskLevel;
+  aiLabels?: string[];
+  aiModel?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  isPinned?: boolean;
 }
 
 export interface NotificationItem {
@@ -458,4 +488,30 @@ export interface HydratedAppState {
 export interface AuthUser {
   id: string;
   username: string;
+}
+
+export interface AdminUser {
+  username: string;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  adminUsername: string;
+  action: string;
+  targetType: string;
+  targetId?: string;
+  targetTitle?: string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface SiteAnnouncement {
+  id: string;
+  title: string;
+  content: string;
+  kind: 'announcement' | 'challenge_push';
+  challengeId?: string;
+  recipientCount: number;
+  adminUsername: string;
+  createdAt: string;
 }

@@ -10,7 +10,9 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  is_banned INTEGER NOT NULL DEFAULT 0,
+  ban_reason TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS ingredients (
@@ -120,6 +122,9 @@ CREATE TABLE IF NOT EXISTS challenges (
   art TEXT NOT NULL,
   tag TEXT NOT NULL,
   end_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  pushed_at TEXT,
+  push_count INTEGER NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_challenges_sort ON challenges(sort_order);
@@ -200,6 +205,16 @@ CREATE TABLE IF NOT EXISTS community_posts (
   comments_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
   encouragement_badge TEXT,
+  moderation_status TEXT NOT NULL DEFAULT 'approved',
+  moderation_reason TEXT NOT NULL DEFAULT '',
+  moderation_source TEXT NOT NULL DEFAULT 'seed',
+  ai_score INTEGER,
+  ai_risk_level TEXT,
+  ai_labels_json TEXT NOT NULL DEFAULT '[]',
+  ai_model TEXT,
+  reviewed_at TEXT,
+  reviewed_by TEXT,
+  is_pinned INTEGER NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -455,4 +470,28 @@ CREATE TABLE IF NOT EXISTS user_follows (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_user_follows_user ON user_follows(user_id);
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id TEXT PRIMARY KEY,
+  admin_username TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT,
+  target_title TEXT,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS site_announcements (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'announcement',
+  challenge_id TEXT,
+  recipient_count INTEGER NOT NULL DEFAULT 0,
+  admin_username TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_site_announcements_created ON site_announcements(created_at DESC);
 `;

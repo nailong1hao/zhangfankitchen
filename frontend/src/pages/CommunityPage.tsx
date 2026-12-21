@@ -106,11 +106,28 @@ export const CommunityPage: React.FC = () => {
             <FoodArt kind={post.art} className="w-full h-full" rounded="rounded-none" />
           )}
 
-          {encouragementLabel && (
-            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-white/92 text-[#5B7350] text-[9.5px] font-bold shadow-2xs">
-              {encouragementLabel}
-            </span>
-          )}
+          <div className="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[75%]">
+            {post.isPinned && (
+              <span className="px-2 py-0.5 rounded-full bg-[#647B6E] text-white text-[9.5px] font-bold shadow-2xs">
+                置顶
+              </span>
+            )}
+            {post.moderationStatus === 'pending' && (
+              <span className="px-2 py-0.5 rounded-full bg-[#F59E0B] text-white text-[9.5px] font-bold shadow-2xs">
+                审核中
+              </span>
+            )}
+            {post.moderationStatus === 'rejected' && (
+              <span className="px-2 py-0.5 rounded-full bg-[#DC2626] text-white text-[9.5px] font-bold shadow-2xs">
+                未通过
+              </span>
+            )}
+            {encouragementLabel && (
+              <span className="px-2 py-0.5 rounded-full bg-white/92 text-[#5B7350] text-[9.5px] font-bold shadow-2xs">
+                {encouragementLabel}
+              </span>
+            )}
+          </div>
 
           <button
             type="button"

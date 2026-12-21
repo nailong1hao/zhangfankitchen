@@ -181,6 +181,28 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
           </div>
 
           <div className="px-4 py-4 space-y-4">
+            {/* 审核状态提醒条（仅作者本人可见待审/未通过作品） */}
+            {post.moderationStatus && post.moderationStatus !== 'approved' && (
+              <div
+                className={`rounded-[16px] px-3.5 py-2.5 text-[12px] border leading-relaxed ${
+                  post.moderationStatus === 'pending'
+                    ? 'bg-[#FFFBEB] border-[#F59E0B]/45 text-[#92400E]'
+                    : 'bg-[#FEF2F2] border-[#EF4444]/40 text-[#991B1B]'
+                }`}
+              >
+                <div className="font-bold">
+                  {post.moderationStatus === 'pending'
+                    ? '作品审核中（当前仅自己可见，通过后将在社区展示）'
+                    : '作品未通过审核（当前仅自己可见，不会在社区公开）'}
+                </div>
+                {post.moderationReason && (
+                  <div className="mt-1 text-[11.5px] opacity-90">
+                    说明：{post.moderationReason}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* 私密提醒条 */}
             {post.isMine && isPrivate && (
               <div className="rounded-[16px] bg-[#FDF1E8] border border-[#E99A68]/45 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px] text-[#A45D41]">
@@ -351,14 +373,33 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
                       </span>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12.5px] font-bold text-[#42483F]">
-                            {cmt.author}
-                          </span>
-                          <span className="text-[10.5px] text-[#8A9185]">{cmt.createdAt}</span>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-[12.5px] font-bold text-[#42483F] truncate">
+                              {cmt.author}
+                            </span>
+                            {cmt.moderationStatus === 'pending' && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-[9.5px] font-semibold shrink-0">
+                                审核中
+                              </span>
+                            )}
+                            {cmt.moderationStatus === 'rejected' && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#991B1B] text-[9.5px] font-semibold shrink-0">
+                                未通过
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10.5px] text-[#8A9185] shrink-0">{cmt.createdAt}</span>
                         </div>
                         <p className="text-[12.5px] mt-1 leading-relaxed text-[#5C6657]">
                           {cmt.content}
                         </p>
+                        {cmt.moderationStatus &&
+                          cmt.moderationStatus !== 'approved' &&
+                          cmt.moderationReason && (
+                            <p className="text-[11px] mt-1 text-[#A45D41]">
+                              审核说明：{cmt.moderationReason}
+                            </p>
+                          )}
                       </div>
                     </div>
                   ))}

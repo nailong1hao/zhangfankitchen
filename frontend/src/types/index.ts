@@ -265,6 +265,8 @@ export interface DailyMealPlan {
   createdAt: string;
 }
 
+export type ChallengeStatus = 'active' | 'offline';
+
 export interface Challenge {
   id: string;
   title: string;
@@ -280,6 +282,9 @@ export interface Challenge {
   art: FoodArtKind;
   tag: string;
   endDate: string;
+  status?: ChallengeStatus;
+  pushedAt?: string;
+  pushCount?: number;
 }
 
 export type CreativeCategory = 'drink' | 'dessert' | 'dish';
@@ -346,12 +351,27 @@ export interface RestaurantSpot {
 
 export type CommunityTab = 'follow' | 'discover' | 'local';
 
+export type ModerationStatus = 'approved' | 'pending' | 'rejected';
+
+export type ModerationSource = 'ai' | 'admin' | 'seed' | 'fallback';
+
+export type ModerationRiskLevel = 'low' | 'medium' | 'high';
+
 export interface PostComment {
   id: string;
   author: string;
+  authorId?: string;
   avatar: string;
   content: string;
   createdAt: string;
+  moderationStatus?: ModerationStatus;
+  moderationReason?: string;
+  moderationSource?: ModerationSource;
+  aiScore?: number;
+  aiRiskLevel?: ModerationRiskLevel;
+  aiModel?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
 }
 
 export interface CommunityPost {
@@ -373,6 +393,16 @@ export interface CommunityPost {
   createdAt: string;
   encouragementBadge?: string;
   isMine?: boolean;
+  moderationStatus?: ModerationStatus;
+  moderationReason?: string;
+  moderationSource?: ModerationSource;
+  aiScore?: number;
+  aiRiskLevel?: ModerationRiskLevel;
+  aiLabels?: string[];
+  aiModel?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  isPinned?: boolean;
 }
 
 export interface NotificationItem {

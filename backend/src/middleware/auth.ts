@@ -48,11 +48,21 @@ export function requireAuth(
 
     const db = getDb();
     const row = db
-      .prepare('SELECT id, username, password_hash FROM users WHERE id = ? LIMIT 1;')
-      .get(decoded.sub) as { id: string; username: string; password_hash: string } | undefined;
+      .prepare('SELECT id, username, password_hash, is_banned, ban_reason FROM users WHERE id = ? LIMIT 1;')
+      .get(decoded.sub) as
+      | { id: string; username: string; password_hash: string; is_banned?: number; ban_reason?: string }
+      | undefined;
 
     if (!row || row.password_hash === '!locked-npc') {
       res.status(401).json({ error: '用户不存在或已失效' });
+      return;
+    }
+
+    if (Number(row.is_banned ?? 0) === 1) {
+      const reason = typeof row.ban_reason === 'string' && row.ban_reason.trim()
+        ? `：${row.ban_reason.trim()}`
+        : '';
+      res.status(403).json({ error: `当前账号已被管理员暂停使用${reason}` });
       return;
     }
 

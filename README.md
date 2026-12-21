@@ -22,6 +22,7 @@ zhangfan-app/
 ├── frontend/                 # React 18 + Vite + Tailwind + MediaPipe 隔空手势前端
 │   ├── .env.example          # 前端可选跨域 API 根地址模板（同源部署留空即可）
 │   └── public/               # Service Worker、离线兜底页、MediaPipe 模型与示范视频
+├── site-src/                 # React 19 + Vite 课程成果展示站源码（构建后挂载于 /site/）
 └── android/                  # Capacitor Android 原生壳工程（证书 Pinning + ZhangfanUpdater 自动更新插件）
 ```
 
@@ -61,7 +62,7 @@ npm run build
    - `NODE_ENV=production`、`PORT=18080`、`JWT_SECRET`、`AI_KEY_SECRET`
    - `TLS_CERT_PATH` / `TLS_KEY_PATH`：启用 HTTPS（摄像头与 MediaPipe 隔空手势在非 localhost 环境下要求安全上下文）
    - `FRONTEND_DIST_DIR=../frontend/dist`：主站 SPA 同源托管于 `/`
-   - `SHOWCASE_SITE_DIR=../../掌饭小厨-展示网站`：成果展示站同源托管于 `/site/`
+   - `SHOWCASE_SITE_DIR=../site-src/dist`（或服务器独立部署目录如 `~/zhangfan-app/site`）：成果展示站同源托管于 `/site/`（可通过 `npm run build:site` 构建）
    - `ANDROID_RELEASES_DIR=./releases`：提供 `GET /api/app/android-release` 与 `GET /downloads/zhangfan-latest.apk`
 3. 启动服务：`npm --prefix backend run start`。
 

@@ -109,11 +109,36 @@ export function createApp(): express.Express {
   const showcaseSiteDir = resolveShowcaseSiteDir();
   const adminDistDir = resolveAdminDistDir();
 
-  app.use((_req, res, next) => {
+  const allowedFrameAncestors = config.frameAncestors;
+  const publicFrameAncestorsCsp = `frame-ancestors 'self'${
+    allowedFrameAncestors.length > 0 ? ` ${allowedFrameAncestors.join(' ')}` : ''
+  }`;
+  const publicPermissionsAllow =
+    allowedFrameAncestors.length > 0
+      ? `self ${allowedFrameAncestors.map((origin) => `"${origin}"`).join(' ')}`
+      : 'self';
+
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
+
+    const isProtectedPath =
+      req.path === '/admin' ||
+      req.path.startsWith('/admin/') ||
+      req.path === '/api' ||
+      req.path.startsWith('/api/');
+
+    if (isProtectedPath) {
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+      res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
+    } else {
+      res.setHeader('Content-Security-Policy', publicFrameAncestorsCsp);
+      res.setHeader(
+        'Permissions-Policy',
+        `camera=(${publicPermissionsAllow}), microphone=(${publicPermissionsAllow})`
+      );
+    }
     next();
   });
 

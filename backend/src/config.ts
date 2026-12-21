@@ -105,6 +105,15 @@ const DEFAULT_CORS_ORIGINS = [
   'capacitor://localhost',
 ];
 
+const DEFAULT_FRAME_ANCESTORS = ['https://nailong1hao.github.io'];
+
+const envFrameAncestors = (process.env.FRAME_ANCESTORS || '')
+  .split(/[,\s]+/)
+  .map((item) => item.trim().replace(/\/+$/, ''))
+  .filter((item) => /^https?:\/\/[^/\s]+$/i.test(item));
+
+const frameAncestors = Array.from(new Set([...DEFAULT_FRAME_ANCESTORS, ...envFrameAncestors]));
+
 const envCorsOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map((item) => item.trim().replace(/\/+$/, ''))
@@ -143,6 +152,7 @@ export const config = {
   encryptionSecret,
   dbPath: resolveOptionalPath(process.env.DB_PATH, './data/zhangfan.sqlite'),
   corsOrigins,
+  frameAncestors,
   trustProxy: parseTrustProxyEnv(process.env.TRUST_PROXY),
   enableDemoLogin: parseBooleanEnv(process.env.ENABLE_DEMO_LOGIN, true),
   allowMockUnlock: parseBooleanEnv(process.env.ALLOW_MOCK_UNLOCK, true),

@@ -7,7 +7,6 @@ import {
   CloudSun,
   Dumbbell,
   Flame,
-  Hand,
   MapPin,
   Pause,
   Play,
@@ -76,8 +75,6 @@ export const HomePage: React.FC = () => {
     selectedMoodId,
     setSelectedMoodId,
     unreadNotificationCount,
-    gestureEnabled,
-    setGestureEnabled,
     navigate,
     showToast,
   } = useApp();
@@ -290,12 +287,6 @@ export const HomePage: React.FC = () => {
     setSelectedMoodId(moodId);
   };
 
-  const handleToggleGesture = () => {
-    const next = !gestureEnabled;
-    setGestureEnabled(next);
-    showToast(next ? '已开启隔空手势控屏' : '已关闭隔空手势控屏', next ? 'success' : 'info');
-  };
-
   const handleBannerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     clearResumeTimer();
     setCarouselPaused(true);
@@ -344,7 +335,7 @@ export const HomePage: React.FC = () => {
     <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#FAFAF6]">
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pb-24">
         <div className="px-4 pt-safe space-y-3">
-          {/* 1. 顶部栏：品牌问候 + 城市切换胶囊 + 隔空手势状态 + 通知铃铛 */}
+          {/* 1. 顶部栏：品牌问候 + 城市切换胶囊 + 通知铃铛 */}
           <header className="pt-0.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -372,22 +363,6 @@ export const HomePage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleToggleGesture}
-                aria-pressed={gestureEnabled}
-                aria-label="切换隔空手势控屏"
-                title={gestureEnabled ? '隔空手势已开启' : '开启隔空手势'}
-                className={`h-8 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer ${
-                  gestureEnabled
-                    ? 'bg-[#91A982] text-white shadow-xs'
-                    : 'bg-white border border-[#E8EFE3] text-[#687063] hover:bg-[#E8EFE3]/60'
-                }`}
-              >
-                <Hand className="w-3.5 h-3.5" strokeWidth={2} />
-                <span className="hidden min-[360px]:inline">手势</span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => setShowNotifSheet((v) => !v)}

@@ -7,7 +7,6 @@ import {
   Database,
   Download,
   Flame,
-  Hand,
   LogOut,
   Minus,
   Plus,
@@ -71,8 +70,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     profile,
     updateProfile,
     resetOnboarding,
-    gestureEnabled,
-    setGestureEnabled,
     showToast,
     sqliteStatus,
     exportSqliteDatabase,
@@ -406,7 +403,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }`}
             >
               <Bot className="w-3.5 h-3.5" />
-              <span>手势与系统</span>
+              <span>系统与数据</span>
             </button>
           </div>
         </div>
@@ -415,26 +412,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex-1 overflow-y-auto px-4 pt-2 pb-8 space-y-3.5 no-scrollbar pb-safe">
           {mode === 'personalization' ? (
             <>
-              {/* 隔空手势快捷开关 */}
-              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-1">
-                <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#526A46] mb-1">
-                  <Hand className="w-3.5 h-3.5" />
-                  <span>隔空手势</span>
-                </div>
-                {renderToggleRow(
-                  '隔空手势控屏',
-                  gestureEnabled,
-                  () => {
-                    const next = !gestureEnabled;
-                    setGestureEnabled(next);
-                    showToast(
-                      next ? '已开启隔空手势控屏' : '已关闭隔空手势控屏',
-                      next ? 'success' : 'info'
-                    );
-                  }
-                )}
-              </section>
-
               {/* 厨艺阶段 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-2.5">
                 <h4 className="text-[14.5px] font-bold text-[#42483F]">
@@ -665,26 +642,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </>
           ) : (
             <>
-              {/* 隔空手势控屏 */}
-              <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3] space-y-1">
-                <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#526A46] mb-1">
-                  <Hand className="w-3.5 h-3.5" />
-                  <span>隔空手势</span>
-                </div>
-                {renderToggleRow(
-                  '全局隔空手势控屏',
-                  gestureEnabled,
-                  () => {
-                    const next = !gestureEnabled;
-                    setGestureEnabled(next);
-                    showToast(
-                      next ? '已开启隔空手势控屏' : '已关闭隔空手势控屏',
-                      next ? 'success' : 'info'
-                    );
-                  }
-                )}
-              </section>
-
               {/* 小厨智能引擎状态 */}
               <section className="bg-white rounded-[20px] p-4 border border-[#E8EFE3]">
                 <div className="flex items-center justify-between gap-2">

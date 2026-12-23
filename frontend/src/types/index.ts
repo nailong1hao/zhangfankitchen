@@ -239,14 +239,6 @@ export interface MeasureVisualInfo {
   approxStandard: string;
 }
 
-export type GestureMode = 'global' | 'cooking';
-
-export interface GestureFeedback {
-  action: string;
-  label: string;
-  ts: number;
-}
-
 export type FitnessGoalType = 'fat-loss' | 'muscle-gain' | 'maintain';
 export type MealSlot = 'breakfast' | 'lunch' | 'snack' | 'dinner';
 

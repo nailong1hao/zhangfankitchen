@@ -1,55 +1,20 @@
-import React, { Suspense, lazy, useCallback, useRef } from 'react';
+import React, { useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { BottomNav } from './BottomNav';
 import { FloatingChef } from './FloatingChef';
 import { ToastContainer } from './Toast';
 import { AppUpdateModal } from './common/AppUpdateModal';
-import type { TabId } from '../types';
-
-const GestureControlOverlay = lazy(() =>
-  import('./gesture/GestureControlOverlay').then((m) => ({
-    default: m.GestureControlOverlay,
-  }))
-);
-
-const TAB_ORDER: TabId[] = ['ingredients', 'recipes', 'home', 'community', 'me'];
 
 interface AppShellProps {
   children: React.ReactNode;
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
-  const {
-    authUser,
-    authLoading,
-    currentRoute,
-    activeTab,
-    canGoBack,
-    goBack,
-    switchTab,
-    isLandscapeMode,
-    gestureEnabled,
-    setGestureEnabled,
-  } = useApp();
+  const { authUser, authLoading, currentRoute, isLandscapeMode } = useApp();
 
   const frameRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const showBottomNav = Boolean(authUser) && !authLoading && currentRoute.name === 'tab';
-  const showGlobalGestureOverlay =
-    Boolean(authUser) &&
-    !authLoading &&
-    gestureEnabled &&
-    currentRoute.name !== 'recipe-learn' &&
-    currentRoute.name !== 'onboarding';
-
-  const handleGlobalTabDelta = useCallback(
-    (delta: 1 | -1) => {
-      const idx = TAB_ORDER.indexOf(activeTab);
-      const nextIdx = (idx + delta + TAB_ORDER.length) % TAB_ORDER.length;
-      switchTab(TAB_ORDER[nextIdx]);
-    },
-    [activeTab, switchTab]
-  );
 
   // 桌面宽屏预览采用 #EEF2EB 柔绿底舞台 + #FAFAF6 奶油移动画框；
   // 手机 / Capacitor 原生端小屏下自动满屏铺满，横屏模式适配烹饪视频与趣味做菜。
@@ -75,17 +40,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </main>
         {showBottomNav && <BottomNav />}
         <FloatingChef containerRef={frameRef} />
-        {showGlobalGestureOverlay && (
-          <Suspense fallback={null}>
-            <GestureControlOverlay
-              enabled={showGlobalGestureOverlay}
-              mode="global"
-              onClose={() => setGestureEnabled(false)}
-              onGlobalBack={canGoBack ? goBack : undefined}
-              onGlobalTabDelta={handleGlobalTabDelta}
-            />
-          </Suspense>
-        )}
         <AppUpdateModal />
         <ToastContainer />
       </div>

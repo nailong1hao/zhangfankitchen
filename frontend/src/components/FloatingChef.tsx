@@ -46,7 +46,6 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
     activeTab,
     navigate,
     isLandscapeMode,
-    gestureEnabled,
   } = useApp();
 
   const shouldHide =
@@ -56,8 +55,7 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
     currentRoute.name === 'assistant' ||
     currentRoute.name === 'cooking-game' ||
     currentRoute.name === 'recipe-learn' ||
-    isLandscapeMode ||
-    gestureEnabled;
+    isLandscapeMode;
 
   const isIngredientsTab = currentRoute.name === 'tab' && activeTab === 'ingredients';
   const bottomSafe = isIngredientsTab

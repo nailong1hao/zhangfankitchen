@@ -29,7 +29,6 @@ import { MeasureVisual, SeasoningSpoonGuideCard } from '../components/kitchen/Me
 import { CookingVideoStage } from '../components/gesture/CookingVideoStage';
 import { getFallbackVideosForRecipe } from '../data/videoCatalog';
 import { setNativeScreenOrientation, speakText, stopSpeaking } from '../services/appUpdater';
-import type { HandGestureKind } from '../services/handGestureEngine';
 import type { RecipeIngredient } from '../types';
 
 export interface RecipeLearnPageProps {
@@ -132,10 +131,6 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
     selectedMoodId,
     isLandscapeMode,
     setIsLandscapeMode,
-    gestureEnabled,
-    setGestureEnabled,
-    setGestureMode,
-    reportGestureFeedback,
     getRecipeById,
     getVideosForRecipe,
     recordRecipeView,
@@ -158,6 +153,9 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   const [servingsDraft, setServingsDraft] = useState<string>(() =>
     String(clampServings(initialServings ?? profile.defaultServings ?? recipe.baseServings))
   );
+
+  // 视频内隔空手势开关（仅作用于当前视频教学页，离开自动销毁）
+  const [gestureEnabled, setGestureEnabled] = useState(false);
 
   // 自动标记完成的步骤（倒计时归零或视频/手势/语音推进自动记录）
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
@@ -248,14 +246,12 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
     [fridgeItems]
   );
 
-  // 进入烹饪跟做页切至 cooking 手势模式；离开时必须恢复 global 并退出横屏
+  // 离开烹饪跟做页时必须退出横屏
   useEffect(() => {
-    setGestureMode('cooking');
     return () => {
-      setGestureMode('global');
       setIsLandscapeMode(false);
     };
-  }, [setGestureMode, setIsLandscapeMode]);
+  }, [setIsLandscapeMode]);
 
   // 同步原生屏幕横竖屏方向（退出横屏或卸载时自动恢复自由旋转）
   useEffect(() => {
@@ -269,8 +265,6 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
 
   const defaultServingsRef = useRef(profile.defaultServings);
   defaultServingsRef.current = profile.defaultServings;
-  const setGestureEnabledRef = useRef(setGestureEnabled);
-  setGestureEnabledRef.current = setGestureEnabled;
 
   // 切换食谱或初始份数时重置份数、步骤与计时状态
   useEffect(() => {
@@ -310,7 +304,6 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
         window.clearTimeout(autoAdvanceTimerRef.current);
         autoAdvanceTimerRef.current = null;
       }
-      setGestureEnabledRef.current(false);
       ttsSeqRef.current += 1;
       ttsActiveRef.current = false;
       void stopSpeaking();
@@ -647,28 +640,21 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   );
 
   const handleToggleGesture = useCallback(() => {
-    const next = !gestureEnabled;
-    setGestureEnabled(next);
-    showToast(
-      next ? '已开启隔空手势控播' : '已关闭隔空手势控播',
-      next ? 'success' : 'info'
-    );
-  }, [gestureEnabled, setGestureEnabled, showToast]);
+    setGestureEnabled((prev) => {
+      const next = !prev;
+      showToast(
+        next ? '已开启隔空手势控播' : '已关闭隔空手势控播',
+        next ? 'success' : 'info'
+      );
+      return next;
+    });
+  }, [showToast]);
 
   const handleEnterLandscapeGestureMode = useCallback(() => {
-    if (!gestureEnabled) {
-      setGestureEnabled(true);
-    }
+    setGestureEnabled(true);
     setIsLandscapeMode(true);
     showToast('已进入横屏隔空手势跟做：张掌暂停、握拳继续、左右挥手快进/后退 10 秒、食指上指/拇指朝下调音量', 'success');
-  }, [gestureEnabled, setGestureEnabled, setIsLandscapeMode, showToast]);
-
-  const handleGestureFeedback = useCallback(
-    (action: HandGestureKind, label: string) => {
-      reportGestureFeedback(action, label);
-    },
-    [reportGestureFeedback]
-  );
+  }, [setIsLandscapeMode, showToast]);
 
   const handleShare = () => {
     const shareText = `我在「掌饭小厨」学做【${recipe.name}】（${servings}人份 · ${recipe.cookTime}分钟），勺子+克数双标注 + 横屏隔空手势免触屏跟做超省心。`;
@@ -952,7 +938,6 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             onPauseTimer={handlePauseTimer}
             gestureEnabled={gestureEnabled}
             onToggleGesture={handleToggleGesture}
-            onGestureFeedback={handleGestureFeedback}
             videos={recipeVideos}
           />
         </div>

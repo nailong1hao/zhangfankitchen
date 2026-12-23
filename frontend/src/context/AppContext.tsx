@@ -51,8 +51,6 @@ import type {
   FoodArtKind,
   FridgeItem,
   FridgeItemPatch,
-  GestureFeedback,
-  GestureMode,
   HydratedAppState,
   Ingredient,
   IngredientCategory,
@@ -334,12 +332,6 @@ export interface AppContextValue {
   selectedMoodId: MoodType;
   setSelectedMoodId: (moodId: MoodType) => void;
 
-  // 全局手势控屏状态
-  gestureEnabled: boolean;
-  setGestureEnabled: (enabled: boolean) => void;
-  setGestureMode: (mode: GestureMode) => void;
-  reportGestureFeedback: (action: string, label: string) => void;
-
   // 健身一日食谱
   activeMealPlans: Record<FitnessGoalType, DailyMealPlan>;
   savedMealPlanRecords: Record<string, DailyMealPlan>;
@@ -505,10 +497,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [selectedMoodId, setSelectedMoodId] = useState<MoodType>('happy');
 
-  const [gestureEnabled, setGestureEnabledState] = useState<boolean>(false);
-  const gestureModeRef = useRef<GestureMode>('global');
-  const lastGestureFeedbackRef = useRef<GestureFeedback | null>(null);
-
   const [activeMealPlans, setActiveMealPlans] = useState<Record<FitnessGoalType, DailyMealPlan>>(
     () => buildInitialMealPlans()
   );
@@ -658,7 +646,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     basketRef.current = [];
     setRecipeIngredientFilter(null);
     setSelectedMoodId('happy');
-    setGestureEnabledState(false);
     setIsLandscapeMode(false);
     const defaultPlans = buildInitialMealPlans();
     setActiveMealPlans(defaultPlans);
@@ -807,7 +794,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 重置会话级临时 UI 状态，避免沿用上一账号偏好
     setSelectedMoodId('happy');
-    setGestureEnabledState(false);
     setRecipeIngredientFilter(null);
     setIsLandscapeMode(false);
     setBootstrapError(null);
@@ -1592,18 +1578,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [resolvePendingId, showToast]
   );
-
-  const setGestureEnabled = useCallback((enabled: boolean) => {
-    setGestureEnabledState(enabled);
-  }, []);
-
-  const setGestureMode = useCallback((mode: GestureMode) => {
-    gestureModeRef.current = mode;
-  }, []);
-
-  const reportGestureFeedback = useCallback((action: string, label: string) => {
-    lastGestureFeedbackRef.current = { action, label, ts: Date.now() };
-  }, []);
 
   const toggleBasketItem = useCallback(
     async (name: string): Promise<boolean> => {
@@ -4030,10 +4004,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearBasket,
       selectedMoodId,
       setSelectedMoodId,
-      gestureEnabled,
-      setGestureEnabled,
-      setGestureMode,
-      reportGestureFeedback,
       activeMealPlans,
       savedMealPlanRecords,
       getMealPlan,
@@ -4143,10 +4113,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleBasketItem,
       clearBasket,
       selectedMoodId,
-      gestureEnabled,
-      setGestureEnabled,
-      setGestureMode,
-      reportGestureFeedback,
       activeMealPlans,
       savedMealPlanRecords,
       getMealPlan,

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
   BookOpen,
   Home,
@@ -22,35 +22,12 @@ const NAV_ITEMS: Array<{
   { id: 'me', label: '我的', icon: User },
 ];
 
-const PRIVACY_PREFS_KEY = 'zhangfan_privacy_notify_prefs_v1';
-
-function readNavNotifyPrefs(): { dmAlerts: boolean; expiryAlerts: boolean } {
-  try {
-    const raw = localStorage.getItem(PRIVACY_PREFS_KEY);
-    if (!raw) return { dmAlerts: true, expiryAlerts: true };
-    const parsed = JSON.parse(raw) as { dmAlerts?: boolean; expiryAlerts?: boolean };
-    return {
-      dmAlerts: parsed.dmAlerts !== false,
-      expiryAlerts: parsed.expiryAlerts !== false,
-    };
-  } catch {
-    return { dmAlerts: true, expiryAlerts: true };
-  }
-}
-
 export const BottomNav: React.FC = () => {
-  const { activeTab, switchTab, fridgeItems, unreadNotificationCount } = useApp();
-  const [notifyPrefs, setNotifyPrefs] = useState(readNavNotifyPrefs);
-
-  useEffect(() => {
-    const sync = () => setNotifyPrefs(readNavNotifyPrefs());
-    window.addEventListener('zf-privacy-prefs-changed', sync);
-    window.addEventListener('storage', sync);
-    return () => {
-      window.removeEventListener('zf-privacy-prefs-changed', sync);
-      window.removeEventListener('storage', sync);
-    };
-  }, []);
+  const { activeTab, switchTab, fridgeItems, unreadNotificationCount, profile } = useApp();
+  const notifyPrefs = {
+    dmAlerts: profile.privacyPrefs?.dmAlerts !== false,
+    expiryAlerts: profile.privacyPrefs?.expiryAlerts !== false,
+  };
 
   const expiringCount = notifyPrefs.expiryAlerts
     ? fridgeItems.filter((item) => item.remainingDays <= 2).length

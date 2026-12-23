@@ -96,79 +96,23 @@ function getCreativeCardImage(item: CreativeItem, idx: number): string {
     : '/assets/chef/autumn_food_contest_banner_1796654603146.jpg';
 }
 
-const CREATIVE_LIKES_KEY_PREFIX = 'zhangfan_creative_likes_v1';
-const CREATIVE_COVERS_KEY_PREFIX = 'zhangfan_creative_covers_v1';
-
-function getScopedStorageKey(prefix: string, userId?: string | null): string | null {
-  const clean = userId?.trim();
-  return clean ? `${prefix}:${clean}` : null;
-}
-
-function readCreativeLikes(userId?: string | null): string[] {
-  const key = getScopedStorageKey(CREATIVE_LIKES_KEY_PREFIX, userId);
-  if (!key) return [];
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeCreativeLikes(userId: string | null | undefined, ids: string[]): void {
-  const key = getScopedStorageKey(CREATIVE_LIKES_KEY_PREFIX, userId);
-  if (!key) return;
-  try {
-    localStorage.setItem(key, JSON.stringify(ids));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function readCreativeCovers(userId?: string | null): Record<string, string> {
-  const key = getScopedStorageKey(CREATIVE_COVERS_KEY_PREFIX, userId);
-  if (!key) return {};
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v === 'string' && v.trim() && !v.trim().toLowerCase().startsWith('blob:')) {
-        out[k] = v;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function writeCreativeCovers(
-  userId: string | null | undefined,
-  covers: Record<string, string>
-): void {
-  const key = getScopedStorageKey(CREATIVE_COVERS_KEY_PREFIX, userId);
-  if (!key) return;
-  try {
-    localStorage.setItem(key, JSON.stringify(covers));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'drink' }) => {
-  const { authUser, creatives, unlockCreative, addCreative, goBack, navigate, showToast } = useApp();
+  const {
+    creatives,
+    likedCreativeIds,
+    toggleCreativeLike,
+    unlockCreative,
+    addCreative,
+    goBack,
+    navigate,
+    showToast,
+  } = useApp();
 
   const [category, setCategory] = useState<CreativeCategory>(initialCategory);
   const [subCategory, setSubCategory] = useState<string>('全部');
   const [searchText, setSearchText] = useState('');
   const [priceFilter, setPriceFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
-  const [likedIds, setLikedIds] = useState<string[]>(() => readCreativeLikes(authUser?.id));
   const [showPublishPage, setShowPublishPage] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
@@ -187,9 +131,6 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
   const [pubArt, setPubArt] = useState<FoodArtKind>(ART_OPTIONS_BY_CAT[initialCategory][0].kind);
   const [pubCoverUrl, setPubCoverUrl] = useState('');
   const [pubCoverUploading, setPubCoverUploading] = useState(false);
-  const [customCoversById, setCustomCoversById] = useState<Record<string, string>>(() =>
-    readCreativeCovers(authUser?.id)
-  );
   const [pubVideoUrl, setPubVideoUrl] = useState('');
   const [pubVideoName, setPubVideoName] = useState('');
   const coverInputRef = useRef<HTMLInputElement | null>(null);
@@ -202,11 +143,6 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       videoBlobUrlRef.current = null;
     }
   }, []);
-
-  useEffect(() => {
-    setLikedIds(readCreativeLikes(authUser?.id));
-    setCustomCoversById(readCreativeCovers(authUser?.id));
-  }, [authUser?.id]);
 
   useEffect(() => {
     return () => {
@@ -270,10 +206,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
 
   const handleToggleLike = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const exists = likedIds.includes(id);
-    const next = exists ? likedIds.filter((x) => x !== id) : [...likedIds, id];
-    setLikedIds(next);
-    writeCreativeLikes(authUser?.id, next);
+    void toggleCreativeLike(id);
   };
 
   const handleUnlockCreative = async (id: string) => {
@@ -351,7 +284,11 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
 
     setPublishing(true);
     try {
-      const created = await addCreative({
+      const persistentCoverUrl =
+        pubCoverUrl && !pubCoverUrl.trim().toLowerCase().startsWith('blob:')
+          ? pubCoverUrl
+          : undefined;
+      await addCreative({
         category: pubCategory,
         subCategory: pubSubCategory,
         title: cleanTitle,
@@ -362,14 +299,9 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
         isPaid: pubIsPaid,
         price: parsedPrice,
         tags: [pubSubCategory, pubIsPaid ? '原创私房' : '免费分享'],
+        coverUrl: persistentCoverUrl,
         videoUrl: persistentVideoUrl,
       });
-
-      if (pubCoverUrl && !pubCoverUrl.trim().toLowerCase().startsWith('blob:')) {
-        const nextCovers = { ...customCoversById, [created.id]: pubCoverUrl };
-        setCustomCoversById(nextCovers);
-        writeCreativeCovers(authUser?.id, nextCovers);
-      }
 
       revokeLocalVideoBlob();
       setCategory(pubCategory);
@@ -745,9 +677,8 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       0,
       creatives.findIndex((c) => c.id === activeItem.id)
     );
-    const heroImg =
-      customCoversById[activeItem.id] ?? getCreativeCardImage(activeItem, itemIdx);
-    const liked = likedIds.includes(activeItem.id);
+    const heroImg = activeItem.coverUrl || getCreativeCardImage(activeItem, itemIdx);
+    const liked = likedCreativeIds.includes(activeItem.id);
 
     return (
       <div className="flex flex-col h-full w-full overflow-hidden bg-[#FAFAF6]">
@@ -767,7 +698,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
               aria-label="点赞配方"
             >
               <Heart className="w-3.5 h-3.5" fill={liked ? 'currentColor' : 'none'} />
-              <span>{activeItem.likes + (liked ? 1 : 0)}</span>
+              <span>{activeItem.likes}</span>
             </button>
           }
         />
@@ -1107,8 +1038,8 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
         ) : (
           filteredItems.map((item, idx) => {
             const isLocked = item.isPaid && !item.unlocked;
-            const liked = likedIds.includes(item.id);
-            const cover = customCoversById[item.id] ?? getCreativeCardImage(item, idx);
+            const liked = likedCreativeIds.includes(item.id);
+            const cover = item.coverUrl || getCreativeCardImage(item, idx);
 
             return (
               <article
@@ -1185,7 +1116,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                         }`}
                       >
                         <Heart className="w-3 h-3" fill={liked ? 'currentColor' : 'none'} />
-                        <span>{item.likes + (liked ? 1 : 0)}</span>
+                        <span>{item.likes}</span>
                       </button>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${

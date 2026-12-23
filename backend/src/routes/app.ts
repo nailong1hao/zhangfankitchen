@@ -3,15 +3,19 @@ import { Router } from 'express';
 import { config } from '../config.js';
 import { getDb, getSanitizedDatabaseFileBytes, runTx, type SqlDb } from '../db/database.js';
 import {
+  buildSyncSharedState,
+  DEFAULT_PRIVACY_PREFS,
   filterVisibleComments,
   getDbStatsForUser,
   hydrateUserState,
   inferIngredientMeta,
   mapCommunityPostRow,
   normalizeCheckInMood,
+  normalizePrivacyPrefs,
   pushNotificationToUser,
   readAllRecipes,
   readFavoritesAndLikes,
+  readLikedCreativeIds,
   readLikedSeasonalIds,
   readUserChatMessages,
   readUserDirectMessages,
@@ -388,6 +392,12 @@ appRouter.get('/bootstrap', (req: AuthenticatedRequest, res) => {
   res.json(state);
 });
 
+appRouter.get('/sync', (req: AuthenticatedRequest, res) => {
+  const user = getUserOrThrow(req);
+  const state = buildSyncSharedState(getDb(), user.id);
+  res.json(state);
+});
+
 // ============================================================
 // Profile & Social Friends & Showcase
 // ============================================================
@@ -448,6 +458,9 @@ appRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
   if (typeof rawPatch.city === 'string') {
     const trimmed = rawPatch.city.trim();
     if (trimmed) safePatch.city = trimmed.slice(0, 40);
+  }
+  if (rawPatch.privacyPrefs && typeof rawPatch.privacyPrefs === 'object') {
+    safePatch.privacyPrefs = normalizePrivacyPrefs(rawPatch.privacyPrefs);
   }
 
   const themePrefsPatch: { themeId?: ThemeId; uiStyleId?: UiStyleId } = {};
@@ -1404,10 +1417,15 @@ appRouter.post('/favorites/toggle', (req: AuthenticatedRequest, res) => {
     if (!exists) {
       if (category === 'notes') {
         const target = db
-          .prepare('SELECT id, author_id, moderation_status FROM community_posts WHERE id = ? LIMIT 1;')
-          .get(targetId) as { id: string; author_id: string; moderation_status?: string } | undefined;
+          .prepare(
+            'SELECT id, author_id, moderation_status, is_private FROM community_posts WHERE id = ? LIMIT 1;'
+          )
+          .get(targetId) as
+          | { id: string; author_id: string; moderation_status?: string; is_private?: number }
+          | undefined;
         const modStatus = String(target?.moderation_status ?? 'approved');
-        if (!target || (modStatus !== 'approved' && target.author_id !== user.id)) {
+        const isPrivate = Number(target?.is_private ?? 0) === 1;
+        if (!target || ((modStatus !== 'approved' || isPrivate) && target.author_id !== user.id)) {
           return { notFound: '帖子不存在或尚未公开' as const };
         }
       } else if (category === 'recipes') {
@@ -1681,6 +1699,12 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
     return;
   }
 
+  const coverCheck = sanitizeImageUrl(body.coverUrl);
+  if (!coverCheck.ok) {
+    res.status(400).json({ error: coverCheck.error });
+    return;
+  }
+
   const category =
     typeof body.category === 'string' && VALID_CREATIVE_CATEGORIES.has(body.category as CreativeCategory)
       ? (body.category as CreativeCategory)
@@ -1737,6 +1761,7 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
         typeof body.recipeId === 'string' && body.recipeId.trim()
           ? body.recipeId.trim().slice(0, 80)
           : undefined,
+      ...(coverCheck.value ? { coverUrl: coverCheck.value } : {}),
       ...(videoCheck.value ? { videoUrl: videoCheck.value } : {}),
     };
 
@@ -1744,8 +1769,8 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
       `INSERT INTO creatives (
         id, created_by_user_id, category, sub_category, title, author, author_avatar, summary,
         ingredients_json, steps_json, art, is_paid, price,
-        likes, learners, tags_json, recipe_id, video_url, sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+        likes, learners, tags_json, recipe_id, cover_url, video_url, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
     ).run(
       created.id,
       user.id,
@@ -1764,6 +1789,7 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
       created.learners,
       JSON.stringify(created.tags),
       created.recipeId ?? null,
+      created.coverUrl ?? null,
       created.videoUrl ?? null,
       Number(minRow?.m ?? 0) - 1
     );
@@ -1776,6 +1802,60 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
   });
 
   res.status(201).json({ creative });
+});
+
+appRouter.post('/creatives/:id/like', (req: AuthenticatedRequest, res) => {
+  const user = getUserOrThrow(req);
+  const id = String(req.params.id);
+
+  const outcome = runTx((db) => {
+    const row = db
+      .prepare('SELECT id, likes FROM creatives WHERE id = ? LIMIT 1;')
+      .get(id) as { id: string; likes: number } | undefined;
+    if (!row) return null;
+
+    const existing = db
+      .prepare(
+        "SELECT 1 AS ok FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'creatives' AND target_id = ? LIMIT 1;"
+      )
+      .get(user.id, id);
+
+    const liked = !existing;
+    if (existing) {
+      db.prepare(
+        "DELETE FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'creatives' AND target_id = ?;"
+      ).run(user.id, id);
+    } else {
+      const minRow = db
+        .prepare(
+          "SELECT COALESCE(MIN(sort_order), 0) AS m FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'creatives';"
+        )
+        .get(user.id) as { m: number };
+      db.prepare(
+        "INSERT INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'creatives', ?, ?);"
+      ).run(user.id, id, Number(minRow?.m ?? 0) - 1);
+    }
+
+    db.prepare('UPDATE creatives SET likes = MAX(0, likes + ?) WHERE id = ?;').run(
+      liked ? 1 : -1,
+      id
+    );
+    const refreshed = db
+      .prepare('SELECT likes FROM creatives WHERE id = ? LIMIT 1;')
+      .get(id) as { likes: number };
+
+    return {
+      liked,
+      likes: Number(refreshed?.likes ?? 0),
+      likedCreativeIds: readLikedCreativeIds(db, user.id),
+    };
+  });
+
+  if (!outcome) {
+    res.status(404).json({ error: '创意配方不存在' });
+    return;
+  }
+  res.json(outcome);
 });
 
 appRouter.post('/creatives/:id/unlock', (req: AuthenticatedRequest, res) => {
@@ -2124,6 +2204,9 @@ appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
 
     const post = runTx((db) => {
       const profile = readUserProfile(db, user.id);
+      const privacyPrefs = profile.privacyPrefs ?? DEFAULT_PRIVACY_PREFS;
+      const isPrivate =
+        typeof body.isPrivate === 'boolean' ? body.isPrivate : privacyPrefs.publicNewPosts === false;
       const minRow = db
         .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM community_posts;')
         .get() as { m: number };
@@ -2159,6 +2242,7 @@ appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
         reviewedAt,
         reviewedBy,
         isPinned: false,
+        isPrivate,
       };
 
       // is_followed 列保持 0，改由 user_follows 按用户维度隔离计算
@@ -2168,9 +2252,9 @@ appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
           art, image_url, tags_json, recipe_id, challenge_id, likes, comments_json,
           created_at, encouragement_badge,
           moderation_status, moderation_reason, moderation_source,
-          ai_score, ai_risk_level, ai_labels_json, ai_model, reviewed_at, reviewed_by, is_pinned,
+          ai_score, ai_risk_level, ai_labels_json, ai_model, reviewed_at, reviewed_by, is_pinned, is_private,
           sort_order
-        ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?);`
+        ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?);`
       ).run(
         created.id,
         created.author,
@@ -2196,6 +2280,7 @@ appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
         moderation.model,
         reviewedAt,
         reviewedBy,
+        isPrivate ? 1 : 0,
         Number(minRow?.m ?? 0) - 1
       );
 
@@ -2270,16 +2355,19 @@ appRouter.post('/posts/:id/comments', async (req: AuthenticatedRequest, res, nex
     }
 
     const existingRow = getDb()
-      .prepare('SELECT id, author_id, title, moderation_status FROM community_posts WHERE id = ? LIMIT 1;')
+      .prepare(
+        'SELECT id, author_id, title, moderation_status, is_private FROM community_posts WHERE id = ? LIMIT 1;'
+      )
       .get(id) as
-      | { id: string; author_id: string; title: string; moderation_status?: string }
+      | { id: string; author_id: string; title: string; moderation_status?: string; is_private?: number }
       | undefined;
     if (!existingRow) {
       res.status(404).json({ error: '帖子不存在' });
       return;
     }
     const postModStatus = String(existingRow.moderation_status ?? 'approved');
-    if (postModStatus !== 'approved' && existingRow.author_id !== user.id) {
+    const postIsPrivate = Number(existingRow.is_private ?? 0) === 1;
+    if ((postModStatus !== 'approved' || postIsPrivate) && existingRow.author_id !== user.id) {
       res.status(403).json({ error: '该帖子当前尚未公开，暂不可评论' });
       return;
     }
@@ -2370,6 +2458,44 @@ appRouter.post('/posts/:id/comments', async (req: AuthenticatedRequest, res, nex
   } catch (err) {
     next(err);
   }
+});
+
+appRouter.patch('/posts/:id/visibility', (req: AuthenticatedRequest, res) => {
+  const user = getUserOrThrow(req);
+  const id = String(req.params.id);
+  const isPrivate = Boolean(req.body?.isPrivate);
+
+  const outcome = runTx((db) => {
+    const row = db
+      .prepare('SELECT author_id FROM community_posts WHERE id = ? LIMIT 1;')
+      .get(id) as { author_id: string } | undefined;
+    if (!row) return { status: 404 as const };
+    if (row.author_id !== user.id) return { status: 403 as const };
+
+    db.prepare('UPDATE community_posts SET is_private = ? WHERE id = ? AND author_id = ?;').run(
+      isPrivate ? 1 : 0,
+      id,
+      user.id
+    );
+    const refreshed = db
+      .prepare('SELECT * FROM community_posts WHERE id = ? LIMIT 1;')
+      .get(id) as Record<string, unknown>;
+    const followedAuthorIds = readUserFollowedAuthorIds(db, user.id);
+    return {
+      status: 200 as const,
+      post: mapCommunityPostRow(refreshed, user.id, followedAuthorIds, false),
+    };
+  });
+
+  if (outcome.status === 404) {
+    res.status(404).json({ error: '帖子不存在' });
+    return;
+  }
+  if (outcome.status === 403) {
+    res.status(403).json({ error: '无权修改他人作品可见性' });
+    return;
+  }
+  res.json({ post: outcome.post });
 });
 
 appRouter.delete('/posts/:id', (req: AuthenticatedRequest, res) => {

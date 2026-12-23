@@ -4,11 +4,13 @@ import { adminApi } from '../api';
 import type { AdminAuditLog, SiteAnnouncement } from '../types';
 
 interface AnnouncementsTabProps {
+  refreshTick?: number;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onStatsChanged: () => void;
 }
 
 export const AnnouncementsTab: React.FC<AnnouncementsTabProps> = ({
+  refreshTick = 0,
   onNotify,
   onStatsChanged,
 }) => {
@@ -20,8 +22,8 @@ export const AnnouncementsTab: React.FC<AnnouncementsTabProps> = ({
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [annRes, logRes] = await Promise.all([
         adminApi.listAnnouncements(),
@@ -30,15 +32,23 @@ export const AnnouncementsTab: React.FC<AnnouncementsTabProps> = ({
       setAnnouncements(annRes.announcements);
       setLogs(logRes.logs);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : '加载公告与日志失败', 'error');
+      if (!silent) {
+        onNotify(err instanceof Error ? err.message : '加载公告与日志失败', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [onNotify]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (refreshTick > 0) {
+      void loadAll(true);
+    }
+  }, [refreshTick, loadAll]);
 
   const handleBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();

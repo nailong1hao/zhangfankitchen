@@ -46,6 +46,7 @@ import type {
   NotificationItem,
   OrderItem,
   PostComment,
+  PrivacyNotifyPrefs,
   Recipe,
   RecipeIngredient,
   RecipeStep,
@@ -196,6 +197,26 @@ export function inferIngredientMeta(name: string): {
   return { category: '鲜蔬', emoji: '🥬', defaultShelfDays: 5 };
 }
 
+export const DEFAULT_PRIVACY_PREFS: PrivacyNotifyPrefs = {
+  dmAlerts: true,
+  expiryAlerts: true,
+  publicNewPosts: true,
+  allowDmFromAll: true,
+};
+
+export function normalizePrivacyPrefs(raw: unknown): PrivacyNotifyPrefs {
+  const obj =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  return {
+    dmAlerts: obj.dmAlerts !== false,
+    expiryAlerts: obj.expiryAlerts !== false,
+    publicNewPosts: obj.publicNewPosts !== false,
+    allowDmFromAll: obj.allowDmFromAll !== false,
+  };
+}
+
 export function readUserProfile(db: SqlDb, userId: string): UserProfile {
   const catalog = getSeedCatalog();
   const base = catalog.DEFAULT_USER_PROFILE;
@@ -207,6 +228,7 @@ export function readUserProfile(db: SqlDb, userId: string): UserProfile {
     return {
       ...base,
       id: `ZF-${userId.slice(-6).toUpperCase()}`,
+      privacyPrefs: { ...DEFAULT_PRIVACY_PREFS },
     };
   }
 
@@ -228,6 +250,7 @@ export function readUserProfile(db: SqlDb, userId: string): UserProfile {
     friendsCount: Number(row.friends_count ?? 0),
     friends: safeJsonParse<FriendItem[]>(row.friends_json, base.friends),
     showcaseItems: safeJsonParse<ShowcaseItem[]>(row.showcase_items_json, base.showcaseItems),
+    privacyPrefs: normalizePrivacyPrefs(safeJsonParse<unknown>(row.privacy_prefs_json, {})),
   };
 }
 
@@ -254,7 +277,7 @@ export function writeUserProfile(
 ): void {
   const existing = db
     .prepare(
-      'SELECT api_base_url, api_key, api_model, theme_id, ui_style_id FROM user_profiles WHERE user_id = ? LIMIT 1;'
+      'SELECT api_base_url, api_key, api_model, theme_id, ui_style_id, privacy_prefs_json FROM user_profiles WHERE user_id = ? LIMIT 1;'
     )
     .get(userId) as Row | undefined;
 
@@ -273,6 +296,9 @@ export function writeUserProfile(
       : existing?.ui_style_id
         ? String(existing.ui_style_id)
         : '';
+  const privacyPrefs = profile.privacyPrefs
+    ? normalizePrivacyPrefs(profile.privacyPrefs)
+    : normalizePrivacyPrefs(safeJsonParse<unknown>(existing?.privacy_prefs_json, {}));
 
   db.prepare(
     `INSERT OR REPLACE INTO user_profiles (
@@ -280,8 +306,8 @@ export function writeUserProfile(
       spice_level, salt_level, diet_goal, dislikes_json, default_servings,
       city, following_count, followers_count, friends_count,
       friends_json, showcase_items_json, api_base_url, api_key, api_model,
-      theme_id, ui_style_id, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
+      theme_id, ui_style_id, privacy_prefs_json, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`
   ).run(
     userId,
     profile.id,
@@ -306,6 +332,7 @@ export function writeUserProfile(
     apiModel,
     themeId,
     uiStyleId,
+    JSON.stringify(privacyPrefs),
     new Date().toISOString()
   );
 }
@@ -443,6 +470,15 @@ export function readLikedSeasonalIds(db: SqlDb, userId: string): string[] {
   const rows = db
     .prepare(
       "SELECT target_id FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'seasonal' ORDER BY sort_order ASC;"
+    )
+    .all(userId) as Row[];
+  return rows.map((r) => String(r.target_id));
+}
+
+export function readLikedCreativeIds(db: SqlDb, userId: string): string[] {
+  const rows = db
+    .prepare(
+      "SELECT target_id FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'creatives' ORDER BY sort_order ASC;"
     )
     .all(userId) as Row[];
   return rows.map((r) => String(r.target_id));
@@ -706,6 +742,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
       learners: Number(row.learners ?? 0),
       tags: safeJsonParse<string[]>(row.tags_json, []),
       recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
+      coverUrl: row.cover_url ? String(row.cover_url) : undefined,
       videoUrl: unlocked && row.video_url ? String(row.video_url) : undefined,
     };
   });
@@ -754,12 +791,14 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
             id IN (
               SELECT id FROM community_posts
                WHERE COALESCE(moderation_status, 'approved') = 'approved'
+                 AND COALESCE(is_private, 0) = 0
                ORDER BY COALESCE(is_pinned, 0) DESC, sort_order ASC
                LIMIT ?
             )
             OR author_id = ?
             OR (
               COALESCE(moderation_status, 'approved') = 'approved'
+              AND COALESCE(is_private, 0) = 0
               AND id IN (SELECT target_id FROM favorites_likes WHERE user_id = ? AND category = 'notes')
             )
           )
@@ -816,6 +855,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
   // Favorites & Likes
   const { favorites, likes } = readFavoritesAndLikes(db, userId);
   const likedSeasonalIds = readLikedSeasonalIds(db, userId);
+  const likedCreativeIds = readLikedCreativeIds(db, userId);
 
   // Check-ins
   const checkIns: CheckInRecord[] = (
@@ -880,6 +920,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     creatives,
     seasonalDishes,
     likedSeasonalIds,
+    likedCreativeIds,
     restaurants,
     posts,
     notifications,
@@ -1010,6 +1051,24 @@ export function mapCommunityPostRow(
     reviewedAt: row.reviewed_at ? String(row.reviewed_at) : undefined,
     reviewedBy: row.reviewed_by ? String(row.reviewed_by) : undefined,
     isPinned: Number(row.is_pinned ?? 0) === 1,
+    isPrivate: Number(row.is_private ?? 0) === 1,
+  };
+}
+
+export function buildSyncSharedState(db: SqlDb, userId: string) {
+  const full = hydrateUserState(db, userId);
+  return {
+    challenges: full.challenges,
+    creatives: full.creatives,
+    seasonalDishes: full.seasonalDishes,
+    likedSeasonalIds: full.likedSeasonalIds,
+    likedCreativeIds: full.likedCreativeIds,
+    restaurants: full.restaurants,
+    posts: full.posts,
+    notifications: full.notifications,
+    drafts: full.drafts,
+    favorites: full.favorites,
+    likes: full.likes,
   };
 }
 

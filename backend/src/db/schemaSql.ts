@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS creatives (
   learners INTEGER NOT NULL DEFAULT 0,
   tags_json TEXT NOT NULL,
   recipe_id TEXT,
+  cover_url TEXT,
   video_url TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
@@ -215,6 +216,7 @@ CREATE TABLE IF NOT EXISTS community_posts (
   reviewed_at TEXT,
   reviewed_by TEXT,
   is_pinned INTEGER NOT NULL DEFAULT 0,
+  is_private INTEGER NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -245,6 +247,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   api_model TEXT NOT NULL DEFAULT 'GLM-5.3-Flash',
   theme_id TEXT NOT NULL DEFAULT '',
   ui_style_id TEXT NOT NULL DEFAULT '',
+  privacy_prefs_json TEXT NOT NULL DEFAULT '{}',
   updated_at TEXT NOT NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );

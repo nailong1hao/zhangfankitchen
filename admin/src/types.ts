@@ -94,6 +94,7 @@ export interface AdminPost {
   reviewedAt?: string;
   reviewedBy?: string;
   isPinned?: boolean;
+  isPrivate?: boolean;
 }
 
 export interface AdminChallenge {
@@ -148,6 +149,7 @@ export interface AdminCreative {
   likes: number;
   learners: number;
   tags: string[];
+  coverUrl?: string;
 }
 
 export interface AdminSeasonalDish {

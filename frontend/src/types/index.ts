@@ -42,6 +42,13 @@ export interface ShowcaseItem {
   art: FoodArtKind;
 }
 
+export interface PrivacyNotifyPrefs {
+  dmAlerts: boolean;
+  expiryAlerts: boolean;
+  publicNewPosts: boolean;
+  allowDmFromAll: boolean;
+}
+
 export interface UserProfile {
   onboarded: boolean;
   id: string;
@@ -62,6 +69,7 @@ export interface UserProfile {
   showcaseItems: ShowcaseItem[];
   themeId?: ThemeId;
   uiStyleId?: UiStyleId;
+  privacyPrefs?: PrivacyNotifyPrefs;
 }
 
 export type FoodArtKind =
@@ -307,6 +315,7 @@ export interface CreativeItem {
   learners: number;
   tags: string[];
   recipeId?: string;
+  coverUrl?: string;
   videoUrl?: string;
 }
 
@@ -403,6 +412,7 @@ export interface CommunityPost {
   reviewedAt?: string;
   reviewedBy?: string;
   isPinned?: boolean;
+  isPrivate?: boolean;
 }
 
 export interface NotificationItem {
@@ -597,9 +607,24 @@ export interface HydratedAppState {
   favorites: FavoriteBucket;
   likes: FavoriteBucket;
   likedSeasonalIds?: string[];
+  likedCreativeIds?: string[];
   checkIns: CheckInRecord[];
   chatMessages: ChatMessage[];
   recipes: Recipe[];
   recipeVideos: RecipeVideoItem[];
   ingredients?: Ingredient[];
+}
+
+export interface SyncSharedState {
+  challenges: Challenge[];
+  creatives: CreativeItem[];
+  seasonalDishes: SeasonalDish[];
+  likedSeasonalIds: string[];
+  likedCreativeIds: string[];
+  restaurants: RestaurantSpot[];
+  posts: CommunityPost[];
+  notifications: NotificationItem[];
+  drafts: DraftItem[];
+  favorites: FavoriteBucket;
+  likes: FavoriteBucket;
 }

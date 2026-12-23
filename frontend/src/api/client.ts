@@ -27,6 +27,7 @@ import type {
   SeasonalDish,
   ShowcaseItem,
   SqliteDbStatus,
+  SyncSharedState,
   UserProfile,
 } from '../types';
 
@@ -192,6 +193,11 @@ export const apiClient = {
     return request<HydratedAppState>('/api/bootstrap');
   },
 
+  // 轻量同步共享状态（不重置导航与本地表单）
+  getSyncState(): Promise<SyncSharedState> {
+    return request<SyncSharedState>('/api/sync');
+  },
+
   // 个人资料与社交
   patchProfile(patch: Partial<UserProfile>): Promise<{ profile?: UserProfile }> {
     return request<{ profile?: UserProfile }>('/api/profile', {
@@ -348,6 +354,15 @@ export const apiClient = {
     });
   },
 
+  toggleCreativeLike(
+    id: string
+  ): Promise<{ liked: boolean; likes: number; likedCreativeIds: string[] }> {
+    return request<{ liked: boolean; likes: number; likedCreativeIds: string[] }>(
+      `/api/creatives/${encodeURIComponent(id)}/like`,
+      { method: 'POST', body: {} }
+    );
+  },
+
   addSeasonalDish(payload: SeasonalDish): Promise<{ dish?: SeasonalDish }> {
     return request<{ dish?: SeasonalDish }>('/api/seasonal-dishes', {
       method: 'POST',
@@ -379,6 +394,7 @@ export const apiClient = {
     imageUrl?: string;
     recipeId?: string;
     challengeId?: string;
+    isPrivate?: boolean;
   }): Promise<{
     post?: CommunityPost;
     moderation?: { status: string; reason?: string; aiModel?: string };
@@ -406,6 +422,16 @@ export const apiClient = {
       method: 'POST',
       body: { content },
     });
+  },
+
+  updatePostVisibility(
+    postId: string,
+    isPrivate: boolean
+  ): Promise<{ post?: CommunityPost }> {
+    return request<{ post?: CommunityPost }>(
+      `/api/posts/${encodeURIComponent(postId)}/visibility`,
+      { method: 'PATCH', body: { isPrivate } }
+    );
   },
 
   deletePost(postId: string): Promise<{ ok?: boolean }> {

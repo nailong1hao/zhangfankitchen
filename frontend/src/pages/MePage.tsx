@@ -49,35 +49,6 @@ const SUB_CATEGORIES: Array<{ id: FavoriteCategory; label: string }> = [
 
 const AVATAR_EMOJIS = ['🧑‍🍳', '👩‍🍳', '🐣', '🦊', '🐱', '🌸', '🥑', '🍜'];
 const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
-const PRIVATE_POSTS_KEY_PREFIX = 'zhangfan_private_post_ids_v1';
-
-function getPrivatePostsStorageKey(userId?: string | null): string | null {
-  const clean = userId?.trim();
-  return clean ? `${PRIVATE_POSTS_KEY_PREFIX}:${clean}` : null;
-}
-
-function readPrivatePostIds(userId?: string | null): string[] {
-  const key = getPrivatePostsStorageKey(userId);
-  if (!key) return [];
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function writePrivatePostIds(userId: string | null | undefined, ids: string[]): void {
-  const key = getPrivatePostsStorageKey(userId);
-  if (!key) return;
-  try {
-    localStorage.setItem(key, JSON.stringify(ids));
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function parseCheckInLocalDate(createdAt: string, now: Date): Date | null {
   const raw = createdAt.trim();
@@ -139,6 +110,7 @@ export const MePage: React.FC = () => {
     updateProfile,
     addShowcaseItem,
     posts,
+    togglePostVisibility,
     deletePost,
     recipes,
     challenges,
@@ -156,16 +128,12 @@ export const MePage: React.FC = () => {
 
   const [mainTab, setMainTab] = useState<MeMainTab>('works');
   const [subCat, setSubCat] = useState<FavoriteCategory>('recipes');
-  const [privatePostIds, setPrivatePostIds] = useState<string[]>(() =>
-    readPrivatePostIds(authUser?.id)
-  );
   const [pendingDeletePostId, setPendingDeletePostId] = useState<string | null>(null);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [addingShowcase, setAddingShowcase] = useState(false);
 
   useEffect(() => {
-    setPrivatePostIds(readPrivatePostIds(authUser?.id));
     setPendingDeletePostId(null);
   }, [authUser?.id]);
 
@@ -239,26 +207,11 @@ export const MePage: React.FC = () => {
     });
   }, [checkIns, selectedMoodId]);
 
-  const togglePostVisibility = (postId: string) => {
-    const exists = privatePostIds.includes(postId);
-    const next = exists
-      ? privatePostIds.filter((id) => id !== postId)
-      : [...privatePostIds, postId];
-    setPrivatePostIds(next);
-    writePrivatePostIds(authUser?.id, next);
-    showToast(exists ? '作品已恢复为公开可见' : '作品已设为仅自己可见', 'info');
-  };
-
   const handleConfirmDeletePost = async (postId: string) => {
     if (deletingPostId) return;
     setDeletingPostId(postId);
     try {
       await deletePost(postId);
-      if (privatePostIds.includes(postId)) {
-        const next = privatePostIds.filter((id) => id !== postId);
-        setPrivatePostIds(next);
-        writePrivatePostIds(authUser?.id, next);
-      }
       if (selectedPostId === postId) {
         setSelectedPostId(null);
       }
@@ -797,7 +750,7 @@ export const MePage: React.FC = () => {
               ) : (
                 <div className="grid grid-cols-2 gap-2.5">
                   {myWorks.map((post) => {
-                    const isPrivate = privatePostIds.includes(post.id);
+                    const isPrivate = Boolean(post.isPrivate);
                     return (
                       <article
                         key={post.id}
@@ -832,7 +785,7 @@ export const MePage: React.FC = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                togglePostVisibility(post.id);
+                                void togglePostVisibility(post.id);
                               }}
                               className="inline-flex items-center gap-0.5 text-[#5B7350] hover:underline cursor-pointer font-medium"
                             >
@@ -1307,8 +1260,12 @@ export const MePage: React.FC = () => {
       <PostDetailModal
         postId={selectedPostId}
         onClose={() => setSelectedPostId(null)}
-        isPrivate={selectedPostId ? privatePostIds.includes(selectedPostId) : false}
-        onToggleVisibility={togglePostVisibility}
+        isPrivate={
+          selectedPostId
+            ? Boolean(posts.find((p) => p.id === selectedPostId)?.isPrivate)
+            : false
+        }
+        onToggleVisibility={(id) => void togglePostVisibility(id)}
       />
     </div>
   );

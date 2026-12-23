@@ -153,6 +153,11 @@ function loadFromBytes(SQL: SqlJsStatic, bytes?: Uint8Array | null): SqlDb {
     schemaMigrated = ensureColumn('check_ins', 'mood_id', 'TEXT') || schemaMigrated;
     schemaMigrated = ensureColumn('check_ins', 'mood_label', 'TEXT') || schemaMigrated;
     schemaMigrated = ensureColumn('creatives', 'video_url', 'TEXT') || schemaMigrated;
+    schemaMigrated = ensureColumn('creatives', 'cover_url', 'TEXT') || schemaMigrated;
+    schemaMigrated =
+      ensureColumn('user_profiles', 'privacy_prefs_json', "TEXT NOT NULL DEFAULT '{}'") ||
+      schemaMigrated;
+    schemaMigrated = ensureColumn('community_posts', 'is_private', 'INTEGER NOT NULL DEFAULT 0') || schemaMigrated;
     schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_count', 'REAL') || schemaMigrated;
     schemaMigrated = ensureColumn('recipe_ingredients', 'spoon_type', 'TEXT') || schemaMigrated;
     schemaMigrated = ensureColumn('recipe_ingredients', 'gram_hint', 'TEXT') || schemaMigrated;

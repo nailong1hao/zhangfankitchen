@@ -51,6 +51,13 @@ export interface ShowcaseItem {
   art: FoodArtKind;
 }
 
+export interface PrivacyNotifyPrefs {
+  dmAlerts: boolean;
+  expiryAlerts: boolean;
+  publicNewPosts: boolean;
+  allowDmFromAll: boolean;
+}
+
 export interface UserProfile {
   onboarded: boolean;
   id: string;
@@ -69,6 +76,7 @@ export interface UserProfile {
   friendsCount: number;
   friends: FriendItem[];
   showcaseItems: ShowcaseItem[];
+  privacyPrefs?: PrivacyNotifyPrefs;
 }
 
 export type CookMethod = '炒锅' | '汤锅' | '烤箱' | '免开火';
@@ -244,6 +252,7 @@ export interface CreativeItem {
   learners: number;
   tags: string[];
   recipeId?: string;
+  coverUrl?: string;
   videoUrl?: string;
 }
 
@@ -338,6 +347,7 @@ export interface CommunityPost {
   reviewedAt?: string;
   reviewedBy?: string;
   isPinned?: boolean;
+  isPrivate?: boolean;
 }
 
 export interface NotificationItem {
@@ -470,6 +480,7 @@ export interface HydratedAppState {
   creatives: CreativeItem[];
   seasonalDishes: SeasonalDish[];
   likedSeasonalIds: string[];
+  likedCreativeIds: string[];
   restaurants: RestaurantSpot[];
   posts: CommunityPost[];
   notifications: NotificationItem[];

@@ -18,6 +18,7 @@ import type { AdminComment, AdminPost } from '../types';
 
 interface ModerationTabProps {
   initialFilter?: string;
+  refreshTick?: number;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onStatsChanged: () => void;
 }
@@ -86,6 +87,7 @@ function RiskMeter({ score, level }: { score?: number; level?: string }) {
 
 export const ModerationTab: React.FC<ModerationTabProps> = ({
   initialFilter,
+  refreshTick = 0,
   onNotify,
   onStatsChanged,
 }) => {
@@ -117,8 +119,8 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
     }
   }, [initialFilter]);
 
-  const loadPosts = useCallback(async () => {
-    setLoading(true);
+  const loadPosts = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await adminApi.listPosts({
         status: statusFilter,
@@ -128,15 +130,23 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
       setPosts(res.posts);
       setCounts(res.counts);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : '加载帖子列表失败', 'error');
+      if (!silent) {
+        onNotify(err instanceof Error ? err.message : '加载帖子列表失败', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [onNotify, searchText, sourceFilter, statusFilter]);
 
   useEffect(() => {
     void loadPosts();
   }, [loadPosts]);
+
+  useEffect(() => {
+    if (refreshTick > 0) {
+      void loadPosts(true);
+    }
+  }, [refreshTick, loadPosts]);
 
   const handleReviewPost = async (
     post: AdminPost,
@@ -395,6 +405,11 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#233329] text-white text-xs font-medium">
                           <Pin className="w-3 h-3" />
                           已置顶
+                        </span>
+                      )}
+                      {post.isPrivate && (
+                        <span className="px-2 py-0.5 rounded-md bg-[#4B5563] text-white text-xs font-medium">
+                          仅作者可见
                         </span>
                       )}
                       {post.challengeId && (

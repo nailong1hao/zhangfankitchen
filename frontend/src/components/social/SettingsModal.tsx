@@ -39,8 +39,6 @@ const SPICE_OPTIONS: SpiceLevel[] = ['不辣', '微辣', '中辣', '特辣', '�
 const SALT_OPTIONS: SaltLevel[] = ['清淡', '适中', '浓郁'];
 const DIET_OPTIONS: DietGoal[] = ['正常均衡', '减脂轻食', '增肌高蛋白', '重口解馋'];
 
-const PRIVACY_PREFS_KEY = 'zhangfan_privacy_notify_prefs_v1';
-
 interface PrivacyNotifyPrefs {
   dmAlerts: boolean;
   expiryAlerts: boolean;
@@ -54,16 +52,6 @@ const DEFAULT_PREFS: PrivacyNotifyPrefs = {
   publicNewPosts: true,
   allowDmFromAll: true,
 };
-
-function readPrefs(): PrivacyNotifyPrefs {
-  try {
-    const raw = localStorage.getItem(PRIVACY_PREFS_KEY);
-    if (!raw) return DEFAULT_PREFS;
-    return { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<PrivacyNotifyPrefs>) };
-  } catch {
-    return DEFAULT_PREFS;
-  }
-}
 
 export interface SettingsModalProps {
   open: boolean;
@@ -92,7 +80,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   } = useApp();
 
   const [mode, setMode] = useState<'personalization' | 'system'>(initialMode);
-  const [prefs, setPrefs] = useState<PrivacyNotifyPrefs>(() => readPrefs());
+  const prefs: PrivacyNotifyPrefs = {
+    ...DEFAULT_PREFS,
+    ...(profile.privacyPrefs ?? {}),
+  };
   const [confirmResetSqlite, setConfirmResetSqlite] = useState(false);
   const [resettingSqlite, setResettingSqlite] = useState(false);
 
@@ -172,20 +163,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const updatePref = (key: keyof PrivacyNotifyPrefs) => {
-    setPrefs((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      try {
-        localStorage.setItem(PRIVACY_PREFS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      window.dispatchEvent(new CustomEvent('zf-privacy-prefs-changed', { detail: next }));
-      showToast(
-        `${PREF_LABELS[key]}已${next[key] ? '开启' : '关闭'}`,
-        next[key] ? 'success' : 'info'
-      );
-      return next;
-    });
+    const next: PrivacyNotifyPrefs = { ...prefs, [key]: !prefs[key] };
+    void updateProfile({ privacyPrefs: next });
+    showToast(
+      `${PREF_LABELS[key]}已${next[key] ? '开启' : '关闭'}`,
+      next[key] ? 'success' : 'info'
+    );
   };
 
   const toggleDislike = (item: string) => {

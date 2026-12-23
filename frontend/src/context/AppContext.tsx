@@ -314,6 +314,8 @@ export interface AppContextValue {
     art?: FoodArtKind;
   }) => Promise<Challenge>;
   creatives: CreativeItem[];
+  likedCreativeIds: string[];
+  toggleCreativeLike: (id: string) => Promise<void>;
   unlockCreative: (id: string) => Promise<void>;
   addCreative: (
     data: Omit<
@@ -344,9 +346,12 @@ export interface AppContextValue {
     imageUrl?: string;
     recipeId?: string;
     challengeId?: string;
+    isPrivate?: boolean;
   }) => Promise<CommunityPost>;
   addPostComment: (postId: string, content: string) => Promise<void>;
+  togglePostVisibility: (postId: string) => Promise<void>;
   deletePost: (postId: string) => Promise<void>;
+  syncSharedState: () => Promise<void>;
   notifications: NotificationItem[];
   unreadNotificationCount: number;
   markAllNotificationsRead: () => Promise<void>;
@@ -477,6 +482,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [favorites, setFavorites] = useState<FavoriteBucket>(createEmptyBucket);
   const [likes, setLikes] = useState<FavoriteBucket>(createEmptyBucket);
   const [likedSeasonalIds, setLikedSeasonalIds] = useState<string[]>([]);
+  const [likedCreativeIds, setLikedCreativeIds] = useState<string[]>([]);
   const [checkIns, setCheckIns] = useState<CheckInRecord[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT);
   const [sqliteStatus, setSqliteStatus] = useState<SqliteDbStatus>(INITIAL_DB_STATUS);
@@ -509,6 +515,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   likesRef.current = likes;
   const likedSeasonalIdsRef = useRef<string[]>(likedSeasonalIds);
   likedSeasonalIdsRef.current = likedSeasonalIds;
+  const likedCreativeIdsRef = useRef<string[]>(likedCreativeIds);
+  likedCreativeIdsRef.current = likedCreativeIds;
+  const syncInFlightRef = useRef<boolean>(false);
+  const lastSyncAtRef = useRef<number>(0);
   const dmThreadsRef = useRef<DirectMessageThread[]>(dmThreads);
   dmThreadsRef.current = dmThreads;
   const activeDmPeerRef = useRef<string | null>(activeDmPeer);
@@ -607,6 +617,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     likesRef.current = emptyLikes;
     setLikedSeasonalIds([]);
     likedSeasonalIdsRef.current = [];
+    setLikedCreativeIds([]);
+    likedCreativeIdsRef.current = [];
     setCheckIns([]);
     setChatMessages(INITIAL_CHAT);
     setSqliteStatus(INITIAL_DB_STATUS);
@@ -685,6 +697,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextLikedSeasonal = next.likedSeasonalIds ?? [];
     setLikedSeasonalIds(nextLikedSeasonal);
     likedSeasonalIdsRef.current = nextLikedSeasonal;
+
+    const nextLikedCreative = next.likedCreativeIds ?? [];
+    setLikedCreativeIds(nextLikedCreative);
+    likedCreativeIdsRef.current = nextLikedCreative;
 
     setCheckIns(next.checkIns ?? []);
     setChatMessages(
@@ -794,6 +810,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cancelled = true;
     };
   }, [applyHydratedState, bootstrapAttempt, refreshSqliteStats, resetAllUserState]);
+
+  const syncSharedState = useCallback(async () => {
+    if (!getAuthToken() || !authUserRef.current) return;
+    if (syncInFlightRef.current || pendingCreatesRef.current.size > 0) return;
+    const now = Date.now();
+    if (now - lastSyncAtRef.current < 400) return;
+    lastSyncAtRef.current = now;
+    syncInFlightRef.current = true;
+    const gen = sessionGenRef.current;
+    try {
+      const next = await apiClient.getSyncState();
+      if (gen !== sessionGenRef.current || pendingCreatesRef.current.size > 0) return;
+      setChallenges(next.challenges);
+      setCreatives(next.creatives);
+      creativesRef.current = next.creatives;
+      setSeasonalDishes(next.seasonalDishes);
+      setRestaurants(next.restaurants);
+      setPosts(next.posts);
+      postsRef.current = next.posts;
+      setNotifications(next.notifications);
+      setDrafts(next.drafts);
+      draftsRef.current = next.drafts;
+      setFavorites(next.favorites);
+      favoritesRef.current = next.favorites;
+      setLikes(next.likes);
+      likesRef.current = next.likes;
+      setLikedSeasonalIds(next.likedSeasonalIds);
+      likedSeasonalIdsRef.current = next.likedSeasonalIds;
+      setLikedCreativeIds(next.likedCreativeIds);
+      likedCreativeIdsRef.current = next.likedCreativeIds;
+    } catch {
+      // 401 已由全局拦截器处理；其余瞬时网络错误静默跳过，下次自动重试
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
+    const trigger = () => {
+      if (document.visibilityState === 'visible') {
+        void syncSharedState();
+      }
+    };
+    const onFocus = () => {
+      void syncSharedState();
+    };
+    const timer = window.setInterval(trigger, 8000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', trigger);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', trigger);
+    };
+  }, [authUser, syncSharedState]);
 
   const finishAuthSuccess = useCallback(
     (token: string, user: AuthUser, state: HydratedAppState, toastText: string) => {
@@ -1656,6 +1728,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [resolvePendingId, showToast]
   );
 
+  const toggleCreativeLike = useCallback(
+    async (id: string) => {
+      const gen = sessionGenRef.current;
+      const prevIds = likedCreativeIdsRef.current;
+      const wasLiked = prevIds.includes(id);
+      const nextIds = wasLiked ? prevIds.filter((x) => x !== id) : [...prevIds, id];
+      const delta = wasLiked ? -1 : 1;
+
+      setLikedCreativeIds(nextIds);
+      likedCreativeIdsRef.current = nextIds;
+      setCreatives((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, likes: Math.max(0, item.likes + delta) } : item
+        )
+      );
+
+      try {
+        const res = await apiClient.toggleCreativeLike(id);
+        if (gen !== sessionGenRef.current) return;
+        setLikedCreativeIds(res.likedCreativeIds);
+        likedCreativeIdsRef.current = res.likedCreativeIds;
+        setCreatives((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, likes: res.likes } : item))
+        );
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setLikedCreativeIds(prevIds);
+          likedCreativeIdsRef.current = prevIds;
+          setCreatives((prev) =>
+            prev.map((item) =>
+              item.id === id ? { ...item, likes: Math.max(0, item.likes - delta) } : item
+            )
+          );
+          showToast(getApiErrorMessage(err, '点赞同步失败，请重试'), 'warning');
+        }
+      }
+    },
+    [showToast]
+  );
+
   const addCreative = useCallback(
     async (
       data: Omit<
@@ -1963,9 +2075,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       imageUrl?: string;
       recipeId?: string;
       challengeId?: string;
+      isPrivate?: boolean;
     }): Promise<CommunityPost> => {
       const gen = sessionGenRef.current;
       const tempId = makeClientId('post');
+      const resolvedIsPrivate =
+        typeof data.isPrivate === 'boolean'
+          ? data.isPrivate
+          : profileRef.current.privacyPrefs?.publicNewPosts === false;
       const created: CommunityPost = {
         id: tempId,
         author: profileRef.current.nickname,
@@ -1985,6 +2102,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: '刚刚',
         encouragementBadge: data.challengeId ? '大赛参赛作品 🏆' : '新鲜出炉 ✨',
         isMine: true,
+        isPrivate: resolvedIsPrivate,
       };
 
       let incrementedChallengeId: string | null = null;
@@ -2021,6 +2139,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           imageUrl: created.imageUrl,
           recipeId: created.recipeId,
           challengeId: created.challengeId,
+          isPrivate: resolvedIsPrivate,
         });
         const resolved = res.post ?? created;
         resolveCreate(resolved.id);
@@ -2181,6 +2300,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '评论发送失败，请重试'), 'warning');
         }
         throw err;
+      }
+    },
+    [resolvePendingId, showToast]
+  );
+
+  const togglePostVisibility = useCallback(
+    async (postId: string): Promise<void> => {
+      const gen = sessionGenRef.current;
+      const target = postsRef.current.find((p) => p.id === postId);
+      if (!target) return;
+      const prevPrivate = Boolean(target.isPrivate);
+      const nextPrivate = !prevPrivate;
+
+      setPosts((prev) => {
+        const next = prev.map((p) => (p.id === postId ? { ...p, isPrivate: nextPrivate } : p));
+        postsRef.current = next;
+        return next;
+      });
+
+      const { resolvedId, wasPending } = await resolvePendingId(postId);
+      if (gen !== sessionGenRef.current) return;
+      if (wasPending && !resolvedId) return;
+      const targetPostId = resolvedId ?? postId;
+
+      try {
+        const res = await apiClient.updatePostVisibility(targetPostId, nextPrivate);
+        if (gen !== sessionGenRef.current) return;
+        if (res.post) {
+          setPosts((prev) => {
+            const next = prev.map((p) =>
+              p.id === targetPostId || p.id === postId ? res.post! : p
+            );
+            postsRef.current = next;
+            return next;
+          });
+        }
+        showToast(nextPrivate ? '作品已设为仅自己可见' : '作品已恢复为公开可见', 'info');
+      } catch (err) {
+        if (gen === sessionGenRef.current) {
+          setPosts((prev) => {
+            const next = prev.map((p) =>
+              p.id === targetPostId || p.id === postId ? { ...p, isPrivate: prevPrivate } : p
+            );
+            postsRef.current = next;
+            return next;
+          });
+          showToast(getApiErrorMessage(err, '更新作品可见性失败，请重试'), 'warning');
+        }
       }
     },
     [resolvePendingId, showToast]
@@ -3406,6 +3573,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       challenges,
       addChallenge,
       creatives,
+      likedCreativeIds,
+      toggleCreativeLike,
       unlockCreative,
       addCreative,
       seasonalDishes,
@@ -3418,7 +3587,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       posts,
       addPost,
       addPostComment,
+      togglePostVisibility,
       deletePost,
+      syncSharedState,
       notifications,
       unreadNotificationCount,
       markAllNotificationsRead,
@@ -3513,6 +3684,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       challenges,
       addChallenge,
       creatives,
+      likedCreativeIds,
+      toggleCreativeLike,
       unlockCreative,
       addCreative,
       seasonalDishes,
@@ -3525,7 +3698,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       posts,
       addPost,
       addPostComment,
+      togglePostVisibility,
       deletePost,
+      syncSharedState,
       notifications,
       unreadNotificationCount,
       markAllNotificationsRead,

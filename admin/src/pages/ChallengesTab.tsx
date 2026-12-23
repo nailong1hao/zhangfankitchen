@@ -15,6 +15,7 @@ import { adminApi } from '../api';
 import type { AdminChallenge } from '../types';
 
 interface ChallengesTabProps {
+  refreshTick?: number;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onStatsChanged: () => void;
 }
@@ -63,7 +64,11 @@ const EMPTY_FORM: ChallengeFormState = {
   pushMessage: '',
 };
 
-export const ChallengesTab: React.FC<ChallengesTabProps> = ({ onNotify, onStatsChanged }) => {
+export const ChallengesTab: React.FC<ChallengesTabProps> = ({
+  refreshTick = 0,
+  onNotify,
+  onStatsChanged,
+}) => {
   const [challenges, setChallenges] = useState<AdminChallenge[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -77,21 +82,29 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({ onNotify, onStatsC
   const [pushCustomMsg, setPushCustomMsg] = useState('');
   const [pushing, setPushing] = useState(false);
 
-  const loadChallenges = useCallback(async () => {
-    setLoading(true);
+  const loadChallenges = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await adminApi.listChallenges();
       setChallenges(res.challenges);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : '加载大赛列表失败', 'error');
+      if (!silent) {
+        onNotify(err instanceof Error ? err.message : '加载大赛列表失败', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [onNotify]);
 
   useEffect(() => {
     void loadChallenges();
   }, [loadChallenges]);
+
+  useEffect(() => {
+    if (refreshTick > 0) {
+      void loadChallenges(true);
+    }
+  }, [refreshTick, loadChallenges]);
 
   const openCreate = () => {
     setEditingId(null);

@@ -1030,6 +1030,7 @@ adminRouter.delete('/challenges/:id', (req: AdminAuthenticatedRequest, res) => {
     db.prepare('DELETE FROM challenge_joins WHERE challenge_id = ?;').run(id);
     db.prepare("DELETE FROM favorites_likes WHERE category = 'challenges' AND target_id = ?;").run(id);
     db.prepare('UPDATE community_posts SET challenge_id = NULL WHERE challenge_id = ?;').run(id);
+    db.prepare('UPDATE drafts SET challenge_id = NULL WHERE challenge_id = ?;').run(id);
 
     writeAdminAuditLog(db, {
       adminUsername,
@@ -1205,6 +1206,7 @@ adminRouter.get('/creatives', (_req: AdminAuthenticatedRequest, res) => {
     likes: Number(row.likes ?? 0),
     learners: Number(row.learners ?? 0),
     tags: safeJsonParse<string[]>(row.tags_json, []),
+    coverUrl: row.cover_url ? String(row.cover_url) : undefined,
   }));
   res.json({ creatives });
 });
@@ -1219,6 +1221,7 @@ adminRouter.delete('/creatives/:id', (req: AdminAuthenticatedRequest, res) => {
     if (!row) return false;
     db.prepare('DELETE FROM creatives WHERE id = ?;').run(id);
     db.prepare('DELETE FROM creative_unlocks WHERE creative_id = ?;').run(id);
+    db.prepare("DELETE FROM favorites_likes WHERE category = 'creatives' AND target_id = ?;").run(id);
     writeAdminAuditLog(db, {
       adminUsername,
       action: 'creative_delete',
@@ -1268,6 +1271,7 @@ adminRouter.delete('/seasonal/:id', (req: AdminAuthenticatedRequest, res) => {
     if (!row) return false;
     db.prepare('DELETE FROM seasonal_dishes WHERE id = ?;').run(id);
     db.prepare('DELETE FROM restaurants WHERE dish_id = ?;').run(id);
+    db.prepare("DELETE FROM favorites_likes WHERE category = 'seasonal' AND target_id = ?;").run(id);
     writeAdminAuditLog(db, {
       adminUsername,
       action: 'seasonal_delete',

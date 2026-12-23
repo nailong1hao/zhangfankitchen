@@ -14,13 +14,18 @@ import { adminApi } from '../api';
 import type { AdminCreative, AdminMember, AdminSeasonalDish } from '../types';
 
 interface GovernanceTabProps {
+  refreshTick?: number;
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onStatsChanged: () => void;
 }
 
 type SubTab = 'users' | 'creatives' | 'seasonal';
 
-export const GovernanceTab: React.FC<GovernanceTabProps> = ({ onNotify, onStatsChanged }) => {
+export const GovernanceTab: React.FC<GovernanceTabProps> = ({
+  refreshTick = 0,
+  onNotify,
+  onStatsChanged,
+}) => {
   const [subTab, setSubTab] = useState<SubTab>('users');
   const [users, setUsers] = useState<AdminMember[]>([]);
   const [creatives, setCreatives] = useState<AdminCreative[]>([]);
@@ -35,8 +40,8 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({ onNotify, onStatsC
   const [newPassword, setNewPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       if (subTab === 'users') {
         const res = await adminApi.listUsers({ q: userSearch, status: userStatus });
@@ -49,15 +54,23 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({ onNotify, onStatsC
         setSeasonal(res.seasonalDishes);
       }
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : '加载治理列表失败', 'error');
+      if (!silent) {
+        onNotify(err instanceof Error ? err.message : '加载治理列表失败', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [onNotify, subTab, userSearch, userStatus]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (refreshTick > 0) {
+      void loadData(true);
+    }
+  }, [refreshTick, loadData]);
 
   const handleConfirmBan = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -332,9 +345,20 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({ onNotify, onStatsC
                   {creatives.map((item) => (
                     <tr key={item.id} className="hover:bg-[#FAFBF9]">
                       <td className="px-5 py-3.5 max-w-md">
-                        <div className="font-semibold text-[#233329]">{item.title}</div>
-                        <div className="text-xs text-[#67766C] mt-0.5 line-clamp-2">
-                          {item.summary}
+                        <div className="flex items-start gap-2.5">
+                          {item.coverUrl && (
+                            <img
+                              src={item.coverUrl}
+                              alt={item.title}
+                              className="w-10 h-10 rounded-lg object-cover border border-[#DCE4D9] shrink-0"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#233329]">{item.title}</div>
+                            <div className="text-xs text-[#67766C] mt-0.5 line-clamp-2">
+                              {item.summary}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-xs text-[#34453B] whitespace-nowrap">

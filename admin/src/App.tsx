@@ -48,6 +48,7 @@ export const App: React.FC = () => {
   const [moderationFilter, setModerationFilter] = useState<string>('pending');
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -65,8 +66,8 @@ export const App: React.FC = () => {
     setOverview(null);
   }, []);
 
-  const loadOverview = useCallback(async () => {
-    setOverviewLoading(true);
+  const loadOverview = useCallback(async (silent = false) => {
+    if (!silent) setOverviewLoading(true);
     try {
       const data = await adminApi.overview();
       setOverview(data);
@@ -74,11 +75,11 @@ export const App: React.FC = () => {
       if (err instanceof AdminApiError && err.status === 401) {
         handleLogout();
         notify('管理员登录状态已过期，请重新登录', 'error');
-      } else {
+      } else if (!silent) {
         notify(err instanceof Error ? err.message : '刷新概览数据失败', 'error');
       }
     } finally {
-      setOverviewLoading(false);
+      if (!silent) setOverviewLoading(false);
     }
   }, [handleLogout, notify]);
 
@@ -113,6 +114,29 @@ export const App: React.FC = () => {
     if (admin) {
       void loadOverview();
     }
+  }, [admin, loadOverview]);
+
+  useEffect(() => {
+    if (!admin) return;
+    let lastAt = 0;
+    const triggerSync = (force = false) => {
+      if (!force && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastAt < 400) return;
+      lastAt = now;
+      void loadOverview(true);
+      setRefreshTick((n) => n + 1);
+    };
+    const onFocus = () => triggerSync(true);
+    const onVisibility = () => triggerSync(false);
+    const timer = window.setInterval(() => triggerSync(false), 8000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [admin, loadOverview]);
 
   if (checkingAuth) {
@@ -278,7 +302,10 @@ export const App: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => void loadOverview()}
+              onClick={() => {
+                void loadOverview();
+                setRefreshTick((n) => n + 1);
+              }}
               className="px-3 py-1.5 rounded-lg border border-[#D4DDD1] bg-white hover:bg-[#F3F6F1] text-xs font-medium text-[#34453B] inline-flex items-center gap-1.5"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${overviewLoading ? 'animate-spin' : ''}`} />
@@ -294,18 +321,31 @@ export const App: React.FC = () => {
           {activeTab === 'moderation' && (
             <ModerationTab
               initialFilter={moderationFilter}
+              refreshTick={refreshTick}
               onNotify={notify}
               onStatsChanged={() => void loadOverview()}
             />
           )}
           {activeTab === 'challenges' && (
-            <ChallengesTab onNotify={notify} onStatsChanged={() => void loadOverview()} />
+            <ChallengesTab
+              refreshTick={refreshTick}
+              onNotify={notify}
+              onStatsChanged={() => void loadOverview()}
+            />
           )}
           {activeTab === 'governance' && (
-            <GovernanceTab onNotify={notify} onStatsChanged={() => void loadOverview()} />
+            <GovernanceTab
+              refreshTick={refreshTick}
+              onNotify={notify}
+              onStatsChanged={() => void loadOverview()}
+            />
           )}
           {activeTab === 'announcements' && (
-            <AnnouncementsTab onNotify={notify} onStatsChanged={() => void loadOverview()} />
+            <AnnouncementsTab
+              refreshTick={refreshTick}
+              onNotify={notify}
+              onStatsChanged={() => void loadOverview()}
+            />
           )}
         </main>
       </div>

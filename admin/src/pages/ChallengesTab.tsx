@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   Calendar,
@@ -11,7 +11,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import { adminApi } from '../api';
+import { AdminApiError, adminApi } from '../api';
 import type { AdminChallenge } from '../types';
 
 interface ChallengesTabProps {
@@ -23,13 +23,22 @@ interface ChallengesTabProps {
 const ART_OPTIONS = [
   { value: 'chestnut-chicken', label: '板栗烧鸡' },
   { value: 'tomato-egg', label: '番茄炒蛋' },
+  { value: 'fried-tomato-egg', label: '嫩滑炒蛋' },
+  { value: 'tomato-beef-soup', label: '番茄牛腩汤' },
   { value: 'pumpkin-soup', label: '南瓜浓汤' },
   { value: 'steamed-fish', label: '清蒸鲈鱼' },
   { value: 'chicken-grain-bowl', label: '鸡胸杂粮碗' },
+  { value: 'oat-egg-plate', label: '燕麦鸡蛋早餐盘' },
+  { value: 'baby-steamed-egg', label: '水润蒸蛋羹' },
+  { value: 'garlic-broccoli', label: '蒜蓉西蓝花' },
+  { value: 'hot-sour-potato', label: '酸辣土豆丝' },
   { value: 'shrimp-salad', label: '鲜虾轻食沙拉' },
+  { value: 'avocado-toast', label: '牛油果吐司' },
+  { value: 'warm-noodle', label: '深夜暖胃面' },
+  { value: 'fermented-rice-balls', label: '酒酿小丸子' },
+  { value: 'mango-pomelo-sago', label: '杨枝甘露' },
   { value: 'osmanthus-latte', label: '桂花燕麦拿铁' },
   { value: 'caramel-pudding', label: '焦糖布丁' },
-  { value: 'warm-noodle', label: '深夜暖胃面' },
 ];
 
 interface ChallengeFormState {
@@ -82,29 +91,40 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
   const [pushCustomMsg, setPushCustomMsg] = useState('');
   const [pushing, setPushing] = useState(false);
 
+  const requestIdRef = useRef(0);
+  const lastRefreshTickRef = useRef(refreshTick);
+
   const loadChallenges = useCallback(async (silent = false) => {
+    const reqId = ++requestIdRef.current;
     if (!silent) setLoading(true);
     try {
       const res = await adminApi.listChallenges();
+      if (reqId !== requestIdRef.current) return;
       setChallenges(res.challenges);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      if (err instanceof AdminApiError && err.status === 401) return;
       if (!silent) {
         onNotify(err instanceof Error ? err.message : '加载大赛列表失败', 'error');
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && reqId === requestIdRef.current) setLoading(false);
     }
   }, [onNotify]);
+
+  const loadChallengesRef = useRef(loadChallenges);
+  loadChallengesRef.current = loadChallenges;
 
   useEffect(() => {
     void loadChallenges();
   }, [loadChallenges]);
 
   useEffect(() => {
-    if (refreshTick > 0) {
-      void loadChallenges(true);
+    if (refreshTick > 0 && refreshTick !== lastRefreshTickRef.current) {
+      lastRefreshTickRef.current = refreshTick;
+      void loadChallengesRef.current(true);
     }
-  }, [refreshTick, loadChallenges]);
+  }, [refreshTick]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -187,6 +207,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
       await loadChallenges();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '保存大赛失败', 'error');
     } finally {
       setSaving(false);
@@ -202,6 +223,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
       await loadChallenges();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '切换状态失败', 'error');
     } finally {
       setBusyId(null);
@@ -220,6 +242,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
       await loadChallenges();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '大赛推送失败', 'error');
     } finally {
       setPushing(false);
@@ -236,6 +259,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
       await loadChallenges();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '删除大赛失败', 'error');
     } finally {
       setBusyId(null);
@@ -414,6 +438,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                   <input
                     type="text"
                     required
+                    maxLength={60}
                     value={form.title}
                     onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                     placeholder="例如：冬日暖锅一锅出挑战赛"
@@ -424,6 +449,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                   <label className="block text-xs font-medium text-[#34453B] mb-1">副标题</label>
                   <input
                     type="text"
+                    maxLength={80}
                     value={form.subtitle}
                     onChange={(e) => setForm((f) => ({ ...f, subtitle: e.target.value }))}
                     placeholder="例如：20 分钟搞定热气腾腾的暖胃晚餐"
@@ -436,6 +462,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                 <label className="block text-xs font-medium text-[#34453B] mb-1">大赛介绍</label>
                 <textarea
                   rows={2}
+                  maxLength={800}
                   value={form.description}
                   onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                   placeholder="说明活动背景、主题氛围与鼓励新手参与的亮点"
@@ -447,6 +474,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                 <label className="block text-xs font-medium text-[#34453B] mb-1">参赛规则</label>
                 <textarea
                   rows={2}
+                  maxLength={800}
                   value={form.rules}
                   onChange={(e) => setForm((f) => ({ ...f, rules: e.target.value }))}
                   className="w-full px-3 py-2 rounded-xl border border-[#D4DDD1] text-sm focus:outline-none focus:border-[#4E6E58]"
@@ -458,6 +486,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                   <label className="block text-xs font-medium text-[#34453B] mb-1">主办方名称</label>
                   <input
                     type="text"
+                    maxLength={40}
                     value={form.author}
                     onChange={(e) => setForm((f) => ({ ...f, author: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl border border-[#D4DDD1] text-sm focus:outline-none focus:border-[#4E6E58]"
@@ -467,6 +496,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                   <label className="block text-xs font-medium text-[#34453B] mb-1">活动标签</label>
                   <input
                     type="text"
+                    maxLength={24}
                     value={form.tag}
                     onChange={(e) => setForm((f) => ({ ...f, tag: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl border border-[#D4DDD1] text-sm focus:outline-none focus:border-[#4E6E58]"
@@ -476,6 +506,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                   <label className="block text-xs font-medium text-[#34453B] mb-1">截止说明</label>
                   <input
                     type="text"
+                    maxLength={30}
                     value={form.endDate}
                     onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl border border-[#D4DDD1] text-sm focus:outline-none focus:border-[#4E6E58]"
@@ -491,6 +522,9 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                     onChange={(e) => setForm((f) => ({ ...f, art: e.target.value }))}
                     className="w-full px-3 py-2 rounded-xl border border-[#D4DDD1] text-sm bg-white focus:outline-none focus:border-[#4E6E58]"
                   >
+                    {!ART_OPTIONS.some((opt) => opt.value === form.art) && form.art && (
+                      <option value={form.art}>{form.art}</option>
+                    )}
                     {ART_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
@@ -548,6 +582,7 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                   {form.pushNow && (
                     <input
                       type="text"
+                      maxLength={140}
                       value={form.pushMessage}
                       onChange={(e) => setForm((f) => ({ ...f, pushMessage: e.target.value }))}
                       placeholder="选填：自定义推送附言（留空则自动使用大赛副标题）"
@@ -571,7 +606,13 @@ export const ChallengesTab: React.FC<ChallengesTabProps> = ({
                   className="px-5 py-2 rounded-lg bg-[#4E6E58] hover:bg-[#3F5C48] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5"
                 >
                   {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{editingId ? '保存修改' : form.pushNow ? '发布并推送全员' : '发布大赛'}</span>
+                  <span>
+                    {editingId
+                      ? '保存修改'
+                      : form.pushNow && form.status === 'active'
+                        ? '发布并推送全员'
+                        : '发布大赛'}
+                  </span>
                 </button>
               </div>
             </form>

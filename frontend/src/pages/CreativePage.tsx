@@ -116,6 +116,8 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
   const [showPublishPage, setShowPublishPage] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
+  const [failedCoverIds, setFailedCoverIds] = useState<Record<string, boolean>>({});
+  const mountedRef = useRef(true);
 
   // 发布自创表单状态
   const [pubCategory, setPubCategory] = useState<CreativeCategory>(initialCategory);
@@ -145,7 +147,9 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       revokeLocalVideoBlob();
     };
   }, [revokeLocalVideoBlob]);
@@ -217,7 +221,9 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
     } catch {
       // AppContext 已提示错误并回滚状态
     } finally {
-      setUnlockingId(null);
+      if (mountedRef.current) {
+        setUnlockingId(null);
+      }
     }
   };
 
@@ -228,12 +234,17 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
     setPubCoverUploading(true);
     try {
       const dataUrl = await readAndCompressImage(file, 840, 0.78);
+      if (!mountedRef.current) return;
       setPubCoverUrl(dataUrl);
       showToast('已选好相册封面图', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '封面图读取失败，请重试', 'warning');
+      if (mountedRef.current) {
+        showToast(err instanceof Error ? err.message : '封面图读取失败，请重试', 'warning');
+      }
     } finally {
-      setPubCoverUploading(false);
+      if (mountedRef.current) {
+        setPubCoverUploading(false);
+      }
     }
   };
 
@@ -304,6 +315,7 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
       });
 
       revokeLocalVideoBlob();
+      if (!mountedRef.current) return;
       setCategory(pubCategory);
       setSubCategory(pubSubCategory);
       setPubTitle('');
@@ -319,7 +331,9 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
     } catch {
       // AppContext 已弹出错误提示并回滚，保留当前表单输入以便用户重试
     } finally {
-      setPublishing(false);
+      if (mountedRef.current) {
+        setPublishing(false);
+      }
     }
   };
 
@@ -706,11 +720,20 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
         <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pt-3 pb-28 space-y-4">
           {/* 顶部实拍封面 */}
           <div className="relative rounded-[22px] overflow-hidden border border-[#E8EFE3] bg-white shadow-[0_4px_16px_rgba(66,72,63,0.06)]">
-            <img
-              src={heroImg}
-              alt={activeItem.title}
-              className="w-full h-48 object-cover block"
-            />
+            {failedCoverIds[activeItem.id] ? (
+              <FoodArt kind={activeItem.art} className="w-full h-48" rounded="rounded-none" showSteam />
+            ) : (
+              <img
+                src={heroImg}
+                alt={activeItem.title}
+                onError={() =>
+                  setFailedCoverIds((prev) =>
+                    prev[activeItem.id] ? prev : { ...prev, [activeItem.id]: true }
+                  )
+                }
+                className="w-full h-48 object-cover block"
+              />
+            )}
             <div className="absolute top-3 left-3 flex items-center gap-1.5">
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 zf-num ${
@@ -1048,11 +1071,20 @@ export const CreativePage: React.FC<CreativePageProps> = ({ initialCategory = 'd
                 className="bg-white rounded-[20px] p-3 border border-[#E8EFE3] hover:border-[#91A982]/60 shadow-[0_2px_12px_rgba(66,72,63,0.04)] flex gap-3 cursor-pointer transition-all"
               >
                 <div className="relative w-[88px] h-[88px] rounded-[14px] overflow-hidden shrink-0 bg-[#E8EFE3]">
-                  <img
-                    src={cover}
-                    alt={item.title}
-                    className="w-full h-full object-cover"
-                  />
+                  {failedCoverIds[item.id] ? (
+                    <FoodArt kind={item.art} className="w-full h-full" rounded="rounded-none" />
+                  ) : (
+                    <img
+                      src={cover}
+                      alt={item.title}
+                      onError={() =>
+                        setFailedCoverIds((prev) =>
+                          prev[item.id] ? prev : { ...prev, [item.id]: true }
+                        )
+                      }
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                   <span
                     className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold inline-flex items-center gap-0.5 zf-num ${
                       !item.isPaid

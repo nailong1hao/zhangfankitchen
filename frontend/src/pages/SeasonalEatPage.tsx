@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   ChefHat,
@@ -196,6 +196,14 @@ export const SeasonalEatPage: React.FC = () => {
   const [dishImageUrl, setDishImageUrl] = useState('');
   const [dishUploading, setDishUploading] = useState(false);
   const dishFileRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // 推荐店铺全屏表单
   const [showAddSpotPage, setShowAddSpotPage] = useState(false);
@@ -266,6 +274,7 @@ export const SeasonalEatPage: React.FC = () => {
     setSubmittingCommentDishId(dishId);
     try {
       await addSeasonalDishComment(dishId, text);
+      if (!mountedRef.current) return;
       setCommentInputs((prev) => ({ ...prev, [dishId]: '' }));
       if (!openCommentDishIds.includes(dishId)) {
         setOpenCommentDishIds((prev) => [...prev, dishId]);
@@ -273,7 +282,9 @@ export const SeasonalEatPage: React.FC = () => {
     } catch {
       // AppContext 已提示错误并回滚，保留用户已输入的风评内容
     } finally {
-      setSubmittingCommentDishId(null);
+      if (mountedRef.current) {
+        setSubmittingCommentDishId(null);
+      }
     }
   };
 
@@ -288,6 +299,7 @@ export const SeasonalEatPage: React.FC = () => {
     setGeoStatus({ kind: 'loading' });
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (!mountedRef.current) return;
         setGeoStatus({
           kind: 'coords',
           lat: pos.coords.latitude,
@@ -295,6 +307,7 @@ export const SeasonalEatPage: React.FC = () => {
         });
       },
       () => {
+        if (!mountedRef.current) return;
         setGeoStatus({
           kind: 'error',
           message: '暂未获得定位权限，你可以直接点击「切换城市」从全国城市列表快速选择。',
@@ -311,11 +324,16 @@ export const SeasonalEatPage: React.FC = () => {
     setDishUploading(true);
     try {
       const dataUrl = await readAndCompressImage(file, 840, 0.78);
+      if (!mountedRef.current) return;
       setDishImageUrl(dataUrl);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '图片读取失败，请重试', 'warning');
+      if (mountedRef.current) {
+        showToast(err instanceof Error ? err.message : '图片读取失败，请重试', 'warning');
+      }
     } finally {
-      setDishUploading(false);
+      if (mountedRef.current) {
+        setDishUploading(false);
+      }
     }
   };
 
@@ -351,6 +369,7 @@ export const SeasonalEatPage: React.FC = () => {
             : ['厨友力荐', seasonMeta.title],
       });
 
+      if (!mountedRef.current) return;
       setSelectedSeason(dishSeason);
       setSourceFilter('all');
       setDishName('');
@@ -362,7 +381,9 @@ export const SeasonalEatPage: React.FC = () => {
     } catch {
       // AppContext 已提示错误并回滚，保留表单内容
     } finally {
-      setSubmittingDish(false);
+      if (mountedRef.current) {
+        setSubmittingDish(false);
+      }
     }
   };
 
@@ -385,6 +406,7 @@ export const SeasonalEatPage: React.FC = () => {
         highlight: spotHighlight.trim() || '本地吃货私藏宝藏店，味道地道不踩雷。',
         recommendedBy: profile.nickname,
       });
+      if (!mountedRef.current) return;
       setSpotName('');
       setSpotAddress('');
       setSpotDistance('800m');
@@ -394,7 +416,9 @@ export const SeasonalEatPage: React.FC = () => {
     } catch {
       // AppContext 已提示错误并回滚，保留表单内容
     } finally {
-      setSubmittingSpot(false);
+      if (mountedRef.current) {
+        setSubmittingSpot(false);
+      }
     }
   };
 

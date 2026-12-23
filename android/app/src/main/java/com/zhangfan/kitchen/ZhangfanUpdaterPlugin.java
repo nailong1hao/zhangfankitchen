@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
@@ -44,7 +45,9 @@ import javax.net.ssl.TrustManagerFactory;
 public class ZhangfanUpdaterPlugin extends Plugin {
 
     static final String SERVER_HOST = "202.112.195.68";
+    static final int SERVER_PORT = 18080;
     static final String SERVER_ORIGIN = "https://202.112.195.68:18080";
+    private static final String ALLOWED_DOWNLOAD_PATH_PREFIX = "/downloads/";
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 30_000;
     private static final long PROGRESS_THROTTLE_MS = 150L;
@@ -61,6 +64,9 @@ public class ZhangfanUpdaterPlugin extends Plugin {
     private boolean destroyed = false;
     private String pendingSpeakText = null;
     private float pendingSpeakRate = DEFAULT_TTS_RATE;
+    private PluginCall pendingSpeakCall = null;
+    private PluginCall activeSpeakCall = null;
+    private String activeUtteranceId = null;
 
     @Override
     public void load() {
@@ -86,6 +92,8 @@ public class ZhangfanUpdaterPlugin extends Plugin {
             created = new TextToSpeech(appContext, status -> {
                 String queuedText = null;
                 float queuedRate = 1.0f;
+                PluginCall queuedCall = null;
+                PluginCall failedCall = null;
                 TextToSpeech engineToSpeak = null;
                 TextToSpeech engineToShutdown = null;
                 synchronized (ttsLock) {
@@ -94,19 +102,27 @@ public class ZhangfanUpdaterPlugin extends Plugin {
                         engineToShutdown = textToSpeech;
                         textToSpeech = null;
                         ttsReady = false;
+                        failedCall = pendingSpeakCall;
+                        pendingSpeakCall = null;
+                        pendingSpeakText = null;
                     } else if (status == TextToSpeech.SUCCESS && textToSpeech != null) {
                         configureTtsEngine(textToSpeech);
                         ttsReady = true;
                         if (pendingSpeakText != null && !pendingSpeakText.isEmpty()) {
                             queuedText = pendingSpeakText;
                             queuedRate = pendingSpeakRate;
+                            queuedCall = pendingSpeakCall;
                             pendingSpeakText = null;
+                            pendingSpeakCall = null;
                             engineToSpeak = textToSpeech;
                         }
                     } else {
                         ttsReady = false;
                         engineToShutdown = textToSpeech;
                         textToSpeech = null;
+                        failedCall = pendingSpeakCall;
+                        pendingSpeakCall = null;
+                        pendingSpeakText = null;
                     }
                 }
                 if (engineToShutdown != null) {
@@ -116,13 +132,23 @@ public class ZhangfanUpdaterPlugin extends Plugin {
                         // ignore
                     }
                 }
+                if (failedCall != null) {
+                    resolveSpeakCall(failedCall, false);
+                }
                 if (queuedText != null && engineToSpeak != null) {
-                    speakWithReadyEngine(engineToSpeak, queuedText, queuedRate);
+                    speakWithReadyEngine(engineToSpeak, queuedText, queuedRate, queuedCall);
                 }
             });
         } catch (Exception ignored) {
+            PluginCall failedCall;
             synchronized (ttsLock) {
                 ttsInitializing = false;
+                failedCall = pendingSpeakCall;
+                pendingSpeakCall = null;
+                pendingSpeakText = null;
+            }
+            if (failedCall != null) {
+                resolveSpeakCall(failedCall, false);
             }
             return;
         }
@@ -144,7 +170,41 @@ public class ZhangfanUpdaterPlugin extends Plugin {
         }
     }
 
-    private static void configureTtsEngine(TextToSpeech engine) {
+    private void configureTtsEngine(TextToSpeech engine) {
+        try {
+            engine.setOnUtteranceProgressListener(
+                new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {
+                        // no-op
+                    }
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        completeUtterance(utteranceId, true);
+                    }
+
+                    @Override
+                    @SuppressWarnings("deprecation")
+                    public void onError(String utteranceId) {
+                        completeUtterance(utteranceId, false);
+                    }
+
+                    @Override
+                    public void onError(String utteranceId, int errorCode) {
+                        completeUtterance(utteranceId, false);
+                    }
+
+                    @Override
+                    public void onStop(String utteranceId, boolean interrupted) {
+                        completeUtterance(utteranceId, true);
+                    }
+                }
+            );
+        } catch (Exception ignored) {
+            // ignore
+        }
+
         try {
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -230,12 +290,52 @@ public class ZhangfanUpdaterPlugin extends Plugin {
         return best;
     }
 
-    private static void speakWithReadyEngine(TextToSpeech engine, String text, float rate) {
+    private static void resolveSpeakCall(PluginCall call, boolean ok) {
+        if (call == null) {
+            return;
+        }
         try {
-            engine.setSpeechRate(rate);
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "zf-" + System.currentTimeMillis());
+            JSObject result = new JSObject();
+            result.put("ok", ok);
+            call.resolve(result);
         } catch (Exception ignored) {
             // ignore
+        }
+    }
+
+    private void completeUtterance(String utteranceId, boolean ok) {
+        PluginCall callToResolve = null;
+        synchronized (ttsLock) {
+            if (activeSpeakCall != null && utteranceId != null && utteranceId.equals(activeUtteranceId)) {
+                callToResolve = activeSpeakCall;
+                activeSpeakCall = null;
+                activeUtteranceId = null;
+            }
+        }
+        if (callToResolve != null) {
+            resolveSpeakCall(callToResolve, ok);
+        }
+    }
+
+    private void speakWithReadyEngine(TextToSpeech engine, String text, float rate, PluginCall call) {
+        String utteranceId = "zf-" + System.nanoTime();
+        PluginCall previousCall;
+        synchronized (ttsLock) {
+            previousCall = activeSpeakCall;
+            activeSpeakCall = call;
+            activeUtteranceId = utteranceId;
+        }
+        if (previousCall != null && previousCall != call) {
+            resolveSpeakCall(previousCall, true);
+        }
+        try {
+            engine.setSpeechRate(rate);
+            int speakStatus = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+            if (speakStatus != TextToSpeech.SUCCESS) {
+                completeUtterance(utteranceId, false);
+            }
+        } catch (Exception ignored) {
+            completeUtterance(utteranceId, false);
         }
     }
 
@@ -319,6 +419,10 @@ public class ZhangfanUpdaterPlugin extends Plugin {
         String expectedSha256 = call.getString("sha256");
         final String normalizedSha256 =
             expectedSha256 != null ? expectedSha256.trim().toLowerCase(Locale.US) : "";
+        if (!normalizedSha256.matches("^[0-9a-f]{64}$")) {
+            call.reject("缺少有效的安装包 SHA-256 安全校验摘要");
+            return;
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (!context.getPackageManager().canRequestPackageInstalls()) {
@@ -418,7 +522,7 @@ public class ZhangfanUpdaterPlugin extends Plugin {
                 }
 
                 String actualSha256 = toHexLower(digest.digest());
-                if (!normalizedSha256.isEmpty() && !normalizedSha256.equals(actualSha256)) {
+                if (!normalizedSha256.equals(actualSha256)) {
                     //noinspection ResultOfMethodCallIgnored
                     partFile.delete();
                     call.reject("安装包校验失败");
@@ -444,15 +548,24 @@ public class ZhangfanUpdaterPlugin extends Plugin {
                 installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
                 installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
 
-                if (getActivity() != null) {
-                    getActivity().runOnUiThread(() -> context.startActivity(installIntent));
+                Activity activity = getActivity();
+                if (activity != null) {
+                    activity.runOnUiThread(() -> {
+                        try {
+                            activity.startActivity(installIntent);
+                            JSObject result = new JSObject();
+                            result.put("status", "installing");
+                            call.resolve(result);
+                        } catch (Exception startErr) {
+                            call.reject("无法拉起系统安装界面: " + startErr.getMessage(), startErr);
+                        }
+                    });
                 } else {
                     context.startActivity(installIntent);
+                    JSObject result = new JSObject();
+                    result.put("status", "installing");
+                    call.resolve(result);
                 }
-
-                JSObject result = new JSObject();
-                result.put("status", "installing");
-                call.resolve(result);
             } catch (Exception e) {
                 if (partFile != null && partFile.exists()) {
                     //noinspection ResultOfMethodCallIgnored
@@ -517,41 +630,56 @@ public class ZhangfanUpdaterPlugin extends Plugin {
         Float rawRate = call.getFloat("rate", DEFAULT_TTS_RATE);
         float rate = Math.max(0.5f, Math.min(2.0f, rawRate != null ? rawRate : DEFAULT_TTS_RATE));
 
-        JSObject okResult = new JSObject();
-        okResult.put("ok", true);
-
         if (text.isEmpty()) {
-            call.resolve(okResult);
+            resolveSpeakCall(call, true);
             return;
         }
 
         TextToSpeech readyEngine = null;
+        PluginCall supersededPendingCall = null;
         boolean needInit = false;
         synchronized (ttsLock) {
+            if (destroyed) {
+                resolveSpeakCall(call, false);
+                return;
+            }
             if (ttsReady && textToSpeech != null) {
+                supersededPendingCall = pendingSpeakCall;
                 pendingSpeakText = null;
+                pendingSpeakCall = null;
                 readyEngine = textToSpeech;
             } else {
+                supersededPendingCall = pendingSpeakCall;
                 pendingSpeakText = text;
                 pendingSpeakRate = rate;
+                pendingSpeakCall = call;
                 needInit = textToSpeech == null && !ttsInitializing;
             }
         }
 
+        if (supersededPendingCall != null && supersededPendingCall != call) {
+            resolveSpeakCall(supersededPendingCall, true);
+        }
+
         if (readyEngine != null) {
-            speakWithReadyEngine(readyEngine, text, rate);
+            speakWithReadyEngine(readyEngine, text, rate, call);
         } else if (needInit) {
             ensureTtsInitialized();
         }
-
-        call.resolve(okResult);
     }
 
     @PluginMethod
     public void stopSpeaking(PluginCall call) {
         TextToSpeech engineToStop;
+        PluginCall cancelledPending;
+        PluginCall cancelledActive;
         synchronized (ttsLock) {
             pendingSpeakText = null;
+            cancelledPending = pendingSpeakCall;
+            pendingSpeakCall = null;
+            cancelledActive = activeSpeakCall;
+            activeSpeakCall = null;
+            activeUtteranceId = null;
             engineToStop = textToSpeech;
         }
         if (engineToStop != null) {
@@ -560,6 +688,12 @@ public class ZhangfanUpdaterPlugin extends Plugin {
             } catch (Exception ignored) {
                 // ignore
             }
+        }
+        if (cancelledPending != null) {
+            resolveSpeakCall(cancelledPending, true);
+        }
+        if (cancelledActive != null && cancelledActive != cancelledPending) {
+            resolveSpeakCall(cancelledActive, true);
         }
         JSObject okResult = new JSObject();
         okResult.put("ok", true);
@@ -570,13 +704,26 @@ public class ZhangfanUpdaterPlugin extends Plugin {
     protected void handleOnDestroy() {
         downloadExecutor.shutdownNow();
         TextToSpeech engineToShutdown;
+        PluginCall cancelledPending;
+        PluginCall cancelledActive;
         synchronized (ttsLock) {
             destroyed = true;
             ttsReady = false;
             ttsInitializing = false;
             pendingSpeakText = null;
+            cancelledPending = pendingSpeakCall;
+            pendingSpeakCall = null;
+            cancelledActive = activeSpeakCall;
+            activeSpeakCall = null;
+            activeUtteranceId = null;
             engineToShutdown = textToSpeech;
             textToSpeech = null;
+        }
+        if (cancelledPending != null) {
+            resolveSpeakCall(cancelledPending, false);
+        }
+        if (cancelledActive != null && cancelledActive != cancelledPending) {
+            resolveSpeakCall(cancelledActive, false);
         }
         if (engineToShutdown != null) {
             try {
@@ -599,6 +746,9 @@ public class ZhangfanUpdaterPlugin extends Plugin {
 
     private String resolveTrustedDownloadUrl(String rawUrl) {
         if (rawUrl.startsWith("/")) {
+            if (!rawUrl.startsWith(ALLOWED_DOWNLOAD_PATH_PREFIX) || rawUrl.contains("..")) {
+                return null;
+            }
             return SERVER_ORIGIN + rawUrl;
         }
         Uri parsed = Uri.parse(rawUrl);
@@ -607,7 +757,16 @@ public class ZhangfanUpdaterPlugin extends Plugin {
         }
         String scheme = parsed.getScheme();
         String host = parsed.getHost();
-        if (!"https".equalsIgnoreCase(scheme) || !SERVER_HOST.equalsIgnoreCase(host)) {
+        int port = parsed.getPort();
+        String path = parsed.getPath();
+        if (
+            !"https".equalsIgnoreCase(scheme) ||
+            !SERVER_HOST.equalsIgnoreCase(host) ||
+            port != SERVER_PORT ||
+            path == null ||
+            !path.startsWith(ALLOWED_DOWNLOAD_PATH_PREFIX) ||
+            path.contains("..")
+        ) {
             return null;
         }
         return rawUrl;

@@ -134,9 +134,18 @@ authRouter.post('/login', loginRateLimit, async (req, res, next) => {
 
     const db = getDb();
     const row = db
-      .prepare('SELECT id, username, password_hash, is_banned, ban_reason FROM users WHERE username = ? LIMIT 1;')
+      .prepare(
+        'SELECT id, username, password_hash, is_banned, ban_reason, COALESCE(token_version, 0) AS token_version FROM users WHERE username = ? LIMIT 1;'
+      )
       .get(username) as
-      | { id: string; username: string; password_hash: string; is_banned?: number; ban_reason?: string }
+      | {
+          id: string;
+          username: string;
+          password_hash: string;
+          is_banned?: number;
+          ban_reason?: string;
+          token_version?: number;
+        }
       | undefined;
 
     if (!row || row.password_hash === '!locked-npc') {
@@ -154,12 +163,15 @@ authRouter.post('/login', loginRateLimit, async (req, res, next) => {
       const reason = typeof row.ban_reason === 'string' && row.ban_reason.trim()
         ? `：${row.ban_reason.trim()}`
         : '';
-      res.status(403).json({ error: `当前账号已被管理员暂停使用${reason}` });
+      res.status(403).json({
+        error: `当前账号已被管理员暂停使用${reason}`,
+        code: 'ACCOUNT_BANNED',
+      });
       return;
     }
 
     const user = { id: row.id, username: row.username };
-    const token = signAuthToken(user);
+    const token = signAuthToken(user, Number(row.token_version ?? 0));
     const state = hydrateUserState(db, row.id);
     res.json({ token, user, state });
   } catch (err) {
@@ -176,8 +188,12 @@ authRouter.post('/demo', demoRateLimit, (_req, res) => {
   const db = getDb();
   // 按种子固定 ID 查询，避免被同名普通账号顶替；并同步校验封禁状态
   const row = db
-    .prepare("SELECT id, username, is_banned, ban_reason FROM users WHERE id = 'user-demo' LIMIT 1;")
-    .get() as { id: string; username: string; is_banned?: number; ban_reason?: string } | undefined;
+    .prepare(
+      "SELECT id, username, is_banned, ban_reason, COALESCE(token_version, 0) AS token_version FROM users WHERE id = 'user-demo' LIMIT 1;"
+    )
+    .get() as
+    | { id: string; username: string; is_banned?: number; ban_reason?: string; token_version?: number }
+    | undefined;
 
   if (!row) {
     res.status(500).json({ error: '演示账号未初始化' });
@@ -189,12 +205,15 @@ authRouter.post('/demo', demoRateLimit, (_req, res) => {
       typeof row.ban_reason === 'string' && row.ban_reason.trim()
         ? `：${row.ban_reason.trim()}`
         : '';
-    res.status(403).json({ error: `演示账号已被管理员暂停使用${reason}` });
+    res.status(403).json({
+      error: `演示账号已被管理员暂停使用${reason}`,
+      code: 'ACCOUNT_BANNED',
+    });
     return;
   }
 
   const user = { id: row.id, username: row.username };
-  const token = signAuthToken(user);
+  const token = signAuthToken(user, Number(row.token_version ?? 0));
   const state = hydrateUserState(db, row.id);
   res.json({ token, user, state });
 });

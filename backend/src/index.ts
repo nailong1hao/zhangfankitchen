@@ -5,18 +5,20 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { flushIfDirty, initDatabase } from './db/database.js';
 
+const ts = () => new Date().toISOString();
+
 // 全局兜底：未处理的 Promise 拒绝只记录日志并继续服务，避免单个上游异常拖垮整个进程
 process.on('unhandledRejection', (reason) => {
-  console.error('[zhangfan-backend] 未处理的 Promise 拒绝：', reason);
+  console.error(`[${ts()}] [zhangfan-backend] 未处理的 Promise 拒绝：`, reason);
 });
 
 // 未捕获的同步异常意味着进程状态不可信：先尽力落盘再退出，交由进程守护重启
 process.on('uncaughtException', (err) => {
-  console.error('[zhangfan-backend] 未捕获的异常，即将落盘并退出：', err);
+  console.error(`[${ts()}] [zhangfan-backend] 未捕获的异常，即将落盘并退出：`, err);
   try {
     flushIfDirty();
   } catch (flushErr) {
-    console.error('[zhangfan-backend] 异常退出前落盘失败：', flushErr);
+    console.error(`[${ts()}] [zhangfan-backend] 异常退出前落盘失败：`, flushErr);
   }
   process.exit(1);
 });
@@ -32,7 +34,7 @@ async function main() {
 
   if (tlsConfigured && !useHttps) {
     console.warn(
-      `[zhangfan-backend] 警告：已配置 TLS_CERT_PATH/TLS_KEY_PATH，但证书文件不存在（cert=${certExists}, key=${keyExists}），已回退为 HTTP 模式启动。`
+      `[${ts()}] [zhangfan-backend] 警告：已配置 TLS_CERT_PATH/TLS_KEY_PATH，但证书文件不存在（cert=${certExists}, key=${keyExists}），已回退为 HTTP 模式启动。`
     );
   }
 
@@ -47,14 +49,14 @@ async function main() {
     );
     server.listen(config.port, config.host, () => {
       console.log(
-        `[zhangfan-backend] listening on https://${config.host}:${config.port} (db: ${config.dbPath}, ai: ${config.aiModel})`
+        `[${ts()}] [zhangfan-backend] listening on https://${config.host}:${config.port} (db: ${config.dbPath}, ai: ${config.aiModel})`
       );
     });
   } else {
     server = http.createServer(app);
     server.listen(config.port, config.host, () => {
       console.log(
-        `[zhangfan-backend] listening on http://${config.host}:${config.port} (db: ${config.dbPath}, ai: ${config.aiModel})`
+        `[${ts()}] [zhangfan-backend] listening on http://${config.host}:${config.port} (db: ${config.dbPath}, ai: ${config.aiModel})`
       );
     });
   }
@@ -63,19 +65,19 @@ async function main() {
   const gracefulShutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`[zhangfan-backend] 收到 ${signal}，正在安全落盘并关闭服务...`);
+    console.log(`[${ts()}] [zhangfan-backend] 收到 ${signal}，正在安全落盘并关闭服务...`);
     try {
       flushIfDirty();
     } catch (err) {
-      console.error('[zhangfan-backend] 关闭前落盘失败：', err);
+      console.error(`[${ts()}] [zhangfan-backend] 关闭前落盘失败：`, err);
     }
 
     const forceTimer = setTimeout(() => {
-      console.warn('[zhangfan-backend] 等待连接关闭超时，强制退出进程');
+      console.warn(`[${ts()}] [zhangfan-backend] 等待连接关闭超时，强制退出进程`);
       try {
         flushIfDirty();
       } catch (err) {
-        console.error('[zhangfan-backend] 强制退出前落盘失败：', err);
+        console.error(`[${ts()}] [zhangfan-backend] 强制退出前落盘失败：`, err);
       }
       process.exit(1);
     }, 5000);
@@ -87,7 +89,7 @@ async function main() {
       try {
         flushIfDirty();
       } catch (err) {
-        console.error('[zhangfan-backend] 关闭前落盘失败：', err);
+        console.error(`[${ts()}] [zhangfan-backend] 关闭前落盘失败：`, err);
       }
       process.exit(0);
     });
@@ -98,6 +100,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[zhangfan-backend] failed to start:', err);
+  console.error(`[${ts()}] [zhangfan-backend] failed to start:`, err);
   process.exit(1);
 });

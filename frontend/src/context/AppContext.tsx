@@ -12,6 +12,7 @@ import {
   apiClient,
   clearAuthToken,
   getAuthToken,
+  setAccountBannedHandler,
   setAuthToken,
   setUnauthorizedHandler,
 } from '../api/client';
@@ -86,6 +87,47 @@ function getApiErrorMessage(err: unknown, fallback: string): string {
 
 const DM_PEER_PALETTE = ['#FDF1E8', '#E8EFE3', '#FDEFD9', '#EFE8F3', '#E4F0F2'];
 const EMPTY_TOASTS: ToastMessage[] = [];
+const RECENT_CITIES_KEY_PREFIX = 'zhangfan_recent_cities_v1';
+
+type SyncSliceKey =
+  | 'challenges'
+  | 'creatives'
+  | 'seasonalDishes'
+  | 'restaurants'
+  | 'posts'
+  | 'notifications'
+  | 'dmThreads'
+  | 'drafts'
+  | 'favorites'
+  | 'likes'
+  | 'likedSeasonalIds'
+  | 'likedCreativeIds';
+
+function createSyncCounterMap(): Record<SyncSliceKey, number> {
+  return {
+    challenges: 0,
+    creatives: 0,
+    seasonalDishes: 0,
+    restaurants: 0,
+    posts: 0,
+    notifications: 0,
+    dmThreads: 0,
+    drafts: 0,
+    favorites: 0,
+    likes: 0,
+    likedSeasonalIds: 0,
+    likedCreativeIds: 0,
+  };
+}
+
+function isSliceEqual<T>(a: T, b: T): boolean {
+  if (a === b) return true;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
 
 function pickDmPeerColor(peerName: string): string {
   let hash = 0;
@@ -229,6 +271,8 @@ export interface AppContextValue {
   authUser: AuthUser | null;
   authLoading: boolean;
   bootstrapError: string | null;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
   retryBootstrap: () => void;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, password: string, nickname?: string) => Promise<void>;
@@ -432,7 +476,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getAuthToken()));
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [bootstrapAttempt, setBootstrapAttempt] = useState<number>(0);
+
+  const clearAuthNotice = useCallback(() => {
+    setAuthNotice(null);
+  }, []);
 
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
   const [routeStack, setRouteStack] = useState<RouteView[]>([{ name: 'tab', tab: 'home' }]);
@@ -529,6 +578,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   draftsRef.current = drafts;
   const creativesRef = useRef<CreativeItem[]>(creatives);
   creativesRef.current = creatives;
+  const challengesRef = useRef<Challenge[]>(challenges);
+  challengesRef.current = challenges;
+  const seasonalDishesRef = useRef<SeasonalDish[]>(seasonalDishes);
+  seasonalDishesRef.current = seasonalDishes;
+  const restaurantsRef = useRef<RestaurantSpot[]>(restaurants);
+  restaurantsRef.current = restaurants;
+  const notificationsRef = useRef<NotificationItem[]>(notifications);
+  notificationsRef.current = notifications;
+
+  // 按同步切片维护修改代次与在途写操作计数：防止 8s 轮询或切屏同步覆盖本地尚未完成的乐观修改
+  const syncSliceEpochRef = useRef<Record<SyncSliceKey, number>>(createSyncCounterMap());
+  const syncSliceInFlightRef = useRef<Record<SyncSliceKey, number>>(createSyncCounterMap());
+  const beginSliceMutation = useCallback((...keys: SyncSliceKey[]) => {
+    for (const k of keys) {
+      syncSliceEpochRef.current[k] += 1;
+      syncSliceInFlightRef.current[k] += 1;
+    }
+  }, []);
+  const endSliceMutation = useCallback((...keys: SyncSliceKey[]) => {
+    for (const k of keys) {
+      syncSliceInFlightRef.current[k] = Math.max(0, syncSliceInFlightRef.current[k] - 1);
+    }
+  }, []);
 
   // 按资源串行队列（解决全量 PUT 并发乱序覆盖问题）
   const serialQueuesRef = useRef<Record<string, Promise<unknown>>>({});
@@ -594,12 +666,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSavedMealPlanRecords({});
     savedMealPlanRecordsRef.current = {};
     setChallenges(INITIAL_CHALLENGES);
+    challengesRef.current = INITIAL_CHALLENGES;
     setCreatives(INITIAL_CREATIVES);
+    creativesRef.current = INITIAL_CREATIVES;
     setSeasonalDishes(INITIAL_SEASONAL_DISHES);
+    seasonalDishesRef.current = INITIAL_SEASONAL_DISHES;
     setRestaurants(INITIAL_RESTAURANTS);
+    restaurantsRef.current = INITIAL_RESTAURANTS;
     setPosts([]);
     postsRef.current = [];
     setNotifications([]);
+    notificationsRef.current = [];
     setDmThreads([]);
     dmThreadsRef.current = [];
     setActiveDmPeer(null);
@@ -626,6 +703,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     serialQueuesRef.current = {};
     serialVersionRef.current = {};
     pendingCreatesRef.current.clear();
+    syncSliceEpochRef.current = createSyncCounterMap();
+    syncSliceInFlightRef.current = createSyncCounterMap();
   }, []);
 
   const applyHydratedState = useCallback((next: HydratedAppState) => {
@@ -660,16 +739,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSavedMealPlanRecords(nextSavedPlans);
     savedMealPlanRecordsRef.current = nextSavedPlans;
 
-    setChallenges(next.challenges ?? INITIAL_CHALLENGES);
-    setCreatives(next.creatives ?? INITIAL_CREATIVES);
-    setSeasonalDishes(next.seasonalDishes ?? INITIAL_SEASONAL_DISHES);
-    setRestaurants(next.restaurants ?? INITIAL_RESTAURANTS);
+    const nextChallenges = next.challenges ?? INITIAL_CHALLENGES;
+    setChallenges(nextChallenges);
+    challengesRef.current = nextChallenges;
+
+    const nextCreatives = next.creatives ?? INITIAL_CREATIVES;
+    setCreatives(nextCreatives);
+    creativesRef.current = nextCreatives;
+
+    const nextSeasonal = next.seasonalDishes ?? INITIAL_SEASONAL_DISHES;
+    setSeasonalDishes(nextSeasonal);
+    seasonalDishesRef.current = nextSeasonal;
+
+    const nextRestaurants = next.restaurants ?? INITIAL_RESTAURANTS;
+    setRestaurants(nextRestaurants);
+    restaurantsRef.current = nextRestaurants;
 
     const nextPosts = next.posts ?? [];
     setPosts(nextPosts);
     postsRef.current = nextPosts;
 
-    setNotifications(next.notifications ?? []);
+    const nextNotifications = next.notifications ?? [];
+    setNotifications(nextNotifications);
+    notificationsRef.current = nextNotifications;
 
     // 不再在服务端返回空数组时误回退 INITIAL_DM_THREADS
     const nextDmThreads = Array.isArray(next.dmThreads) ? next.dmThreads : [];
@@ -744,7 +836,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // 注册全局 401 自动登出回调（彻底清理全部内存态）
+  // 注册全局 401 自动登出与 403 封禁自动登出回调（彻底清理全部内存态）
   useEffect(() => {
     setUnauthorizedHandler(() => {
       if (authUserRef.current) {
@@ -755,7 +847,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('登录凭证已失效，请重新登录', 'warning');
       }
     });
-    return () => setUnauthorizedHandler(null);
+    setAccountBannedHandler((reason) => {
+      sessionGenRef.current += 1;
+      const msg = reason || '该账号已被封禁，请联系管理员';
+      setAuthUser(null);
+      setBootstrapError(null);
+      setAuthNotice(msg);
+      resetAllUserState();
+      showToast(msg, 'warning');
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+      setAccountBannedHandler(null);
+    };
   }, [resetAllUserState, showToast]);
 
   const retryBootstrap = useCallback(() => {
@@ -789,11 +893,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch((err) => {
         if (cancelled || gen !== sessionGenRef.current) return;
-        // 仅 401 才销毁本地 JWT；网络异常/5xx 保留凭证并允许用户重试
-        if (err instanceof ApiError && err.status === 401) {
+        // 401 失效或 403 账号封禁销毁本地 JWT 并返回登录页；网络异常/5xx 保留凭证并允许用户重试
+        if (
+          err instanceof ApiError &&
+          (err.status === 401 || (err.status === 403 && err.code === 'ACCOUNT_BANNED'))
+        ) {
           clearAuthToken();
           setAuthUser(null);
           resetAllUserState();
+          if (err.status === 403 && err.code === 'ACCOUNT_BANNED') {
+            setAuthNotice(err.message || '该账号已被封禁，请联系管理员');
+          }
           return;
         }
         setBootstrapError(
@@ -819,29 +929,90 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     lastSyncAtRef.current = now;
     syncInFlightRef.current = true;
     const gen = sessionGenRef.current;
+    const startEpochs = { ...syncSliceEpochRef.current };
+    const canApply = (key: SyncSliceKey) =>
+      syncSliceInFlightRef.current[key] === 0 &&
+      syncSliceEpochRef.current[key] === startEpochs[key];
+
     try {
       const next = await apiClient.getSyncState();
       if (gen !== sessionGenRef.current || pendingCreatesRef.current.size > 0) return;
-      setChallenges(next.challenges);
-      setCreatives(next.creatives);
-      creativesRef.current = next.creatives;
-      setSeasonalDishes(next.seasonalDishes);
-      setRestaurants(next.restaurants);
-      setPosts(next.posts);
-      postsRef.current = next.posts;
-      setNotifications(next.notifications);
-      setDrafts(next.drafts);
-      draftsRef.current = next.drafts;
-      setFavorites(next.favorites);
-      favoritesRef.current = next.favorites;
-      setLikes(next.likes);
-      likesRef.current = next.likes;
-      setLikedSeasonalIds(next.likedSeasonalIds);
-      likedSeasonalIdsRef.current = next.likedSeasonalIds;
-      setLikedCreativeIds(next.likedCreativeIds);
-      likedCreativeIdsRef.current = next.likedCreativeIds;
+
+      if (canApply('challenges') && !isSliceEqual(challengesRef.current, next.challenges)) {
+        challengesRef.current = next.challenges;
+        setChallenges(next.challenges);
+      }
+      if (canApply('creatives') && !isSliceEqual(creativesRef.current, next.creatives)) {
+        creativesRef.current = next.creatives;
+        setCreatives(next.creatives);
+      }
+      if (
+        canApply('seasonalDishes') &&
+        !isSliceEqual(seasonalDishesRef.current, next.seasonalDishes)
+      ) {
+        seasonalDishesRef.current = next.seasonalDishes;
+        setSeasonalDishes(next.seasonalDishes);
+      }
+      if (canApply('restaurants') && !isSliceEqual(restaurantsRef.current, next.restaurants)) {
+        restaurantsRef.current = next.restaurants;
+        setRestaurants(next.restaurants);
+      }
+      if (canApply('posts') && !isSliceEqual(postsRef.current, next.posts)) {
+        postsRef.current = next.posts;
+        setPosts(next.posts);
+      }
+      if (
+        canApply('notifications') &&
+        !isSliceEqual(notificationsRef.current, next.notifications)
+      ) {
+        notificationsRef.current = next.notifications;
+        setNotifications(next.notifications);
+      }
+      if (Array.isArray(next.dmThreads) && canApply('dmThreads')) {
+        const activePeer = activeDmPeerRef.current;
+        const serverNames = new Set(next.dmThreads.map((t) => t.peerName));
+        const preserved = activePeer
+          ? dmThreadsRef.current.find(
+              (t) =>
+                t.peerName === activePeer &&
+                t.messages.length === 0 &&
+                !serverNames.has(t.peerName)
+            )
+          : undefined;
+        const mergedDmThreads = preserved ? [preserved, ...next.dmThreads] : next.dmThreads;
+        if (!isSliceEqual(dmThreadsRef.current, mergedDmThreads)) {
+          dmThreadsRef.current = mergedDmThreads;
+          setDmThreads(mergedDmThreads);
+        }
+      }
+      if (canApply('drafts') && !isSliceEqual(draftsRef.current, next.drafts)) {
+        draftsRef.current = next.drafts;
+        setDrafts(next.drafts);
+      }
+      if (canApply('favorites') && !isSliceEqual(favoritesRef.current, next.favorites)) {
+        favoritesRef.current = next.favorites;
+        setFavorites(next.favorites);
+      }
+      if (canApply('likes') && !isSliceEqual(likesRef.current, next.likes)) {
+        likesRef.current = next.likes;
+        setLikes(next.likes);
+      }
+      if (
+        canApply('likedSeasonalIds') &&
+        !isSliceEqual(likedSeasonalIdsRef.current, next.likedSeasonalIds)
+      ) {
+        likedSeasonalIdsRef.current = next.likedSeasonalIds;
+        setLikedSeasonalIds(next.likedSeasonalIds);
+      }
+      if (
+        canApply('likedCreativeIds') &&
+        !isSliceEqual(likedCreativeIdsRef.current, next.likedCreativeIds)
+      ) {
+        likedCreativeIdsRef.current = next.likedCreativeIds;
+        setLikedCreativeIds(next.likedCreativeIds);
+      }
     } catch {
-      // 401 已由全局拦截器处理；其余瞬时网络错误静默跳过，下次自动重试
+      // 401 与 403 ACCOUNT_BANNED 已由全局拦截器处理；其余瞬时网络错误静默跳过，下次自动重试
     } finally {
       syncInFlightRef.current = false;
     }
@@ -871,6 +1042,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (token: string, user: AuthUser, state: HydratedAppState, toastText: string) => {
       sessionGenRef.current += 1;
       resetAllUserState();
+      setAuthNotice(null);
       setAuthToken(token);
       setAuthUser(user);
       applyHydratedState(state);
@@ -906,6 +1078,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearAuthToken();
     setAuthUser(null);
     setBootstrapError(null);
+    setAuthNotice(null);
     resetAllUserState();
     showToast('已退出登录', 'info');
   }, [resetAllUserState, showToast]);
@@ -1656,7 +1829,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         tag: '我发起的',
         endDate: '30天后截止',
       };
-      setChallenges((prev) => [created, ...prev]);
+      beginSliceMutation('challenges');
+      setChallenges((prev) => {
+        const next = [created, ...prev];
+        challengesRef.current = next;
+        return next;
+      });
       let resolveCreate!: (realId: string | null) => void;
       const createPromise = new Promise<string | null>((resolve) => {
         resolveCreate = resolve;
@@ -1667,19 +1845,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const resolved = res.challenge ?? created;
         resolveCreate(resolved.id);
         if (gen !== sessionGenRef.current) return resolved;
-        setChallenges((prev) => prev.map((c) => (c.id === tempId ? resolved : c)));
+        setChallenges((prev) => {
+          const next = prev.map((c) => (c.id === tempId ? resolved : c));
+          challengesRef.current = next;
+          return next;
+        });
         showToast('挑战发布成功，快邀请饭搭子来玩吧！', 'success');
         return resolved;
       } catch (err) {
         resolveCreate(null);
         if (gen === sessionGenRef.current) {
-          setChallenges((prev) => prev.filter((c) => c.id !== tempId));
+          setChallenges((prev) => {
+            const next = prev.filter((c) => c.id !== tempId);
+            challengesRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '发布挑战失败，请稍后重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('challenges');
       }
     },
-    [registerPendingCreate, showToast]
+    [beginSliceMutation, endSliceMutation, registerPendingCreate, showToast]
   );
 
   const unlockCreative = useCallback(
@@ -1691,81 +1879,143 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('该配方已解锁，可直接学习', 'info');
         return;
       }
-      setCreatives((prev) =>
-        prev.map((item) =>
+      beginSliceMutation('creatives');
+      setCreatives((prev) => {
+        const next = prev.map((item) =>
           item.id === id ? { ...item, unlocked: true, learners: item.learners + 1 } : item
-        )
-      );
-      const { resolvedId, wasPending } = await resolvePendingId(id);
-      if (gen !== sessionGenRef.current) return;
-      if (wasPending && !resolvedId) return;
-      const targetId = resolvedId ?? id;
+        );
+        creativesRef.current = next;
+        return next;
+      });
       try {
+        const { resolvedId, wasPending } = await resolvePendingId(id);
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolvedId) return;
+        const targetId = resolvedId ?? id;
         const res = await apiClient.unlockCreative(targetId);
         if (gen !== sessionGenRef.current) return;
         if (res.creative) {
-          setCreatives((prev) =>
-            prev.map((item) =>
-              item.id === targetId || item.id === id ? res.creative! : item
-            )
-          );
+          setCreatives((prev) => {
+            const next = prev.map((item) =>
+              item.id === targetId || item.id === id
+                ? { ...item, ...res.creative!, coverUrl: res.creative!.coverUrl ?? item.coverUrl }
+                : item
+            );
+            creativesRef.current = next;
+            return next;
+          });
         }
         showToast('已解锁该创意配方，立即开练！', 'success');
       } catch (err) {
         if (gen === sessionGenRef.current) {
-          setCreatives((prev) =>
-            prev.map((item) =>
-              item.id === targetId || item.id === id
+          setCreatives((prev) => {
+            const next = prev.map((item) =>
+              item.id === id
                 ? { ...item, unlocked: false, learners: Math.max(0, item.learners - 1) }
                 : item
-            )
-          );
+            );
+            creativesRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '解锁创意配方失败，请重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('creatives');
       }
     },
-    [resolvePendingId, showToast]
+    [beginSliceMutation, endSliceMutation, resolvePendingId, showToast]
   );
 
   const toggleCreativeLike = useCallback(
     async (id: string) => {
       const gen = sessionGenRef.current;
-      const prevIds = likedCreativeIdsRef.current;
-      const wasLiked = prevIds.includes(id);
-      const nextIds = wasLiked ? prevIds.filter((x) => x !== id) : [...prevIds, id];
+      let targetId = id;
+      if (pendingCreatesRef.current.has(id)) {
+        const { resolvedId, wasPending } = await resolvePendingId(id);
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolvedId) return;
+        targetId = resolvedId ?? id;
+      }
+      const wasLiked = likedCreativeIdsRef.current.includes(targetId);
       const delta = wasLiked ? -1 : 1;
+      const opVersion = bumpSerialVersion('creativeLikes');
+      beginSliceMutation('creatives', 'likedCreativeIds');
 
-      setLikedCreativeIds(nextIds);
-      likedCreativeIdsRef.current = nextIds;
-      setCreatives((prev) =>
-        prev.map((item) =>
-          item.id === id ? { ...item, likes: Math.max(0, item.likes + delta) } : item
-        )
-      );
+      setLikedCreativeIds((prev) => {
+        const next = wasLiked
+          ? prev.filter((x) => x !== targetId)
+          : prev.includes(targetId)
+            ? prev
+            : [targetId, ...prev];
+        likedCreativeIdsRef.current = next;
+        return next;
+      });
+      setCreatives((prev) => {
+        const next = prev.map((item) =>
+          item.id === targetId ? { ...item, likes: Math.max(0, item.likes + delta) } : item
+        );
+        creativesRef.current = next;
+        return next;
+      });
 
       try {
-        const res = await apiClient.toggleCreativeLike(id);
-        if (gen !== sessionGenRef.current) return;
-        setLikedCreativeIds(res.likedCreativeIds);
-        likedCreativeIdsRef.current = res.likedCreativeIds;
-        setCreatives((prev) =>
-          prev.map((item) => (item.id === id ? { ...item, likes: res.likes } : item))
-        );
+        await enqueueSerial('creativeLikes', async () => {
+          if (gen !== sessionGenRef.current) return;
+          const res = await apiClient.toggleCreativeLike(targetId);
+          if (
+            gen !== sessionGenRef.current ||
+            (serialVersionRef.current['creativeLikes'] ?? 0) !== opVersion
+          ) {
+            return;
+          }
+          if (Array.isArray(res.likedCreativeIds)) {
+            likedCreativeIdsRef.current = res.likedCreativeIds;
+            setLikedCreativeIds(res.likedCreativeIds);
+          }
+          if (typeof res.likes === 'number') {
+            setCreatives((prev) => {
+              const next = prev.map((item) =>
+                item.id === targetId ? { ...item, likes: res.likes } : item
+              );
+              creativesRef.current = next;
+              return next;
+            });
+          }
+        });
       } catch (err) {
         if (gen === sessionGenRef.current) {
-          setLikedCreativeIds(prevIds);
-          likedCreativeIdsRef.current = prevIds;
-          setCreatives((prev) =>
-            prev.map((item) =>
-              item.id === id ? { ...item, likes: Math.max(0, item.likes - delta) } : item
-            )
-          );
+          bumpSerialVersion('creativeLikes');
+          setLikedCreativeIds((prev) => {
+            const next = wasLiked
+              ? prev.includes(targetId)
+                ? prev
+                : [targetId, ...prev]
+              : prev.filter((x) => x !== targetId);
+            likedCreativeIdsRef.current = next;
+            return next;
+          });
+          setCreatives((prev) => {
+            const next = prev.map((item) =>
+              item.id === targetId ? { ...item, likes: Math.max(0, item.likes - delta) } : item
+            );
+            creativesRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '点赞同步失败，请重试'), 'warning');
         }
+      } finally {
+        endSliceMutation('creatives', 'likedCreativeIds');
       }
     },
-    [showToast]
+    [
+      beginSliceMutation,
+      bumpSerialVersion,
+      endSliceMutation,
+      enqueueSerial,
+      resolvePendingId,
+      showToast,
+    ]
   );
 
   const addCreative = useCallback(
@@ -1798,7 +2048,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         learners: 1,
         unlocked: true,
       };
-      setCreatives((prev) => [created, ...prev]);
+      beginSliceMutation('creatives', 'likedCreativeIds');
+      setCreatives((prev) => {
+        const next = [created, ...prev];
+        creativesRef.current = next;
+        return next;
+      });
+      setLikedCreativeIds((prev) => {
+        const next = prev.includes(tempId) ? prev : [tempId, ...prev];
+        likedCreativeIdsRef.current = next;
+        return next;
+      });
       let resolveCreate!: (realId: string | null) => void;
       const createPromise = new Promise<string | null>((resolve) => {
         resolveCreate = resolve;
@@ -1809,19 +2069,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const resolved = res.creative ?? created;
         resolveCreate(resolved.id);
         if (gen !== sessionGenRef.current) return resolved;
-        setCreatives((prev) => prev.map((c) => (c.id === tempId ? resolved : c)));
+        setCreatives((prev) => {
+          const next = prev.map((c) => (c.id === tempId ? resolved : c));
+          creativesRef.current = next;
+          return next;
+        });
+        setLikedCreativeIds((prev) => {
+          const replaced = prev.map((x) => (x === tempId ? resolved.id : x));
+          const next = replaced.includes(resolved.id) ? replaced : [resolved.id, ...replaced];
+          likedCreativeIdsRef.current = next;
+          return next;
+        });
         showToast('自创作品已发布到创意广场！', 'success');
         return resolved;
       } catch (err) {
         resolveCreate(null);
         if (gen === sessionGenRef.current) {
-          setCreatives((prev) => prev.filter((c) => c.id !== tempId));
+          setCreatives((prev) => {
+            const next = prev.filter((c) => c.id !== tempId);
+            creativesRef.current = next;
+            return next;
+          });
+          setLikedCreativeIds((prev) => {
+            const next = prev.filter((x) => x !== tempId);
+            likedCreativeIdsRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '发布创意作品失败，请重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('creatives', 'likedCreativeIds');
       }
     },
-    [registerPendingCreate, showToast]
+    [beginSliceMutation, endSliceMutation, registerPendingCreate, showToast]
   );
 
   const addSeasonalDish = useCallback(
@@ -1838,7 +2119,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         likes: 1,
         comments: [],
       };
-      setSeasonalDishes((prev) => [created, ...prev]);
+      beginSliceMutation('seasonalDishes');
+      setSeasonalDishes((prev) => {
+        const next = [created, ...prev];
+        seasonalDishesRef.current = next;
+        return next;
+      });
       let resolveCreate!: (realId: string | null) => void;
       const createPromise = new Promise<string | null>((resolve) => {
         resolveCreate = resolve;
@@ -1849,8 +2135,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const resolved = res.dish ?? created;
         resolveCreate(resolved.id);
         if (gen !== sessionGenRef.current) return resolved;
-        setSeasonalDishes((prev) =>
-          prev.map((d) => {
+        setSeasonalDishes((prev) => {
+          const next = prev.map((d) => {
             if (d.id !== tempId) return d;
             // 保留创建在途期间本地新增的风评，避免被服务端空评论列表覆盖
             const serverComments = resolved.comments ?? [];
@@ -1865,20 +2151,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   ]
                 : serverComments;
             return { ...resolved, comments: mergedComments };
-          })
-        );
+          });
+          seasonalDishesRef.current = next;
+          return next;
+        });
         showToast(`已推荐时令美食「${resolved.name}」！`, 'success');
         return resolved;
       } catch (err) {
         resolveCreate(null);
         if (gen === sessionGenRef.current) {
-          setSeasonalDishes((prev) => prev.filter((d) => d.id !== tempId));
+          setSeasonalDishes((prev) => {
+            const next = prev.filter((d) => d.id !== tempId);
+            seasonalDishesRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, `推荐时令美食「${created.name}」失败`), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('seasonalDishes');
       }
     },
-    [registerPendingCreate, showToast]
+    [beginSliceMutation, endSliceMutation, registerPendingCreate, showToast]
   );
 
   const addSeasonalDishComment = useCallback(
@@ -1887,8 +2181,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!clean) return;
       const gen = sessionGenRef.current;
       const tempId = makeClientId('sc');
-      setSeasonalDishes((prev) =>
-        prev.map((dish) =>
+      beginSliceMutation('seasonalDishes');
+      setSeasonalDishes((prev) => {
+        const next = prev.map((dish) =>
           dish.id === dishId
             ? {
                 ...dish,
@@ -1904,18 +2199,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ],
               }
             : dish
-        )
-      );
-      const { resolvedId, wasPending } = await resolvePendingId(dishId);
-      if (gen !== sessionGenRef.current) return;
-      if (wasPending && !resolvedId) return;
-      const targetDishId = resolvedId ?? dishId;
+        );
+        seasonalDishesRef.current = next;
+        return next;
+      });
+      let targetDishId = dishId;
       try {
+        const { resolvedId, wasPending } = await resolvePendingId(dishId);
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolvedId) return;
+        targetDishId = resolvedId ?? dishId;
         const res = await apiClient.addSeasonalDishComment(targetDishId, clean);
         if (gen !== sessionGenRef.current) return;
         if (res.comment) {
-          setSeasonalDishes((prev) =>
-            prev.map((dish) =>
+          setSeasonalDishes((prev) => {
+            const next = prev.map((dish) =>
               dish.id === targetDishId || dish.id === dishId
                 ? {
                     ...dish,
@@ -1924,28 +2222,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     ),
                   }
                 : dish
-            )
-          );
+            );
+            seasonalDishesRef.current = next;
+            return next;
+          });
         }
         showToast('风评已发布', 'success');
       } catch (err) {
         if (gen === sessionGenRef.current) {
-          setSeasonalDishes((prev) =>
-            prev.map((dish) =>
+          setSeasonalDishes((prev) => {
+            const next = prev.map((dish) =>
               dish.id === targetDishId || dish.id === dishId
                 ? {
                     ...dish,
                     comments: (dish.comments ?? []).filter((c) => c.id !== tempId),
                   }
                 : dish
-            )
-          );
+            );
+            seasonalDishesRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '风评发布失败，请重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('seasonalDishes');
       }
     },
-    [resolvePendingId, showToast]
+    [beginSliceMutation, endSliceMutation, resolvePendingId, showToast]
   );
 
   const isSeasonalDishLiked = useCallback(
@@ -1965,18 +2269,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const exists = likedSeasonalIdsRef.current.includes(targetDishId);
       const opVersion = bumpSerialVersion('seasonalLikes');
+      beginSliceMutation('seasonalDishes', 'likedSeasonalIds');
       setLikedSeasonalIds((prev) => {
         const next = exists ? prev.filter((id) => id !== targetDishId) : [targetDishId, ...prev];
         likedSeasonalIdsRef.current = next;
         return next;
       });
-      setSeasonalDishes((prev) =>
-        prev.map((dish) =>
+      setSeasonalDishes((prev) => {
+        const next = prev.map((dish) =>
           dish.id === targetDishId
             ? { ...dish, likes: Math.max(0, dish.likes + (exists ? -1 : 1)) }
             : dish
-        )
-      );
+        );
+        seasonalDishesRef.current = next;
+        return next;
+      });
       try {
         await enqueueSerial('seasonalLikes', async () => {
           if (gen !== sessionGenRef.current) return;
@@ -2008,11 +2315,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           }
           if (typeof res.likesCount === 'number') {
-            setSeasonalDishes((prev) =>
-              prev.map((dish) =>
+            setSeasonalDishes((prev) => {
+              const next = prev.map((dish) =>
                 dish.id === targetDishId ? { ...dish, likes: res.likesCount! } : dish
-              )
-            );
+              );
+              seasonalDishesRef.current = next;
+              return next;
+            });
           }
         });
       } catch (err) {
@@ -2027,19 +2336,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             likedSeasonalIdsRef.current = next;
             return next;
           });
-          setSeasonalDishes((prev) =>
-            prev.map((dish) =>
+          setSeasonalDishes((prev) => {
+            const next = prev.map((dish) =>
               dish.id === targetDishId
                 ? { ...dish, likes: Math.max(0, dish.likes + (exists ? 1 : -1)) }
                 : dish
-            )
-          );
+            );
+            seasonalDishesRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '时令点赞同步失败，请稍后重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('seasonalDishes', 'likedSeasonalIds');
       }
     },
-    [bumpSerialVersion, enqueueSerial, resolvePendingId, showToast]
+    [
+      beginSliceMutation,
+      bumpSerialVersion,
+      endSliceMutation,
+      enqueueSerial,
+      resolvePendingId,
+      showToast,
+    ]
   );
 
   const addRestaurant = useCallback(
@@ -2047,23 +2367,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const gen = sessionGenRef.current;
       const tempId = makeClientId('rest');
       const created: RestaurantSpot = { ...data, id: tempId };
-      setRestaurants((prev) => [created, ...prev]);
+      beginSliceMutation('restaurants');
+      setRestaurants((prev) => {
+        const next = [created, ...prev];
+        restaurantsRef.current = next;
+        return next;
+      });
       try {
         const res = await apiClient.addRestaurant(created);
         if (gen !== sessionGenRef.current) return res.restaurant ?? created;
         const resolved = res.restaurant ?? created;
-        setRestaurants((prev) => prev.map((r) => (r.id === tempId ? resolved : r)));
+        setRestaurants((prev) => {
+          const next = prev.map((r) => (r.id === tempId ? resolved : r));
+          restaurantsRef.current = next;
+          return next;
+        });
         showToast('感谢分享！你的宝藏店铺已收录', 'success');
         return resolved;
       } catch (err) {
         if (gen === sessionGenRef.current) {
-          setRestaurants((prev) => prev.filter((r) => r.id !== tempId));
+          setRestaurants((prev) => {
+            const next = prev.filter((r) => r.id !== tempId);
+            restaurantsRef.current = next;
+            return next;
+          });
           showToast(getApiErrorMessage(err, '推荐店铺保存失败，请重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('restaurants');
       }
     },
-    [showToast]
+    [beginSliceMutation, endSliceMutation, showToast]
   );
 
   const addPost = useCallback(
@@ -2105,24 +2440,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isPrivate: resolvedIsPrivate,
       };
 
-      let incrementedChallengeId: string | null = null;
+      const targetChallenge = data.challengeId
+        ? challengesRef.current.find((ch) => ch.id === data.challengeId)
+        : undefined;
+      const incrementedChallengeId =
+        targetChallenge && !targetChallenge.joined && !resolvedIsPrivate
+          ? targetChallenge.id
+          : null;
+
+      beginSliceMutation('posts', ...(incrementedChallengeId ? (['challenges'] as const) : []));
       setPosts((prev) => {
         const next = [created, ...prev];
         postsRef.current = next;
         return next;
       });
-      if (data.challengeId) {
-        setChallenges((prev) =>
-          prev.map((ch) => {
-            if (ch.id !== data.challengeId) return ch;
-            if (!ch.joined) incrementedChallengeId = ch.id;
-            return {
-              ...ch,
-              joined: true,
-              participants: ch.joined ? ch.participants : ch.participants + 1,
-            };
-          })
-        );
+      if (incrementedChallengeId) {
+        setChallenges((prev) => {
+          const next = prev.map((ch) =>
+            ch.id === incrementedChallengeId
+              ? {
+                  ...ch,
+                  joined: true,
+                  participants: ch.joined ? ch.participants : ch.participants + 1,
+                }
+              : ch
+          );
+          challengesRef.current = next;
+          return next;
+        });
       }
 
       let resolveCreate!: (realId: string | null) => void;
@@ -2166,8 +2511,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const modStatus = resolved.moderationStatus ?? 'approved';
         if (modStatus !== 'approved' && incrementedChallengeId) {
           const rollbackId = incrementedChallengeId;
-          setChallenges((prev) =>
-            prev.map((ch) =>
+          setChallenges((prev) => {
+            const next = prev.map((ch) =>
               ch.id === rollbackId
                 ? {
                     ...ch,
@@ -2175,8 +2520,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     participants: Math.max(0, ch.participants - 1),
                   }
                 : ch
-            )
-          );
+            );
+            challengesRef.current = next;
+            return next;
+          });
         }
         if (modStatus === 'pending') {
           showToast(
@@ -2204,8 +2551,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           if (incrementedChallengeId) {
             const rollbackId = incrementedChallengeId;
-            setChallenges((prev) =>
-              prev.map((ch) =>
+            setChallenges((prev) => {
+              const next = prev.map((ch) =>
                 ch.id === rollbackId
                   ? {
                       ...ch,
@@ -2213,15 +2560,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                       participants: Math.max(0, ch.participants - 1),
                     }
                   : ch
-              )
-            );
+              );
+              challengesRef.current = next;
+              return next;
+            });
           }
           showToast(getApiErrorMessage(err, '作品发布失败，请稍后重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('posts', ...(incrementedChallengeId ? (['challenges'] as const) : []));
       }
     },
-    [registerPendingCreate, showToast]
+    [beginSliceMutation, endSliceMutation, registerPendingCreate, showToast]
   );
 
   const addPostComment = useCallback(
@@ -2230,6 +2581,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!clean) return;
       const gen = sessionGenRef.current;
       const tempId = makeClientId('cmt');
+      beginSliceMutation('posts');
       setPosts((prev) => {
         const next = prev.map((post) =>
           post.id === postId
@@ -2251,11 +2603,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         postsRef.current = next;
         return next;
       });
-      const { resolvedId, wasPending } = await resolvePendingId(postId);
-      if (gen !== sessionGenRef.current) return;
-      if (wasPending && !resolvedId) return;
-      const targetPostId = resolvedId ?? postId;
+      let targetPostId = postId;
       try {
+        const { resolvedId, wasPending } = await resolvePendingId(postId);
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolvedId) return;
+        targetPostId = resolvedId ?? postId;
         const res = await apiClient.addPostComment(targetPostId, clean);
         if (gen !== sessionGenRef.current) return;
         if (res.comment) {
@@ -2300,9 +2653,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '评论发送失败，请重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('posts');
       }
     },
-    [resolvePendingId, showToast]
+    [beginSliceMutation, endSliceMutation, resolvePendingId, showToast]
   );
 
   const togglePostVisibility = useCallback(
@@ -2313,32 +2668,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const prevPrivate = Boolean(target.isPrivate);
       const nextPrivate = !prevPrivate;
 
+      beginSliceMutation('posts');
       setPosts((prev) => {
         const next = prev.map((p) => (p.id === postId ? { ...p, isPrivate: nextPrivate } : p));
         postsRef.current = next;
         return next;
       });
 
-      const { resolvedId, wasPending } = await resolvePendingId(postId);
-      if (gen !== sessionGenRef.current) return;
-      if (wasPending && !resolvedId) return;
-      const targetPostId = resolvedId ?? postId;
-
+      let targetPostId = postId;
+      let queueKey = `post-vis:${postId}`;
+      let opVersion = 0;
       try {
-        const res = await apiClient.updatePostVisibility(targetPostId, nextPrivate);
+        const { resolvedId, wasPending } = await resolvePendingId(postId);
         if (gen !== sessionGenRef.current) return;
-        if (res.post) {
+        if (wasPending && !resolvedId) return;
+        targetPostId = resolvedId ?? postId;
+        queueKey = `post-vis:${targetPostId}`;
+        opVersion = bumpSerialVersion(queueKey);
+
+        await enqueueSerial(queueKey, async () => {
+          if (gen !== sessionGenRef.current) return;
+          const res = await apiClient.updatePostVisibility(targetPostId, nextPrivate);
+          if (
+            gen !== sessionGenRef.current ||
+            (serialVersionRef.current[queueKey] ?? 0) !== opVersion
+          ) {
+            return;
+          }
+          const finalPrivate = res.post ? Boolean(res.post.isPrivate) : nextPrivate;
           setPosts((prev) => {
             const next = prev.map((p) =>
-              p.id === targetPostId || p.id === postId ? res.post! : p
+              p.id === targetPostId || p.id === postId ? { ...p, isPrivate: finalPrivate } : p
             );
             postsRef.current = next;
             return next;
           });
-        }
-        showToast(nextPrivate ? '作品已设为仅自己可见' : '作品已恢复为公开可见', 'info');
+          showToast(finalPrivate ? '作品已设为仅自己可见' : '作品已恢复为公开可见', 'info');
+        });
       } catch (err) {
-        if (gen === sessionGenRef.current) {
+        if (
+          gen === sessionGenRef.current &&
+          (opVersion === 0 || (serialVersionRef.current[queueKey] ?? 0) === opVersion)
+        ) {
+          bumpSerialVersion(queueKey);
           setPosts((prev) => {
             const next = prev.map((p) =>
               p.id === targetPostId || p.id === postId ? { ...p, isPrivate: prevPrivate } : p
@@ -2348,9 +2720,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           showToast(getApiErrorMessage(err, '更新作品可见性失败，请重试'), 'warning');
         }
+      } finally {
+        endSliceMutation('posts');
       }
     },
-    [resolvePendingId, showToast]
+    [
+      beginSliceMutation,
+      bumpSerialVersion,
+      endSliceMutation,
+      enqueueSerial,
+      resolvePendingId,
+      showToast,
+    ]
   );
 
   const deletePost = useCallback(
@@ -2361,6 +2742,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const wasFavorited = favoritesRef.current.notes.includes(postId);
       const wasLiked = likesRef.current.notes.includes(postId);
 
+      beginSliceMutation('posts', 'favorites', 'likes');
       setPosts((prev) => {
         const next = prev.filter((p) => p.id !== postId);
         postsRef.current = next;
@@ -2381,12 +2763,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
 
-      const { resolvedId, wasPending } = await resolvePendingId(postId);
-      if (gen !== sessionGenRef.current) return;
-      if (wasPending && !resolvedId) return;
-      const targetPostId = resolvedId ?? postId;
-
+      let targetPostId = postId;
+      let wasPending = false;
       try {
+        const resolved = await resolvePendingId(postId);
+        wasPending = resolved.wasPending;
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolved.resolvedId) return;
+        targetPostId = resolved.resolvedId ?? postId;
+
         await apiClient.deletePost(targetPostId);
         if (gen !== sessionGenRef.current) return;
         showToast('已删除该作品', 'info');
@@ -2427,9 +2812,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '删除帖子失败，已恢复'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('posts', 'favorites', 'likes');
       }
     },
-    [resolvePendingId, showToast]
+    [beginSliceMutation, endSliceMutation, resolvePendingId, showToast]
   );
 
   const unreadNotificationCount = useMemo(
@@ -2439,20 +2826,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const markAllNotificationsRead = useCallback(async (): Promise<void> => {
     const gen = sessionGenRef.current;
-    const prevUnreadIds = new Set(notifications.filter((n) => !n.read).map((n) => n.id));
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    const prevUnreadIds = new Set(
+      notificationsRef.current.filter((n) => !n.read).map((n) => n.id)
+    );
+    beginSliceMutation('notifications');
+    setNotifications((prev) => {
+      const next = prev.map((n) => ({ ...n, read: true }));
+      notificationsRef.current = next;
+      return next;
+    });
     try {
       await apiClient.markAllNotificationsRead();
     } catch (err) {
       if (gen === sessionGenRef.current) {
-        setNotifications((prev) =>
-          prev.map((n) => (prevUnreadIds.has(n.id) ? { ...n, read: false } : n))
-        );
+        setNotifications((prev) => {
+          const next = prev.map((n) => (prevUnreadIds.has(n.id) ? { ...n, read: false } : n));
+          notificationsRef.current = next;
+          return next;
+        });
         showToast(getApiErrorMessage(err, '标记通知已读失败，请重试'), 'warning');
       }
       throw err;
+    } finally {
+      endSliceMutation('notifications');
     }
-  }, [notifications, showToast]);
+  }, [beginSliceMutation, endSliceMutation, showToast]);
 
   const unreadDmCount = useMemo(
     () => dmThreads.reduce((sum, thread) => sum + thread.unreadCount, 0),
@@ -2513,6 +2911,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (!getAuthToken() || !prevThread || prevThread.messages.length === 0) return;
 
+      beginSliceMutation('dmThreads');
       try {
         const res = await apiClient.markDirectMessageRead(cleanPeer);
         if (gen !== sessionGenRef.current) return;
@@ -2542,9 +2941,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           showToast(getApiErrorMessage(err, '标记私信已读失败，请重试'), 'warning');
         }
+      } finally {
+        endSliceMutation('dmThreads');
       }
     },
-    [showToast]
+    [beginSliceMutation, endSliceMutation, showToast]
   );
 
   const sendDirectMessage = useCallback(
@@ -2573,6 +2974,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         read: true,
       };
 
+      beginSliceMutation('dmThreads');
       setDmThreads((prev) => {
         const hit = prev.find((t) => t.peerName === cleanPeer);
         const next = hit
@@ -2638,9 +3040,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '私信发送失败，请检查网络后重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('dmThreads');
       }
     },
-    [showToast]
+    [beginSliceMutation, endSliceMutation, showToast]
   );
 
   const openDmWith = useCallback(
@@ -2915,6 +3319,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: tempId,
         savedAt: '刚刚',
       };
+      beginSliceMutation('drafts');
       setDrafts((prev) => {
         const next = [draft, ...prev];
         draftsRef.current = next;
@@ -2948,9 +3353,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '保存草稿失败，请重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('drafts');
       }
     },
-    [registerPendingCreate, showToast]
+    [beginSliceMutation, endSliceMutation, registerPendingCreate, showToast]
   );
 
   const deleteDraft = useCallback(
@@ -2958,16 +3365,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const gen = sessionGenRef.current;
       const prevIdx = draftsRef.current.findIndex((d) => d.id === id);
       const removed = prevIdx >= 0 ? draftsRef.current[prevIdx] : null;
+      beginSliceMutation('drafts');
       setDrafts((prev) => {
         const next = prev.filter((d) => d.id !== id);
         draftsRef.current = next;
         return next;
       });
-      const { resolvedId, wasPending } = await resolvePendingId(id);
-      if (gen !== sessionGenRef.current) return;
-      if (wasPending && !resolvedId) return;
-      const targetId = resolvedId ?? id;
+      let targetId = id;
+      let wasPending = false;
       try {
+        const resolved = await resolvePendingId(id);
+        wasPending = resolved.wasPending;
+        if (gen !== sessionGenRef.current) return;
+        if (wasPending && !resolved.resolvedId) return;
+        targetId = resolved.resolvedId ?? id;
+
         await apiClient.deleteDraft(targetId);
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
@@ -2985,9 +3397,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '删除草稿失败，已恢复'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('drafts');
       }
     },
-    [resolvePendingId, showToast]
+    [beginSliceMutation, endSliceMutation, resolvePendingId, showToast]
   );
 
   const isFavorited = useCallback(
@@ -3012,6 +3426,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exists = favoritesRef.current[category].includes(targetId);
       const prevSavedPlan = savedMealPlanRecordsRef.current[targetId];
       const opVersion = bumpSerialVersion('favorites');
+      beginSliceMutation('favorites');
 
       setFavorites((prev) => {
         const next = {
@@ -3091,9 +3506,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(getApiErrorMessage(err, '收藏状态同步失败，已恢复'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation('favorites');
       }
     },
-    [bumpSerialVersion, enqueueSerial, resolvePendingId, showToast]
+    [
+      beginSliceMutation,
+      bumpSerialVersion,
+      endSliceMutation,
+      enqueueSerial,
+      resolvePendingId,
+      showToast,
+    ]
   );
 
   const isLiked = useCallback(
@@ -3119,6 +3543,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const prevSavedPlan = savedMealPlanRecordsRef.current[targetId];
       const delta = exists ? -1 : 1;
       const opVersion = bumpSerialVersion('likes');
+      const mutatedSlices: SyncSliceKey[] =
+        category === 'notes'
+          ? ['likes', 'posts']
+          : category === 'challenges'
+            ? ['likes', 'challenges']
+            : ['likes'];
+      beginSliceMutation(...mutatedSlices);
 
       setLikes((prev) => {
         const next = {
@@ -3160,11 +3591,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           prev.map((r) => (r.id === targetId ? { ...r, likes: Math.max(0, r.likes + delta) } : r))
         );
       } else if (category === 'challenges') {
-        setChallenges((prev) =>
-          prev.map((ch) =>
+        setChallenges((prev) => {
+          const next = prev.map((ch) =>
             ch.id === targetId ? { ...ch, likes: Math.max(0, ch.likes + delta) } : ch
-          )
-        );
+          );
+          challengesRef.current = next;
+          return next;
+        });
       }
 
       try {
@@ -3201,11 +3634,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 prev.map((r) => (r.id === targetId ? { ...r, likes: serverLikes } : r))
               );
             } else if (category === 'challenges') {
-              setChallenges((prev) =>
-                prev.map((ch) =>
+              setChallenges((prev) => {
+                const next = prev.map((ch) =>
                   ch.id === targetId ? { ...ch, likes: serverLikes } : ch
-                )
-              );
+                );
+                challengesRef.current = next;
+                return next;
+              });
             }
           }
         });
@@ -3248,18 +3683,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               )
             );
           } else if (category === 'challenges') {
-            setChallenges((prev) =>
-              prev.map((ch) =>
+            setChallenges((prev) => {
+              const next = prev.map((ch) =>
                 ch.id === targetId ? { ...ch, likes: Math.max(0, ch.likes - delta) } : ch
-              )
-            );
+              );
+              challengesRef.current = next;
+              return next;
+            });
           }
           showToast(getApiErrorMessage(err, '点赞同步失败，请稍后重试'), 'warning');
         }
         throw err;
+      } finally {
+        endSliceMutation(...mutatedSlices);
       }
     },
-    [bumpSerialVersion, enqueueSerial, resolvePendingId, showToast]
+    [
+      beginSliceMutation,
+      bumpSerialVersion,
+      endSliceMutation,
+      enqueueSerial,
+      resolvePendingId,
+      showToast,
+    ]
   );
 
   const addCheckIn = useCallback(
@@ -3503,6 +3949,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       serialQueuesRef.current = {};
       serialVersionRef.current = {};
       pendingCreatesRef.current.clear();
+      syncSliceEpochRef.current = createSyncCounterMap();
+      syncSliceInFlightRef.current = createSyncCounterMap();
+      const uid = authUserRef.current?.id?.trim();
+      if (uid) {
+        try {
+          localStorage.removeItem(`${RECENT_CITIES_KEY_PREFIX}:${uid}`);
+        } catch {
+          // 忽略存储不可用异常
+        }
+      }
       if (res.state) {
         applyHydratedState(res.state);
       }
@@ -3521,6 +3977,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       authUser,
       authLoading,
       bootstrapError,
+      authNotice,
+      clearAuthNotice,
       retryBootstrap,
       login,
       register,
@@ -3635,6 +4093,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       authUser,
       authLoading,
       bootstrapError,
+      authNotice,
+      clearAuthNotice,
       retryBootstrap,
       login,
       register,

@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Ban,
+  ExternalLink,
   KeyRound,
   Leaf,
   Loader2,
@@ -9,8 +10,9 @@ import {
   Sparkles,
   Trash2,
   Users,
+  Video,
 } from 'lucide-react';
-import { adminApi } from '../api';
+import { AdminApiError, adminApi } from '../api';
 import type { AdminCreative, AdminMember, AdminSeasonalDish } from '../types';
 
 interface GovernanceTabProps {
@@ -31,8 +33,11 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
   const [creatives, setCreatives] = useState<AdminCreative[]>([]);
   const [seasonal, setSeasonal] = useState<AdminSeasonalDish[]>([]);
   const [userSearch, setUserSearch] = useState('');
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
   const [userStatus, setUserStatus] = useState('all');
   const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [brokenMedia, setBrokenMedia] = useState<Record<string, boolean>>({});
 
   const [banModal, setBanModal] = useState<AdminMember | null>(null);
   const [banReason, setBanReason] = useState('');
@@ -40,37 +45,64 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
   const [newPassword, setNewPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const requestIdRef = useRef(0);
+  const lastRefreshTickRef = useRef(refreshTick);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedUserSearch(userSearch);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [userSearch]);
+
+  const switchSubTab = (next: SubTab) => {
+    if (next !== subTab) {
+      setLoading(true);
+      setSubTab(next);
+    }
+  };
+
   const loadData = useCallback(async (silent = false) => {
+    const reqId = ++requestIdRef.current;
     if (!silent) setLoading(true);
     try {
       if (subTab === 'users') {
-        const res = await adminApi.listUsers({ q: userSearch, status: userStatus });
+        const res = await adminApi.listUsers({ q: debouncedUserSearch, status: userStatus });
+        if (reqId !== requestIdRef.current) return;
         setUsers(res.users);
       } else if (subTab === 'creatives') {
         const res = await adminApi.listCreatives();
+        if (reqId !== requestIdRef.current) return;
         setCreatives(res.creatives);
       } else {
         const res = await adminApi.listSeasonal();
+        if (reqId !== requestIdRef.current) return;
         setSeasonal(res.seasonalDishes);
       }
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      if (err instanceof AdminApiError && err.status === 401) return;
       if (!silent) {
         onNotify(err instanceof Error ? err.message : '加载治理列表失败', 'error');
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && reqId === requestIdRef.current) setLoading(false);
     }
-  }, [onNotify, subTab, userSearch, userStatus]);
+  }, [debouncedUserSearch, onNotify, subTab, userStatus]);
+
+  const loadDataRef = useRef(loadData);
+  loadDataRef.current = loadData;
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
   useEffect(() => {
-    if (refreshTick > 0) {
-      void loadData(true);
+    if (refreshTick > 0 && refreshTick !== lastRefreshTickRef.current) {
+      lastRefreshTickRef.current = refreshTick;
+      void loadDataRef.current(true);
     }
-  }, [refreshTick, loadData]);
+  }, [refreshTick]);
 
   const handleConfirmBan = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +116,7 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
       await loadData();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '操作失败', 'error');
     } finally {
       setSubmitting(false);
@@ -91,13 +124,17 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
   };
 
   const handleUnban = async (member: AdminMember) => {
+    setBusyId(`user:${member.id}`);
     try {
       await adminApi.banUser(member.id, false);
       onNotify(`已恢复账号 ${member.username} 正常使用`, 'success');
       await loadData();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '恢复账号失败', 'error');
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -114,7 +151,9 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
       onNotify(`已重置 ${pwdModal.username} 的登录密码`, 'success');
       setPwdModal(null);
       setNewPassword('');
+      onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '重置密码失败', 'error');
     } finally {
       setSubmitting(false);
@@ -123,25 +162,33 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
 
   const handleDeleteCreative = async (item: AdminCreative) => {
     if (!window.confirm(`确认删除创意配方「${item.title}」？`)) return;
+    setBusyId(`creative:${item.id}`);
     try {
       await adminApi.deleteCreative(item.id);
       onNotify('创意配方已下架删除', 'success');
       await loadData();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '删除失败', 'error');
+    } finally {
+      setBusyId(null);
     }
   };
 
   const handleDeleteSeasonal = async (item: AdminSeasonalDish) => {
     if (!window.confirm(`确认删除时令风味「${item.name}」及其关联探店推荐？`)) return;
+    setBusyId(`seasonal:${item.id}`);
     try {
       await adminApi.deleteSeasonal(item.id);
       onNotify('时令风味已删除', 'success');
       await loadData();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '删除失败', 'error');
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -152,7 +199,7 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setSubTab('users')}
+            onClick={() => switchSubTab('users')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${
               subTab === 'users'
                 ? 'bg-[#233329] text-white'
@@ -164,7 +211,7 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setSubTab('creatives')}
+            onClick={() => switchSubTab('creatives')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${
               subTab === 'creatives'
                 ? 'bg-[#233329] text-white'
@@ -176,7 +223,7 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setSubTab('seasonal')}
+            onClick={() => switchSubTab('seasonal')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${
               subTab === 'seasonal'
                 ? 'bg-[#233329] text-white'
@@ -294,10 +341,15 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
                           {u.isBanned ? (
                             <button
                               type="button"
+                              disabled={busyId === `user:${u.id}`}
                               onClick={() => void handleUnban(u)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#4E6E58] hover:bg-[#3F5C48] text-white text-xs font-medium inline-flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#4E6E58] hover:bg-[#3F5C48] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1"
                             >
-                              <ShieldCheck className="w-3.5 h-3.5" />
+                              {busyId === `user:${u.id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                              )}
                               <span>恢复正常</span>
                             </button>
                           ) : (
@@ -329,6 +381,8 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
         <div className="bg-white rounded-xl border border-[#DCE4D9] overflow-hidden">
           {loading ? (
             <div className="py-14 text-center text-sm text-[#6B7A70]">正在加载创意配方…</div>
+          ) : creatives.length === 0 ? (
+            <div className="py-14 text-center text-sm text-[#6B7A70]">暂无创意配方记录</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -342,55 +396,82 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF2EC]">
-                  {creatives.map((item) => (
-                    <tr key={item.id} className="hover:bg-[#FAFBF9]">
-                      <td className="px-5 py-3.5 max-w-md">
-                        <div className="flex items-start gap-2.5">
-                          {item.coverUrl && (
-                            <img
-                              src={item.coverUrl}
-                              alt={item.title}
-                              className="w-10 h-10 rounded-lg object-cover border border-[#DCE4D9] shrink-0"
-                            />
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[#233329]">{item.title}</div>
-                            <div className="text-xs text-[#67766C] mt-0.5 line-clamp-2">
-                              {item.summary}
+                  {creatives.map((item) => {
+                    const rowBusy = busyId === `creative:${item.id}`;
+                    const mediaKey = `creative:${item.id}`;
+                    return (
+                      <tr key={item.id} className="hover:bg-[#FAFBF9]">
+                        <td className="px-5 py-3.5 max-w-md">
+                          <div className="flex items-start gap-2.5">
+                            {item.coverUrl && !brokenMedia[mediaKey] && (
+                              <img
+                                src={item.coverUrl}
+                                alt={item.title}
+                                onError={() =>
+                                  setBrokenMedia((prev) => ({ ...prev, [mediaKey]: true }))
+                                }
+                                className="w-10 h-10 rounded-lg object-cover border border-[#DCE4D9] shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-[#233329]">{item.title}</span>
+                                {item.videoUrl && (
+                                  <a
+                                    href={item.videoUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EEF3EC] hover:bg-[#DCE7D8] text-[#355240] text-[11px] font-medium"
+                                    title={item.videoUrl}
+                                  >
+                                    <Video className="w-3 h-3" />
+                                    <span>外部视频</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
+                                )}
+                              </div>
+                              <div className="text-xs text-[#67766C] mt-0.5 line-clamp-2">
+                                {item.summary}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#34453B] whitespace-nowrap">
-                        {item.authorAvatar} {item.author}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded bg-[#F3F6F1] text-[#4E6E58] mr-1.5">
-                          {item.subCategory || item.category}
-                        </span>
-                        {item.isPaid ? (
-                          <span className="text-[#B8561F] font-semibold">
-                            付费 ¥{item.price ?? 0}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#34453B] whitespace-nowrap">
+                          {item.authorAvatar} {item.author}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded bg-[#F3F6F1] text-[#4E6E58] mr-1.5">
+                            {item.subCategory || item.category}
                           </span>
-                        ) : (
-                          <span className="text-[#6B7A70]">免费</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#617066] tabular-nums whitespace-nowrap">
-                        点赞 {item.likes} / 学习 {item.learners}
-                      </td>
-                      <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteCreative(item)}
-                          className="px-2.5 py-1.5 rounded-lg hover:bg-[#FEF2F2] text-xs text-[#8D4B46] inline-flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>下架删除</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                          {item.isPaid ? (
+                            <span className="text-[#B8561F] font-semibold">
+                              付费 ¥{item.price ?? 0}
+                            </span>
+                          ) : (
+                            <span className="text-[#6B7A70]">免费</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#617066] tabular-nums whitespace-nowrap">
+                          点赞 {item.likes} / 学习 {item.learners}
+                        </td>
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={rowBusy}
+                            onClick={() => void handleDeleteCreative(item)}
+                            className="px-2.5 py-1.5 rounded-lg hover:bg-[#FEF2F2] disabled:opacity-50 text-xs text-[#8D4B46] inline-flex items-center gap-1"
+                          >
+                            {rowBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>下架删除</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -403,6 +484,8 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
         <div className="bg-white rounded-xl border border-[#DCE4D9] overflow-hidden">
           {loading ? (
             <div className="py-14 text-center text-sm text-[#6B7A70]">正在加载时令风味…</div>
+          ) : seasonal.length === 0 ? (
+            <div className="py-14 text-center text-sm text-[#6B7A70]">暂无时令风味记录</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -416,41 +499,64 @@ export const GovernanceTab: React.FC<GovernanceTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF2EC]">
-                  {seasonal.map((item) => (
-                    <tr key={item.id} className="hover:bg-[#FAFBF9]">
-                      <td className="px-5 py-3.5 max-w-md">
-                        <div className="font-semibold text-[#233329]">{item.name}</div>
-                        <div className="text-xs text-[#67766C] mt-0.5 line-clamp-2">
-                          {item.description}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#34453B] whitespace-nowrap">
-                        {item.city} / {item.season}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs whitespace-nowrap">
-                        {item.isOfficial ? (
-                          <span className="px-2 py-0.5 rounded bg-[#E6F1E9] text-[#2F5B3E]">
-                            官方收录
-                          </span>
-                        ) : (
-                          <span className="text-[#617066]">{item.author || '用户推荐'}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#617066] tabular-nums whitespace-nowrap">
-                        点赞 {item.likes} / 评论 {item.commentCount}
-                      </td>
-                      <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteSeasonal(item)}
-                          className="px-2.5 py-1.5 rounded-lg hover:bg-[#FEF2F2] text-xs text-[#8D4B46] inline-flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>删除</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {seasonal.map((item) => {
+                    const rowBusy = busyId === `seasonal:${item.id}`;
+                    const mediaKey = `seasonal:${item.id}`;
+                    return (
+                      <tr key={item.id} className="hover:bg-[#FAFBF9]">
+                        <td className="px-5 py-3.5 max-w-md">
+                          <div className="flex items-start gap-2.5">
+                            {item.imageUrl && !brokenMedia[mediaKey] && (
+                              <img
+                                src={item.imageUrl}
+                                alt={item.name}
+                                onError={() =>
+                                  setBrokenMedia((prev) => ({ ...prev, [mediaKey]: true }))
+                                }
+                                className="w-10 h-10 rounded-lg object-cover border border-[#DCE4D9] shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[#233329]">{item.name}</div>
+                              <div className="text-xs text-[#67766C] mt-0.5 line-clamp-2">
+                                {item.description}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#34453B] whitespace-nowrap">
+                          {item.city} / {item.season}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs whitespace-nowrap">
+                          {item.isOfficial ? (
+                            <span className="px-2 py-0.5 rounded bg-[#E6F1E9] text-[#2F5B3E]">
+                              官方收录
+                            </span>
+                          ) : (
+                            <span className="text-[#617066]">{item.author || '用户推荐'}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#617066] tabular-nums whitespace-nowrap">
+                          点赞 {item.likes} / 评论 {item.commentCount}
+                        </td>
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={rowBusy}
+                            onClick={() => void handleDeleteSeasonal(item)}
+                            className="px-2.5 py-1.5 rounded-lg hover:bg-[#FEF2F2] disabled:opacity-50 text-xs text-[#8D4B46] inline-flex items-center gap-1"
+                          >
+                            {rowBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>删除</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -146,7 +146,10 @@ describe('Admin Console, Moderation Engine & Governance Tests', () => {
 
     const adminRes = await server.request('/admin/');
     assert.equal(adminRes.headers.get('x-frame-options'), 'SAMEORIGIN');
-    assert.equal(adminRes.headers.get('content-security-policy'), "frame-ancestors 'self'");
+    const adminCsp = adminRes.headers.get('content-security-policy') || '';
+    assert.match(adminCsp, /(?:^|;\s*)frame-ancestors 'self'(?:;|$)/);
+    assert.match(adminCsp, /(?:^|;\s*)default-src 'self'/);
+    assert.match(adminCsp, /(?:^|;\s*)object-src 'none'/);
   });
 
   test('admin JWT isolation rejects user tokens and wrong credentials', async () => {
@@ -294,7 +297,21 @@ describe('Admin Console, Moderation Engine & Governance Tests', () => {
       'AI recheck approving a challenge post must sync challenge participants count'
     );
 
-    // Deleting the challenge must also clear dangling challenge_id references on posts
+    // User A also saves a draft linked to this challenge so we verify drafts.challenge_id cleanup on delete
+    const linkedDraft = await server.request('/api/drafts', {
+      method: 'POST',
+      token: userAToken,
+      body: {
+        title: '板栗鸡参赛草稿',
+        content: '草稿内容',
+        challengeId: chId,
+      },
+    });
+    assert.equal(linkedDraft.status, 201);
+    const linkedDraftId = linkedDraft.json.draft.id;
+    assert.equal(linkedDraft.json.draft.challengeId, chId);
+
+    // Deleting the challenge must also clear dangling challenge_id references on posts and drafts
     const delCh = await server.request(`/api/admin/challenges/${chId}`, {
       method: 'DELETE',
       token: adminToken,
@@ -308,6 +325,16 @@ describe('Admin Console, Moderation Engine & Governance Tests', () => {
       postAfterDel.challengeId,
       undefined,
       'Deleting a challenge should clear dangling challenge_id on community_posts'
+    );
+
+    const draftAfterDel = (
+      await server.request('/api/bootstrap', { token: userAToken })
+    ).json.drafts.find((d) => d.id === linkedDraftId);
+    assert.ok(draftAfterDel, 'Draft itself should remain after challenge deletion');
+    assert.equal(
+      draftAfterDel.challengeId,
+      undefined,
+      'Deleting a challenge should clear dangling challenge_id on drafts'
     );
   });
 
@@ -413,6 +440,16 @@ describe('Admin Console, Moderation Engine & Governance Tests', () => {
     });
     assert.equal(resetRes.status, 200);
 
+    // Existing JWT issued before reset-password MUST be invalidated immediately (token_version bump)
+    const oldTokenSync = await server.request('/api/sync', { token: userBToken });
+    assert.equal(
+      oldTokenSync.status,
+      401,
+      `Old JWT should be invalidated after admin reset-password, got HTTP ${oldTokenSync.status}`
+    );
+    const oldTokenBoot = await server.request('/api/bootstrap', { token: userBToken });
+    assert.equal(oldTokenBoot.status, 401);
+
     const oldLogin = await server.request('/api/auth/login', {
       method: 'POST',
       body: { username: 'mod_bob', password: 'password123' },
@@ -424,5 +461,250 @@ describe('Admin Console, Moderation Engine & Governance Tests', () => {
       body: { username: 'mod_bob', password: 'newPassword888' },
     });
     assert.equal(newLogin.status, 200);
+    userBToken = newLogin.json.token;
+
+    const newTokenSync = await server.request('/api/sync', { token: userBToken });
+    assert.equal(newTokenSync.status, 200);
+  });
+
+  test('GET /api/sync returns shared state + dmThreads, reflects admin updates, enforces visibility, and returns 403 ACCOUNT_BANNED when banned', async () => {
+    // Reset Mock AI to approve normal posts and hold MOCK_REVIEW posts
+    mockAi.setHandler(async ({ body }) => {
+      const content = String(body?.messages?.[body.messages.length - 1]?.content ?? '');
+      if (content.includes('MOCK_REVIEW')) {
+        return {
+          body: {
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    decision: 'review',
+                    riskLevel: 'medium',
+                    score: 48,
+                    categories: ['待复核'],
+                    reason: '待人工复核',
+                  }),
+                },
+              },
+            ],
+          },
+        };
+      }
+      return {
+        body: {
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  decision: 'approve',
+                  riskLevel: 'low',
+                  score: 6,
+                  categories: ['正常分享'],
+                  reason: '审核通过',
+                }),
+              },
+            },
+          ],
+        },
+      };
+    });
+
+    // User A sends a DM, creates a public post, a pending post, and a private post
+    const dmRes = await server.request('/api/messages', {
+      method: 'POST',
+      token: userAToken,
+      body: { peerName: '同步私信厨友', content: '测试 sync 返回 dmThreads', autoReply: false },
+    });
+    assert.equal(dmRes.status, 201);
+
+    const pubPost = await server.request('/api/posts', {
+      method: 'POST',
+      token: userAToken,
+      body: { title: '同步测试公开帖', content: '供同步验证' },
+    });
+    assert.equal(pubPost.status, 201);
+
+    const pendPost = await server.request('/api/posts', {
+      method: 'POST',
+      token: userAToken,
+      body: { title: 'MOCK_REVIEW 同步待审帖', content: '不应被其他用户同步看到' },
+    });
+    assert.equal(pendPost.status, 201);
+    assert.equal(pendPost.json.post.moderationStatus, 'pending');
+
+    const privPost = await server.request('/api/posts', {
+      method: 'POST',
+      token: userAToken,
+      body: { title: '同步私密帖', content: '仅作者自己可见', isPrivate: true },
+    });
+    assert.equal(privPost.status, 201);
+    assert.equal(privPost.json.post.isPrivate, true);
+
+    // Admin pins the public post and broadcasts a site announcement
+    const pinRes = await server.request(`/api/admin/posts/${pubPost.json.post.id}/pin`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { pinned: true },
+    });
+    assert.equal(pinRes.status, 200);
+
+    const annRes = await server.request('/api/admin/announcements', {
+      method: 'POST',
+      token: adminToken,
+      body: { title: '同步测试公告', content: '校验 /api/sync 实时同步管理员更新' },
+    });
+    assert.equal(annRes.status, 201);
+
+    // User A's /api/sync includes dmThreads, admin notification, and all 3 own posts
+    const syncA = await server.request('/api/sync', { token: userAToken });
+    assert.equal(syncA.status, 200);
+    assert.ok(Array.isArray(syncA.json.dmThreads));
+    assert.ok(
+      syncA.json.dmThreads.some((t) => t.peerName === '同步私信厨友'),
+      '/api/sync must return dmThreads'
+    );
+    assert.ok(
+      syncA.json.notifications.some((n) => String(n.action).includes('同步测试公告')),
+      '/api/sync must reflect admin announcements'
+    );
+    assert.equal(
+      syncA.json.posts.find((p) => p.id === pubPost.json.post.id)?.isPinned,
+      true
+    );
+
+    // User B's /api/sync sees public pinned post, but MUST NOT see A's pending or private posts
+    const syncB = await server.request('/api/sync', { token: userBToken });
+    assert.equal(syncB.status, 200);
+    assert.equal(syncB.json.posts.some((p) => p.id === pubPost.json.post.id), true);
+    assert.equal(syncB.json.posts.some((p) => p.id === pendPost.json.post.id), false);
+    assert.equal(syncB.json.posts.some((p) => p.id === privPost.json.post.id), false);
+
+    // Banning User B causes /api/sync to return 403 with code === 'ACCOUNT_BANNED'
+    const banB = await server.request(`/api/admin/users/${userB.id}/ban`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { banned: true, reason: '同步封禁测试' },
+    });
+    assert.equal(banB.status, 200);
+
+    const bannedSync = await server.request('/api/sync', { token: userBToken });
+    assert.equal(bannedSync.status, 403);
+    assert.equal(bannedSync.json?.code, 'ACCOUNT_BANNED');
+
+    // Unban User B for subsequent tests
+    const unbanB = await server.request(`/api/admin/users/${userB.id}/ban`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { banned: false },
+    });
+    assert.equal(unbanB.status, 200);
+  });
+
+  test('admin delete cleanups for seasonal dishes and creatives purge favorites_likes, restaurants, and creative_unlocks', async () => {
+    // 1. Seasonal dish + restaurant + likes from A & B -> admin delete cleans all
+    const dishRes = await server.request('/api/seasonal-dishes', {
+      method: 'POST',
+      token: userAToken,
+      body: {
+        name: '待清理冬至羊肉汤',
+        city: '成都',
+        season: '冬日滋补',
+        seasonKey: '冬',
+        description: '用于验证管理员删除时令风味后的级联清理',
+      },
+    });
+    assert.equal(dishRes.status, 201);
+    const dishId = dishRes.json.dish.id;
+
+    const restRes = await server.request('/api/restaurants', {
+      method: 'POST',
+      token: userAToken,
+      body: {
+        dishId,
+        name: '老字号羊肉馆',
+        city: '成都',
+        address: '测试路 1 号',
+        rating: 4.8,
+        pricePerPerson: 58,
+      },
+    });
+    assert.equal(restRes.status, 201);
+    const restId = restRes.json.restaurant.id;
+
+    const bLikeDish = await server.request('/api/favorites/toggle', {
+      method: 'POST',
+      token: userBToken,
+      body: { kind: 'like', category: 'seasonal', targetId: dishId },
+    });
+    assert.equal(bLikeDish.status, 200);
+    assert.equal(bLikeDish.json.active, true);
+
+    const delDish = await server.request(`/api/admin/seasonal/${dishId}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(delDish.status, 200);
+
+    const syncAAfterDish = await server.request('/api/sync', { token: userAToken });
+    const syncBAfterDish = await server.request('/api/sync', { token: userBToken });
+    assert.equal(syncBAfterDish.json.seasonalDishes.some((d) => d.id === dishId), false);
+    assert.equal(syncBAfterDish.json.restaurants.some((r) => r.id === restId), false);
+    assert.equal(syncAAfterDish.json.likedSeasonalIds.includes(dishId), false);
+    assert.equal(syncBAfterDish.json.likedSeasonalIds.includes(dishId), false);
+
+    // 2. Paid creative + B unlock + B like -> admin delete cleans favorites_likes & creative_unlocks
+    const creativeRes = await server.request('/api/creatives', {
+      method: 'POST',
+      token: userAToken,
+      body: {
+        title: '待清理限定热红酒',
+        summary: '用于验证管理员删除创意配方后的级联清理',
+        category: 'drink',
+        isPaid: true,
+        price: 6.6,
+        ingredients: ['红酒', '肉桂'],
+        steps: ['小火煮热'],
+      },
+    });
+    assert.equal(creativeRes.status, 201);
+    const creativeId = creativeRes.json.creative.id;
+
+    const bUnlock = await server.request(`/api/creatives/${creativeId}/unlock`, {
+      method: 'POST',
+      token: userBToken,
+    });
+    assert.equal(bUnlock.status, 200);
+    assert.equal(bUnlock.json.creative.unlocked, true);
+
+    const bLikeCreative = await server.request(`/api/creatives/${creativeId}/like`, {
+      method: 'POST',
+      token: userBToken,
+    });
+    assert.equal(bLikeCreative.status, 200);
+    assert.equal(bLikeCreative.json.liked, true);
+
+    const delCreative = await server.request(`/api/admin/creatives/${creativeId}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(delCreative.status, 200);
+
+    const syncAAfterCr = await server.request('/api/sync', { token: userAToken });
+    const syncBAfterCr = await server.request('/api/sync', { token: userBToken });
+    assert.equal(syncBAfterCr.json.creatives.some((c) => c.id === creativeId), false);
+    assert.equal(syncAAfterCr.json.likedCreativeIds.includes(creativeId), false);
+    assert.equal(syncBAfterCr.json.likedCreativeIds.includes(creativeId), false);
+
+    // Export User B's sanitized DB and verify creative_unlocks & favorites_likes no longer contain deleted creativeId
+    const bExportRes = await fetch(`${server.baseUrl}/api/system/db-export`, {
+      headers: { Authorization: `Bearer ${userBToken}` },
+    });
+    assert.equal(bExportRes.status, 200);
+    const bExportBuf = Buffer.from(await bExportRes.arrayBuffer());
+    assert.equal(
+      bExportBuf.includes(Buffer.from(creativeId, 'utf8')),
+      false,
+      'Deleted creative ID must be purged from creative_unlocks and favorites_likes'
+    );
   });
 });

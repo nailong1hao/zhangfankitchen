@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 const CHEF_CHAR_IMG = '/assets/chef/chef_character_9a666fed.png';
 
 export const AuthPage: React.FC = () => {
-  const { login, register, loginDemo } = useApp();
+  const { login, register, loginDemo, authNotice, clearAuthNotice } = useApp();
 
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
@@ -23,16 +23,19 @@ export const AuthPage: React.FC = () => {
   const syncUsernameValue = (val: string) => {
     setUsername(val);
     if (errorMsg) setErrorMsg(null);
+    if (authNotice) clearAuthNotice();
   };
 
   const syncPasswordValue = (val: string) => {
     setPassword(val);
     if (errorMsg) setErrorMsg(null);
+    if (authNotice) clearAuthNotice();
   };
 
   const syncNicknameValue = (val: string) => {
     setNickname(val);
     if (errorMsg) setErrorMsg(null);
+    if (authNotice) clearAuthNotice();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -79,6 +82,7 @@ export const AuthPage: React.FC = () => {
     }
 
     setErrorMsg(null);
+    if (authNotice) clearAuthNotice();
     setSubmitting(true);
     try {
       if (tab === 'login') {
@@ -96,6 +100,7 @@ export const AuthPage: React.FC = () => {
   const handleDemoLogin = async () => {
     if (submitting || demoLoading) return;
     setErrorMsg(null);
+    if (authNotice) clearAuthNotice();
     setDemoLoading(true);
     try {
       await loginDemo();
@@ -154,6 +159,7 @@ export const AuthPage: React.FC = () => {
                 onClick={() => {
                   setTab(item.id);
                   setErrorMsg(null);
+                  if (authNotice) clearAuthNotice();
                 }}
                 className={`py-2 text-[13px] font-semibold rounded-xl transition-all cursor-pointer ${
                   active
@@ -263,9 +269,9 @@ export const AuthPage: React.FC = () => {
             </div>
           )}
 
-          {errorMsg && (
+          {(errorMsg || authNotice) && (
             <div className="px-3.5 py-2.5 rounded-2xl text-[12px] font-medium bg-[#FDF1E8] text-[#B8573B] border border-[#E99A68]/35">
-              {errorMsg}
+              {errorMsg || authNotice}
             </div>
           )}
 

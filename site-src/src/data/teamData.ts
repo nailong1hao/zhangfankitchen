@@ -11,12 +11,12 @@ export const TEAM_MEMBERS: TeamMember[] = [
   {
     id: "member-1",
     name: "张瑞奕",
-    role: "项目经理\\产品经理",
+    role: "项目经理/产品经理",
     avatar: "./images/avatar_1.png",
     bio: "统筹掌饭小厨整体研发节奏与功能规划，梳理用户痛点与核心业务逻辑，确保各阶段里程碑交付质量。",
     contributions: [
       "负责项目需求分析与产品定位定义",
-      "统筹8个阶段报告的时间节点与任务分工",
+      "统筹7个阶段报告的时间节点与任务分工",
       "推动高保真原型需求落地与可用性评审"
     ]
   },
@@ -28,7 +28,7 @@ export const TEAM_MEMBERS: TeamMember[] = [
     bio: "专注于情境调查、任务分析及各阶段学术报告的专业撰写，设计用户测试方案与启发式评估矩阵。",
     contributions: [
       "主导12位真实目标用户的半结构化访谈与记录整理",
-      "撰写全部8个阶段的中英文完整项目报告与PPT汇报文档",
+      "撰写全部7个阶段的中英文完整项目报告与PPT汇报文档",
       "制定SUS可用性量表测试流程与数据分析总结"
     ]
   },
@@ -47,7 +47,7 @@ export const TEAM_MEMBERS: TeamMember[] = [
   {
     id: "member-4",
     name: "罗美凤",
-    role: "UI\\UX设计师",
+    role: "UI/UX设计师",
     avatar: "./images/avatar_4.png",
     bio: "制定「掌饭小厨」视觉规范与温暖治愈系插画美学，完成全套五个页面Photoshop视觉设计及高保真原型界面设计。",
     contributions: [

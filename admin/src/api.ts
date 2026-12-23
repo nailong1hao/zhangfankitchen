@@ -7,11 +7,18 @@ import type {
   AdminSeasonalDish,
   AdminUser,
   ModerationStatus,
+  ModerationSummary,
   OverviewResponse,
   SiteAnnouncement,
 } from './types';
 
 const TOKEN_STORAGE_KEY = 'zhangfan_admin_token_v1';
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setAdminUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 export function getAdminToken(): string {
   try {
@@ -75,6 +82,9 @@ async function request<T>(
   }
 
   if (!res.ok) {
+    if (res.status === 401 && !options.skipAuth) {
+      unauthorizedHandler?.();
+    }
     const message =
       typeof data.error === 'string' && data.error.trim()
         ? data.error.trim()
@@ -130,10 +140,13 @@ export const adminApi = {
   },
 
   aiRecheckPost(id: string) {
-    return request<{ post: AdminPost }>(`/api/admin/posts/${encodeURIComponent(id)}/ai-review`, {
-      method: 'POST',
-      body: {},
-    });
+    return request<{ post: AdminPost; moderation?: ModerationSummary }>(
+      `/api/admin/posts/${encodeURIComponent(id)}/ai-review`,
+      {
+        method: 'POST',
+        body: {},
+      }
+    );
   },
 
   pinPost(id: string, pinned: boolean) {
@@ -144,7 +157,7 @@ export const adminApi = {
   },
 
   deletePost(id: string, reason?: string) {
-    return request<{ ok: boolean }>(`/api/admin/posts/${encodeURIComponent(id)}`, {
+    return request<{ ok: boolean; id?: string }>(`/api/admin/posts/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       body: reason ? { reason } : {},
     });
@@ -208,7 +221,7 @@ export const adminApi = {
   },
 
   deleteChallenge(id: string) {
-    return request<{ ok: boolean }>(`/api/admin/challenges/${encodeURIComponent(id)}`, {
+    return request<{ ok: boolean; id?: string }>(`/api/admin/challenges/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },
@@ -222,17 +235,20 @@ export const adminApi = {
   },
 
   banUser(id: string, banned: boolean, reason?: string) {
-    return request<{ user: { id: string; isBanned: boolean; banReason: string } }>(
+    return request<{ user: { id: string; username?: string; isBanned: boolean; banReason: string } }>(
       `/api/admin/users/${encodeURIComponent(id)}/ban`,
       { method: 'PATCH', body: { banned, reason: reason || '' } }
     );
   },
 
   resetUserPassword(id: string, password: string) {
-    return request<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(id)}/reset-password`, {
-      method: 'POST',
-      body: { password },
-    });
+    return request<{ ok: boolean; id?: string; username?: string }>(
+      `/api/admin/users/${encodeURIComponent(id)}/reset-password`,
+      {
+        method: 'POST',
+        body: { password },
+      }
+    );
   },
 
   listCreatives() {
@@ -240,7 +256,7 @@ export const adminApi = {
   },
 
   deleteCreative(id: string) {
-    return request<{ ok: boolean }>(`/api/admin/creatives/${encodeURIComponent(id)}`, {
+    return request<{ ok: boolean; id?: string }>(`/api/admin/creatives/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },
@@ -250,7 +266,7 @@ export const adminApi = {
   },
 
   deleteSeasonal(id: string) {
-    return request<{ ok: boolean }>(`/api/admin/seasonal/${encodeURIComponent(id)}`, {
+    return request<{ ok: boolean; id?: string }>(`/api/admin/seasonal/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },

@@ -29,7 +29,7 @@ export interface PostDetailModalProps {
 export const PostDetailModal: React.FC<PostDetailModalProps> = ({
   postId,
   onClose,
-  isPrivate = false,
+  isPrivate,
   onToggleVisibility,
 }) => {
   const {
@@ -40,6 +40,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
     isFavorited,
     toggleFavorite,
     addPostComment,
+    togglePostVisibility,
     deletePost,
     openDmWith,
     navigate,
@@ -47,8 +48,10 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
   } = useApp();
 
   const [commentText, setCommentText] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
   const [flowerSent, setFlowerSent] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [coverError, setCoverError] = useState(false);
 
   const post: CommunityPost | undefined = postId
@@ -58,34 +61,53 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
   const dialogRef = useDialogAccessibility<HTMLDivElement>({
     open: Boolean(post),
     onClose: () => {
+      if (deleting) return;
       if (confirmDelete) {
         setConfirmDelete(false);
       } else {
         onClose();
       }
     },
+    disableEscapeClose: deleting,
   });
 
   useEffect(() => {
     setCommentText('');
+    setSubmittingComment(false);
     setFlowerSent(false);
     setConfirmDelete(false);
+    setDeleting(false);
     setCoverError(false);
   }, [postId]);
 
   if (!post) return null;
 
+  const resolvedPrivate = typeof isPrivate === 'boolean' ? isPrivate : Boolean(post.isPrivate);
+  const handleToggleVisibility = (id: string) => {
+    if (onToggleVisibility) {
+      onToggleVisibility(id);
+    } else {
+      void togglePostVisibility(id);
+    }
+  };
+
   const liked = isLiked('notes', post.id);
   const favorited = isFavorited('notes', post.id);
   const linkedRecipe = post.recipeId ? getRecipeById(post.recipeId) : undefined;
 
-  const handleSendComment = (e: React.FormEvent) => {
+  const handleSendComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commentText.trim()) return;
+    if (!commentText.trim() || submittingComment) return;
     const text = commentText;
-    void addPostComment(post.id, text)
-      .then(() => setCommentText((cur) => (cur === text ? '' : cur)))
-      .catch(() => {});
+    setSubmittingComment(true);
+    try {
+      await addPostComment(post.id, text);
+      setCommentText((cur) => (cur === text ? '' : cur));
+    } catch {
+      // 错误提示由 AppContext 统一处理
+    } finally {
+      setSubmittingComment(false);
+    }
   };
 
   const handleSendFlower = () => {
@@ -122,21 +144,19 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
           rightSlot={
             post.isMine ? (
               <div className="flex items-center gap-1.5">
-                {onToggleVisibility && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleVisibility(post.id)}
-                    aria-label={isPrivate ? '恢复公开' : '设为私密'}
-                    className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                      isPrivate
-                        ? 'bg-[#FDF1E8] text-[#C8643B] border border-[#E99A68]/45'
-                        : 'bg-[#E8EFE3] text-[#42483F] hover:bg-[#DCE7D5]'
-                    }`}
-                  >
-                    {isPrivate ? <Lock className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
-                    <span>{isPrivate ? '私密' : '公开'}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleToggleVisibility(post.id)}
+                  aria-label={resolvedPrivate ? '恢复公开' : '设为私密'}
+                  className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    resolvedPrivate
+                      ? 'bg-[#FDF1E8] text-[#C8643B] border border-[#E99A68]/45'
+                      : 'bg-[#E8EFE3] text-[#42483F] hover:bg-[#DCE7D5]'
+                  }`}
+                >
+                  {resolvedPrivate ? <Lock className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
+                  <span>{resolvedPrivate ? '私密' : '公开'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
@@ -204,21 +224,19 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
             )}
 
             {/* 私密提醒条 */}
-            {post.isMine && isPrivate && (
+            {post.isMine && resolvedPrivate && (
               <div className="rounded-[16px] bg-[#FDF1E8] border border-[#E99A68]/45 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px] text-[#A45D41]">
                 <span className="inline-flex items-center gap-1.5 font-medium">
                   <Lock className="w-3.5 h-3.5 shrink-0" />
                   <span>当前作品仅自己可见</span>
                 </span>
-                {onToggleVisibility && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleVisibility(post.id)}
-                    className="px-2.5 py-1 rounded-full bg-white text-[#42483F] text-[11px] font-semibold cursor-pointer"
-                  >
-                    恢复公开
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleToggleVisibility(post.id)}
+                  className="px-2.5 py-1 rounded-full bg-white text-[#42483F] text-[11px] font-semibold cursor-pointer"
+                >
+                  恢复公开
+                </button>
               </div>
             )}
 
@@ -411,19 +429,20 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
 
         {/* 底部评论输入框 */}
         <form
-          onSubmit={handleSendComment}
+          onSubmit={(e) => void handleSendComment(e)}
           className="px-4 py-3 border-t border-[#E8EFE3] bg-[#FAFAF6] flex items-center gap-2 shrink-0 pb-safe"
         >
           <input
             type="text"
             value={commentText}
+            disabled={submittingComment}
             onChange={(e) => setCommentText(e.target.value)}
             placeholder="写一句温暖鼓励或做饭交流…"
-            className="flex-1 px-4 py-2.5 rounded-full bg-white border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] placeholder:text-[#8A9185] outline-none"
+            className="flex-1 px-4 py-2.5 rounded-full bg-white border border-[#E8EFE3] focus:border-[#91A982] text-[13px] text-[#42483F] placeholder:text-[#8A9185] outline-none disabled:opacity-60"
           />
           <button
             type="submit"
-            disabled={!commentText.trim()}
+            disabled={!commentText.trim() || submittingComment}
             aria-label="发送评论"
             className="w-10 h-10 rounded-full bg-[#91A982] hover:bg-[#7F9870] text-white flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0 shadow-[0_4px_12px_rgba(145,169,130,0.25)]"
           >
@@ -435,7 +454,9 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
         {confirmDelete && (
           <div
             className="absolute inset-0 z-30 bg-[#42483F]/35 backdrop-blur-[2px] flex items-center justify-center p-5"
-            onClick={() => setConfirmDelete(false)}
+            onClick={() => {
+              if (!deleting) setConfirmDelete(false);
+            }}
           >
             <div
               role="alertdialog"
@@ -451,21 +472,29 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
+                  disabled={deleting}
                   onClick={() => setConfirmDelete(false)}
-                  className="flex-1 py-2 rounded-full bg-[#E8EFE3] text-[#42483F] text-[12.5px] font-semibold cursor-pointer"
+                  className="flex-1 py-2 rounded-full bg-[#E8EFE3] text-[#42483F] text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"
                 >
                   取消
                 </button>
                 <button
                   type="button"
+                  disabled={deleting}
                   onClick={() => {
-                    void deletePost(post.id).catch(() => {});
-                    setConfirmDelete(false);
-                    onClose();
+                    if (deleting) return;
+                    setDeleting(true);
+                    void deletePost(post.id)
+                      .then(() => {
+                        setConfirmDelete(false);
+                        onClose();
+                      })
+                      .catch(() => {})
+                      .finally(() => setDeleting(false));
                   }}
-                  className="flex-1 py-2 rounded-full bg-[#D96B52] text-white text-[12.5px] font-bold cursor-pointer"
+                  className="flex-1 py-2 rounded-full bg-[#D96B52] text-white text-[12.5px] font-bold cursor-pointer disabled:opacity-50"
                 >
-                  确认删除
+                  {deleting ? '删除中…' : '确认删除'}
                 </button>
               </div>
             </div>

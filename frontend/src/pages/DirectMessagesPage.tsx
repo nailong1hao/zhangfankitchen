@@ -42,7 +42,7 @@ export const DirectMessagesPage: React.FC<DirectMessagesPageProps> = ({ initialP
   const [selectedPeer, setSelectedPeer] = useState<string | null>(
     initialPeerName || activeDmPeer || null
   );
-  const [enteredDirectly] = useState<boolean>(Boolean(initialPeerName));
+  const [enteredDirectly, setEnteredDirectly] = useState<boolean>(Boolean(initialPeerName));
   const [searchQuery, setSearchQuery] = useState('');
   const [draftText, setDraftText] = useState('');
   const [sending, setSending] = useState(false);
@@ -185,6 +185,7 @@ export const DirectMessagesPage: React.FC<DirectMessagesPageProps> = ({ initialP
               <button
                 type="button"
                 onClick={() => {
+                  setEnteredDirectly(false);
                   setSelectedPeer(null);
                   setActiveDmPeer(null);
                 }}

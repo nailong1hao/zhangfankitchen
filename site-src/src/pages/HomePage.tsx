@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { PageId } from "../components/Header";
 
@@ -73,6 +73,20 @@ const FEATURES: FeatureDetail[] = [
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [activeFeature, setActiveFeature] = useState<FeatureDetail | null>(null);
+
+  useEffect(() => {
+    if (!activeFeature) return;
+    const prevOverflow = document.body.style.overflow;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActiveFeature(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [activeFeature]);
 
   return (
     <div className="w-full bg-white flex flex-col items-center">

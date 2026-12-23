@@ -122,6 +122,7 @@ export const VideoPosterPage: React.FC = () => {
         imageUrl={posterSrc}
         title="掌饭小厨 - 人机交互课程长幅展示海报"
         caption="1:13 完整比例展示，包含产品定位、四大核心功能体系、设计推演与高保真界面展示"
+        downloadFilename="掌饭小厨_长幅展示海报.png"
       />
     </div>
   );

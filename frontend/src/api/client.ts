@@ -40,17 +40,24 @@ export const AUTH_TOKEN_KEY = 'zhangfan_auth_token';
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
 let unauthorizedCallback: (() => void) | null = null;
+let accountBannedCallback: ((reason: string) => void) | null = null;
 
 export function setUnauthorizedHandler(cb: (() => void) | null): void {
   unauthorizedCallback = cb;
+}
+
+export function setAccountBannedHandler(cb: ((reason: string) => void) | null): void {
+  accountBannedCallback = cb;
 }
 
 export function getAuthToken(): string | null {
@@ -90,12 +97,15 @@ export function buildApiUrl(path: string): string {
   return buildUrl(normalized);
 }
 
-async function parseErrorMessage(res: Response): Promise<string> {
+async function parseErrorPayload(res: Response): Promise<{ message: string; code?: string }> {
   try {
-    const data = (await res.json()) as { error?: string; message?: string };
-    return data.error || data.message || `请求失败 (${res.status})`;
+    const data = (await res.json()) as { error?: string; message?: string; code?: string };
+    return {
+      message: data.error || data.message || `请求失败 (${res.status})`,
+      code: typeof data.code === 'string' ? data.code : undefined,
+    };
   } catch {
-    return `请求失败 (${res.status})`;
+    return { message: `请求失败 (${res.status})` };
   }
 }
 
@@ -129,13 +139,24 @@ async function request<T>(
       clearAuthToken();
       unauthorizedCallback?.();
     }
-    const msg = await parseErrorMessage(res);
-    throw new ApiError(401, msg);
+    const { message, code } = await parseErrorPayload(res);
+    throw new ApiError(401, message, code);
+  }
+
+  if (res.status === 403 && !options.skipAuth) {
+    const { message, code } = await parseErrorPayload(res);
+    if (code === 'ACCOUNT_BANNED') {
+      if (token && getAuthToken() === token) {
+        clearAuthToken();
+        accountBannedCallback?.(message);
+      }
+    }
+    throw new ApiError(403, message, code);
   }
 
   if (!res.ok) {
-    const msg = await parseErrorMessage(res);
-    throw new ApiError(res.status, msg);
+    const { message, code } = await parseErrorPayload(res);
+    throw new ApiError(res.status, message, code);
   }
 
   if (res.status === 204) {
@@ -199,22 +220,24 @@ export const apiClient = {
   },
 
   // 个人资料与社交
-  patchProfile(patch: Partial<UserProfile>): Promise<{ profile?: UserProfile }> {
-    return request<{ profile?: UserProfile }>('/api/profile', {
+  patchProfile(
+    patch: Partial<UserProfile>
+  ): Promise<{ profile?: UserProfile; themeId?: string; uiStyleId?: string }> {
+    return request<{ profile?: UserProfile; themeId?: string; uiStyleId?: string }>('/api/profile', {
       method: 'PATCH',
       body: patch,
     });
   },
 
-  toggleFriend(friendId: string): Promise<{ profile?: UserProfile; friends?: UserProfile['friends'] }> {
-    return request<{ profile?: UserProfile; friends?: UserProfile['friends'] }>('/api/profile/friends/toggle', {
+  toggleFriend(friendId: string): Promise<{ profile?: UserProfile }> {
+    return request<{ profile?: UserProfile }>('/api/profile/friends/toggle', {
       method: 'POST',
       body: { friendId },
     });
   },
 
-  addFriend(keyword: string): Promise<{ profile?: UserProfile; friends?: UserProfile['friends'] }> {
-    return request<{ profile?: UserProfile; friends?: UserProfile['friends'] }>('/api/profile/friends/add', {
+  addFriend(keyword: string): Promise<{ profile?: UserProfile }> {
+    return request<{ profile?: UserProfile }>('/api/profile/friends/add', {
       method: 'POST',
       body: { keyword },
     });
@@ -282,8 +305,16 @@ export const apiClient = {
   putMealPlans(payload: {
     activeMealPlans: Record<FitnessGoalType, DailyMealPlan>;
     savedMealPlanRecords: Record<string, DailyMealPlan>;
-  }): Promise<{ ok?: boolean }> {
-    return request<{ ok?: boolean }>('/api/meal-plans', {
+  }): Promise<{
+    activeMealPlans?: Record<FitnessGoalType, DailyMealPlan>;
+    savedMealPlanRecords?: Record<string, DailyMealPlan>;
+    ok?: boolean;
+  }> {
+    return request<{
+      activeMealPlans?: Record<FitnessGoalType, DailyMealPlan>;
+      savedMealPlanRecords?: Record<string, DailyMealPlan>;
+      ok?: boolean;
+    }>('/api/meal-plans', {
       method: 'PUT',
       body: payload,
     });
@@ -397,11 +428,27 @@ export const apiClient = {
     isPrivate?: boolean;
   }): Promise<{
     post?: CommunityPost;
-    moderation?: { status: string; reason?: string; aiModel?: string };
+    moderation?: {
+      status?: string;
+      decision?: string;
+      source?: string;
+      reason?: string;
+      aiScore?: number;
+      aiRiskLevel?: string;
+      aiModel?: string;
+    };
   }> {
     return request<{
       post?: CommunityPost;
-      moderation?: { status: string; reason?: string; aiModel?: string };
+      moderation?: {
+        status?: string;
+        decision?: string;
+        source?: string;
+        reason?: string;
+        aiScore?: number;
+        aiRiskLevel?: string;
+        aiModel?: string;
+      };
     }>('/api/posts', {
       method: 'POST',
       body: payload,
@@ -413,11 +460,29 @@ export const apiClient = {
     content: string
   ): Promise<{
     comment?: PostComment;
-    moderation?: { status: string; reason?: string; aiModel?: string };
+    post?: CommunityPost;
+    moderation?: {
+      status?: string;
+      decision?: string;
+      source?: string;
+      reason?: string;
+      aiScore?: number;
+      aiRiskLevel?: string;
+      aiModel?: string;
+    };
   }> {
     return request<{
       comment?: PostComment;
-      moderation?: { status: string; reason?: string; aiModel?: string };
+      post?: CommunityPost;
+      moderation?: {
+        status?: string;
+        decision?: string;
+        source?: string;
+        reason?: string;
+        aiScore?: number;
+        aiRiskLevel?: string;
+        aiModel?: string;
+      };
     }>(`/api/posts/${encodeURIComponent(postId)}/comments`, {
       method: 'POST',
       body: { content },
@@ -540,8 +605,8 @@ export const apiClient = {
     });
   },
 
-  clearAssistantChat(): Promise<{ chatMessages?: ChatMessage[]; ok?: boolean }> {
-    return request<{ chatMessages?: ChatMessage[]; ok?: boolean }>('/api/assistant/chat', {
+  clearAssistantChat(): Promise<{ chatMessages?: ChatMessage[] }> {
+    return request<{ chatMessages?: ChatMessage[] }>('/api/assistant/chat', {
       method: 'DELETE',
     });
   },
@@ -569,10 +634,20 @@ export const apiClient = {
         clearAuthToken();
         unauthorizedCallback?.();
       }
-      throw new ApiError(401, await parseErrorMessage(res));
+      const { message, code } = await parseErrorPayload(res);
+      throw new ApiError(401, message, code);
+    }
+    if (res.status === 403) {
+      const { message, code } = await parseErrorPayload(res);
+      if (code === 'ACCOUNT_BANNED' && token && getAuthToken() === token) {
+        clearAuthToken();
+        accountBannedCallback?.(message);
+      }
+      throw new ApiError(403, message, code);
     }
     if (!res.ok) {
-      throw new ApiError(res.status, await parseErrorMessage(res));
+      const { message, code } = await parseErrorPayload(res);
+      throw new ApiError(res.status, message, code);
     }
     return res.blob();
   },

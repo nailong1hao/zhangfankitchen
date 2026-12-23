@@ -77,6 +77,8 @@ export interface UserProfile {
   friends: FriendItem[];
   showcaseItems: ShowcaseItem[];
   privacyPrefs?: PrivacyNotifyPrefs;
+  themeId?: ThemeId;
+  uiStyleId?: UiStyleId;
 }
 
 export type CookMethod = '炒锅' | '汤锅' | '烤箱' | '免开火';
@@ -494,6 +496,21 @@ export interface HydratedAppState {
   chatMessages: ChatMessage[];
   recipes: Recipe[];
   recipeVideos: RecipeVideoItem[];
+}
+
+export interface SyncSharedState {
+  challenges: Challenge[];
+  creatives: CreativeItem[];
+  seasonalDishes: SeasonalDish[];
+  likedSeasonalIds: string[];
+  likedCreativeIds: string[];
+  restaurants: RestaurantSpot[];
+  posts: CommunityPost[];
+  notifications: NotificationItem[];
+  dmThreads: DirectMessageThread[];
+  drafts: DraftItem[];
+  favorites: FavoriteBucket;
+  likes: FavoriteBucket;
 }
 
 export interface AuthUser {

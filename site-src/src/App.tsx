@@ -22,7 +22,9 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace("#", "");
-      if (["home", "reports", "prototype", "video_poster", "about"].includes(hash)) {
+      if (!hash) {
+        setCurrentPage("home");
+      } else if (["home", "reports", "prototype", "video_poster", "about"].includes(hash)) {
         setCurrentPage(hash as PageId);
       }
     };
@@ -34,6 +36,7 @@ export default function App() {
   const handleNavigate = (page: PageId) => {
     setCurrentPage(page);
     window.location.hash = page;
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   return (

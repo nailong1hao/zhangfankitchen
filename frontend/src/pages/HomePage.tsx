@@ -397,7 +397,7 @@ export const HomePage: React.FC = () => {
                 aria-label="消息通知"
               >
                 <Bell className="w-4 h-4" strokeWidth={2} />
-                {unreadNotificationCount > 0 && (
+                {profile.privacyPrefs?.dmAlerts !== false && unreadNotificationCount > 0 && (
                   <span
                     className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E99A68] ring-2 ring-[#E8EFE3]"
                     aria-hidden="true"
@@ -495,49 +495,74 @@ export const HomePage: React.FC = () => {
               setCarouselPaused(false);
             }}
           >
-            <div
-              onPointerDown={handleBannerPointerDown}
-              onPointerMove={handleBannerPointerMove}
-              onPointerUp={handleBannerPointerUp}
-              onPointerCancel={handleBannerPointerCancel}
-              onClick={() => {
-                if (pointerDraggedRef.current) return;
-                navigate(currentSlide.route);
-              }}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  navigate(currentSlide.route);
-                }
-              }}
-              className="relative rounded-[20px] overflow-hidden h-[142px] shadow-[0_6px_18px_rgba(66,72,63,0.08)] cursor-pointer group select-none transition-colors duration-300"
-              style={{ backgroundColor: currentSlide.bgTone }}
-            >
-              <img
-                key={currentSlide.id}
-                src={currentSlide.image}
-                alt={currentSlide.title}
-                draggable={false}
-                className="absolute right-0 top-0 h-full w-[66%] object-cover object-center transition-transform duration-500 group-hover:scale-[1.03] animate-zf-fade"
-              />
+            <div className="relative rounded-[20px] overflow-hidden h-[142px] shadow-[0_6px_18px_rgba(66,72,63,0.08)] group select-none transition-colors duration-300" style={{ backgroundColor: currentSlide.bgTone }}>
               <div
-                className="absolute inset-0"
-                style={{
-                  background: `linear-gradient(90deg, ${currentSlide.gradientFrom} 0%, ${currentSlide.gradientFrom}F2 44%, transparent 100%)`,
+                onPointerDown={handleBannerPointerDown}
+                onPointerMove={handleBannerPointerMove}
+                onPointerUp={handleBannerPointerUp}
+                onPointerCancel={handleBannerPointerCancel}
+                onClick={() => {
+                  if (pointerDraggedRef.current) return;
+                  navigate(currentSlide.route);
                 }}
-                aria-hidden="true"
-              />
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate(currentSlide.route);
+                  }
+                }}
+                className="relative w-full h-full cursor-pointer"
+              >
+                <img
+                  key={currentSlide.id}
+                  src={currentSlide.image}
+                  alt={currentSlide.title}
+                  draggable={false}
+                  className="absolute right-0 top-0 h-full w-[66%] object-cover object-center transition-transform duration-500 group-hover:scale-[1.03] animate-zf-fade"
+                />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background: `linear-gradient(90deg, ${currentSlide.gradientFrom} 0%, ${currentSlide.gradientFrom}F2 44%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
 
-              {/* 右上角点击暂停/继续轮播按钮（触屏友好） */}
+                <div className="relative z-10 h-full flex flex-col justify-center items-start px-3.5 py-3 max-w-[66%]">
+                  <span
+                    className="inline-block text-[10.5px] font-semibold px-2 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: currentSlide.badgeBg,
+                      color: currentSlide.badgeText,
+                    }}
+                  >
+                    {currentSlide.badge}
+                  </span>
+                  <h2 className="text-[18.5px] font-bold text-[#42483F] mt-1 leading-tight tracking-tight">
+                    {currentSlide.title}
+                  </h2>
+                  <p className="text-[11px] text-[#5C584F] mt-0.5 line-clamp-2 leading-snug">
+                    {currentSlide.subtitle}
+                  </p>
+                  <span
+                    className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-semibold px-3 py-1 rounded-full shadow-xs transition-transform group-hover:translate-x-0.5"
+                    style={{
+                      backgroundColor: currentSlide.ctaBg,
+                      color: currentSlide.ctaText,
+                    }}
+                  >
+                    <span>{currentSlide.ctaLabel}</span>
+                    <ArrowRight className="w-3 h-3" strokeWidth={2.3} />
+                  </span>
+                </div>
+              </div>
+
+              {/* 右上角点击暂停/继续轮播按钮（独立兄弟按钮，避免嵌套交互控件） */}
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setManualPaused((prev) => !prev);
-                }}
-                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => setManualPaused((prev) => !prev)}
                 aria-pressed={manualPaused}
                 aria-label={manualPaused ? '继续自动轮播' : '暂停自动轮播'}
                 className="absolute top-2.5 right-2.5 z-20 px-2 py-1 rounded-full bg-[#42483F]/65 hover:bg-[#42483F]/80 text-white text-[10.5px] font-medium backdrop-blur-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
@@ -554,34 +579,6 @@ export const HomePage: React.FC = () => {
                   </>
                 )}
               </button>
-
-              <div className="relative z-10 h-full flex flex-col justify-center items-start px-3.5 py-3 max-w-[66%]">
-                <span
-                  className="inline-block text-[10.5px] font-semibold px-2 py-0.5 rounded-full"
-                  style={{
-                    backgroundColor: currentSlide.badgeBg,
-                    color: currentSlide.badgeText,
-                  }}
-                >
-                  {currentSlide.badge}
-                </span>
-                <h2 className="text-[18.5px] font-bold text-[#42483F] mt-1 leading-tight tracking-tight">
-                  {currentSlide.title}
-                </h2>
-                <p className="text-[11px] text-[#5C584F] mt-0.5 line-clamp-2 leading-snug">
-                  {currentSlide.subtitle}
-                </p>
-                <span
-                  className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-semibold px-3 py-1 rounded-full shadow-xs transition-transform group-hover:translate-x-0.5"
-                  style={{
-                    backgroundColor: currentSlide.ctaBg,
-                    color: currentSlide.ctaText,
-                  }}
-                >
-                  <span>{currentSlide.ctaLabel}</span>
-                  <ArrowRight className="w-3 h-3" strokeWidth={2.3} />
-                </span>
-              </div>
             </div>
 
             {/* 轮播圆点指示器 + 快捷标签切换 */}

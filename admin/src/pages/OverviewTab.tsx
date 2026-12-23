@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { OverviewResponse } from '../types';
+import { ACTION_LABELS } from '../constants/auditLabels';
 
 export type AdminNavKey = 'overview' | 'moderation' | 'challenges' | 'governance' | 'announcements';
 
@@ -18,31 +19,6 @@ interface OverviewTabProps {
   loading: boolean;
   onJump: (tab: AdminNavKey, subFilter?: string) => void;
 }
-
-const ACTION_LABELS: Record<string, string> = {
-  admin_login: '登录后台',
-  post_approved: '通过帖子',
-  post_rejected: '驳回帖子',
-  post_pending: '退回待审',
-  post_ai_recheck: '触发 AI 重审',
-  post_pin: '置顶帖子',
-  post_unpin: '取消置顶',
-  post_delete: '删除帖子',
-  comment_approved: '通过评论',
-  comment_rejected: '驳回评论',
-  comment_delete: '删除评论',
-  challenge_create: '创建大赛',
-  challenge_create_and_push: '发布并推送大赛',
-  challenge_update: '编辑大赛',
-  challenge_push: '推送大赛通知',
-  challenge_delete: '删除大赛',
-  user_ban: '暂停用户',
-  user_unban: '恢复用户',
-  user_reset_password: '重置密码',
-  creative_delete: '删除创意配方',
-  seasonal_delete: '删除时令风味',
-  announcement_broadcast: '群发全站公告',
-};
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -108,7 +84,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, loading, onJump 
 
         <button
           type="button"
-          onClick={() => onJump('moderation', stats.pendingPosts > 0 ? 'pending' : 'pending_comments')}
+          onClick={() =>
+            onJump(
+              'moderation',
+              stats.pendingPosts > 0 || stats.pendingComments === 0 ? 'pending' : 'pending_comments'
+            )
+          }
           className={`text-left rounded-xl border p-5 transition-colors ${
             totalPending > 0
               ? 'bg-[#FFF9F2] border-[#EC834A]/50 hover:border-[#EC834A]'
@@ -185,11 +166,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, loading, onJump 
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-[#233329]">复核异常评论</span>
                 <span className="px-2 py-0.5 rounded-full bg-[#FDF1E8] text-[#B8561F] text-xs font-semibold tabular-nums">
-                  {stats.pendingComments + stats.rejectedComments}
+                  {stats.pendingComments + stats.rejectedComments} 条
                 </span>
               </div>
               <p className="mt-1.5 text-xs text-[#67766C] leading-relaxed">
-                排查被 AI 拦截或转人工的评论，支持恢复展示或永久删除。
+                排查被 AI 拦截或转人工的异常评论（按关联帖子分组展示），支持恢复或删除。
               </p>
             </button>
 

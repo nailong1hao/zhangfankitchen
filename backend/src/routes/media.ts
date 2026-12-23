@@ -274,8 +274,15 @@ async function handleBiliVideoProxy(req: Request, res: Response): Promise<void> 
   }
 }
 
-mediaRouter.get('/videos/bili/:bvid', handleBiliVideoProxy);
-mediaRouter.head('/videos/bili/:bvid', handleBiliVideoProxy);
+const biliProxyRateLimit = createRateLimiter({
+  bucket: 'bili-video-proxy',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 120,
+  message: '教学视频请求过于频繁，请稍后再试',
+});
+
+mediaRouter.get('/videos/bili/:bvid', biliProxyRateLimit, handleBiliVideoProxy);
+mediaRouter.head('/videos/bili/:bvid', biliProxyRateLimit, handleBiliVideoProxy);
 
 // ============================================================
 // 2. 中文神经语音合成 GET /api/tts（zh-CN-XiaoxiaoNeural + 磁盘缓存）

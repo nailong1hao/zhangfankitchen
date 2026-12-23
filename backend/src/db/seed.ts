@@ -1033,6 +1033,7 @@ export function resetUserPersonalData(db: SqlDb, userId: string, username: strin
   const decSeasonalLikes = db.prepare(
     'UPDATE seasonal_dishes SET likes = MAX(0, likes - 1) WHERE id = ?;'
   );
+  const decCreativeLikes = db.prepare('UPDATE creatives SET likes = MAX(0, likes - 1) WHERE id = ?;');
   for (const row of likedRows) {
     const cat = String(row.category);
     const tid = String(row.target_id);
@@ -1040,6 +1041,7 @@ export function resetUserPersonalData(db: SqlDb, userId: string, username: strin
     else if (cat === 'recipes') decRecipeLikes.run(tid);
     else if (cat === 'challenges') decChallengeLikes.run(tid);
     else if (cat === 'seasonal') decSeasonalLikes.run(tid);
+    else if (cat === 'creatives') decCreativeLikes.run(tid);
   }
 
   const userTables = [

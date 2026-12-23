@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bot,
   ChefHat,
   ExternalLink,
@@ -13,7 +14,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AdminApiError, adminApi, getAdminToken, setAdminToken } from './api';
+import {
+  AdminApiError,
+  adminApi,
+  getAdminToken,
+  setAdminToken,
+  setAdminUnauthorizedHandler,
+} from './api';
 import { AnnouncementsTab } from './pages/AnnouncementsTab';
 import { ChallengesTab } from './pages/ChallengesTab';
 import { GovernanceTab } from './pages/GovernanceTab';
@@ -44,6 +51,7 @@ const NAV_ITEMS: Array<{
 export const App: React.FC = () => {
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [checkingAuth, setCheckingAuth] = useState<boolean>(() => Boolean(getAdminToken()));
+  const [authError, setAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<AdminNavKey>('overview');
   const [moderationFilter, setModerationFilter] = useState<string>('pending');
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -51,6 +59,10 @@ export const App: React.FC = () => {
   const [refreshTick, setRefreshTick] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  const adminRef = useRef<AdminUser | null>(null);
+  adminRef.current = admin;
+  const overviewReqIdRef = useRef(0);
 
   const notify = useCallback((message: string, tone: 'success' | 'error' | 'info' = 'info') => {
     const id = Date.now();
@@ -64,51 +76,74 @@ export const App: React.FC = () => {
     setAdminToken('');
     setAdmin(null);
     setOverview(null);
+    setAuthError(null);
+    setActiveTab('overview');
+    setRefreshTick(0);
+    setMobileMenuOpen(false);
   }, []);
 
+  useEffect(() => {
+    setAdminUnauthorizedHandler(() => {
+      const wasLoggedIn = Boolean(adminRef.current);
+      handleLogout();
+      if (wasLoggedIn) {
+        notify('管理员登录状态已过期，请重新登录', 'error');
+      }
+    });
+    return () => {
+      setAdminUnauthorizedHandler(null);
+    };
+  }, [handleLogout, notify]);
+
   const loadOverview = useCallback(async (silent = false) => {
+    const reqId = ++overviewReqIdRef.current;
     if (!silent) setOverviewLoading(true);
     try {
       const data = await adminApi.overview();
+      if (reqId !== overviewReqIdRef.current) return;
       setOverview(data);
     } catch (err) {
+      if (reqId !== overviewReqIdRef.current) return;
       if (err instanceof AdminApiError && err.status === 401) {
-        handleLogout();
-        notify('管理员登录状态已过期，请重新登录', 'error');
-      } else if (!silent) {
+        return;
+      }
+      if (!silent) {
         notify(err instanceof Error ? err.message : '刷新概览数据失败', 'error');
       }
     } finally {
-      if (!silent) setOverviewLoading(false);
+      if (!silent && reqId === overviewReqIdRef.current) {
+        setOverviewLoading(false);
+      }
     }
-  }, [handleLogout, notify]);
+  }, [notify]);
 
-  useEffect(() => {
+  const verifySession = useCallback(async () => {
     if (!getAdminToken()) {
+      setAuthError(null);
       setCheckingAuth(false);
       return;
     }
-    let cancelled = false;
-    void adminApi
-      .me()
-      .then((res) => {
-        if (!cancelled) {
-          setAdmin(res.admin);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAdminToken('');
-          setAdmin(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setCheckingAuth(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    setCheckingAuth(true);
+    setAuthError(null);
+    try {
+      const res = await adminApi.me();
+      setAdmin(res.admin);
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAdminToken('');
+        setAdmin(null);
+        setAuthError(null);
+      } else {
+        setAuthError(err instanceof Error ? err.message : '无法连接管理后台服务，请稍后重试');
+      }
+    } finally {
+      setCheckingAuth(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void verifySession();
+  }, [verifySession]);
 
   useEffect(() => {
     if (admin) {
@@ -143,6 +178,39 @@ export const App: React.FC = () => {
     return (
       <div className="min-h-screen bg-[#F7F8F4] flex items-center justify-center text-sm text-[#5E6E64]">
         正在验证管理员会话…
+      </div>
+    );
+  }
+
+  if (!admin && authError) {
+    return (
+      <div className="min-h-screen bg-[#F7F8F4] flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-[#DCE4D9] shadow-sm p-6 text-center space-y-4">
+          <div className="w-11 h-11 rounded-full bg-[#FFFBEB] border border-[#F59E0B]/40 text-[#B45309] flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-[#233329]">暂时无法验证管理员会话</h2>
+            <p className="text-xs text-[#617066] leading-relaxed">{authError}</p>
+          </div>
+          <div className="flex items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => void verifySession()}
+              className="px-4 py-2 rounded-xl bg-[#4E6E58] hover:bg-[#3F5C48] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>重试连接</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-4 py-2 rounded-xl border border-[#D4DDD1] hover:bg-[#F3F6F1] text-[#34453B] text-xs font-medium"
+            >
+              重新登录
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -289,14 +357,16 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-2.5 shrink-0">
             <span
               className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
-                overview?.system.aiConfigured
-                  ? 'bg-white border-[#C8DBC9] text-[#2F5B3E]'
-                  : 'bg-[#FFFBEB] border-[#F59E0B]/40 text-[#92400E]'
+                overview && !overview.system.aiConfigured
+                  ? 'bg-[#FFFBEB] border-[#F59E0B]/40 text-[#92400E]'
+                  : 'bg-white border-[#C8DBC9] text-[#2F5B3E]'
               }`}
             >
               <Bot className="w-3.5 h-3.5" />
               <span>
-                AI 审查：{overview?.system.aiModerationModel || 'claude-haiku-5-5'}
+                {overview && !overview.system.aiConfigured
+                  ? 'AI 审查：未配置（规则兜底）'
+                  : `AI 审查：${overview?.system.aiModerationModel || 'claude-haiku-5-5'}`}
               </span>
             </span>
 

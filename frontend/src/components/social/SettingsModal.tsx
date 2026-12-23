@@ -18,6 +18,7 @@ import {
   Smartphone,
   Users,
 } from 'lucide-react';
+import { buildApiUrl } from '../../api/client';
 import { useApp } from '../../context/AppContext';
 import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
 import {
@@ -164,20 +165,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const updatePref = (key: keyof PrivacyNotifyPrefs) => {
     const next: PrivacyNotifyPrefs = { ...prefs, [key]: !prefs[key] };
-    void updateProfile({ privacyPrefs: next });
-    showToast(
-      `${PREF_LABELS[key]}已${next[key] ? '开启' : '关闭'}`,
-      next[key] ? 'success' : 'info'
-    );
+    void updateProfile({ privacyPrefs: next })
+      .then(() => {
+        showToast(
+          `${PREF_LABELS[key]}已${next[key] ? '开启' : '关闭'}`,
+          next[key] ? 'success' : 'info'
+        );
+      })
+      .catch(() => {});
   };
 
   const toggleDislike = (item: string) => {
     const exists = profile.dislikes.includes(item);
-    updateProfile({
+    void updateProfile({
       dislikes: exists
         ? profile.dislikes.filter((d) => d !== item)
         : [...profile.dislikes, item],
-    });
+    }).catch(() => {});
   };
 
   const handleCheckHotUpdate = async () => {
@@ -273,16 +277,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
 
     try {
+      let clearedBySw = false;
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('controllerchange', doReload, {
           once: true,
         });
         const reg = await navigator.serviceWorker.getRegistration();
-        if (reg?.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-        reg?.active?.postMessage({ type: 'CLEAR_ALL_WEB_CACHES' });
+        const targetWorker = reg?.active ?? navigator.serviceWorker.controller ?? null;
+        if (targetWorker) {
+          clearedBySw = await new Promise<boolean>((resolve) => {
+            const timeoutId = window.setTimeout(() => resolve(false), 1200);
+            try {
+              const channel = new MessageChannel();
+              channel.port1.onmessage = () => {
+                window.clearTimeout(timeoutId);
+                resolve(true);
+              };
+              targetWorker.postMessage({ type: 'CLEAR_ALL_WEB_CACHES' }, [channel.port2]);
+            } catch {
+              window.clearTimeout(timeoutId);
+              targetWorker.postMessage({ type: 'CLEAR_ALL_WEB_CACHES' });
+              resolve(false);
+            }
+          });
+        }
+        if (reg?.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
         await reg?.update().catch(() => undefined);
       }
-      if ('caches' in window) {
+
+      // 仅当无活跃 SW 接管清理时，由页面兜底清缓存并补回 offline.html
+      if (!clearedBySw && 'caches' in window) {
         const keys = await caches.keys();
         const pageCacheNames = keys.filter((k) => k.startsWith('zhangfan-pages'));
         await Promise.all(
@@ -295,28 +321,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )
             .map((k) => caches.delete(k))
         );
-        // 页面缓存里存着离线兜底页 offline.html，清理后立即补回，避免切换途中断网时无页可退
         await Promise.all(
           pageCacheNames.map(async (name) => {
             try {
               const cache = await caches.open(name);
               await cache.add(new Request('/offline.html', { cache: 'reload' }));
             } catch {
-              // 断网时忽略，Service Worker 安装/激活时会再次补齐
+              // 断网时忽略
             }
           })
         );
-        try {
-          const reg = await navigator.serviceWorker?.getRegistration();
-          reg?.active?.postMessage({ type: 'RECACHE_OFFLINE_PAGE' });
-        } catch {
-          // ignore
-        }
       }
     } catch {
       // ignore
     }
-    window.setTimeout(doReload, 650);
+    window.setTimeout(doReload, 350);
   };
 
   const renderToggleRow = (
@@ -429,8 +448,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => {
-                          updateProfile({ persona: opt.id });
-                          showToast(`厨艺身份已更新为「${opt.label}」`, 'success');
+                          void updateProfile({ persona: opt.id })
+                            .then(() => {
+                              showToast(`厨艺身份已更新为「${opt.label}」`, 'success');
+                            })
+                            .catch(() => {});
                         }}
                         className={`w-full flex items-center gap-3 p-2.5 rounded-[14px] text-left cursor-pointer transition-colors border ${
                           active
@@ -474,7 +496,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <button
                           key={level}
                           type="button"
-                          onClick={() => updateProfile({ spiceLevel: level })}
+                          onClick={() => void updateProfile({ spiceLevel: level }).catch(() => {})}
                           className={`px-3 py-1.5 rounded-full text-[12px] font-semibold cursor-pointer transition-colors ${
                             active
                               ? 'bg-[#91A982] text-white'
@@ -498,7 +520,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <button
                           key={level}
                           type="button"
-                          onClick={() => updateProfile({ saltLevel: level })}
+                          onClick={() => void updateProfile({ saltLevel: level }).catch(() => {})}
                           className={`py-1.5 rounded-full text-[12px] font-semibold cursor-pointer transition-colors ${
                             active
                               ? 'bg-[#91A982] text-white'
@@ -522,7 +544,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <button
                           key={goal}
                           type="button"
-                          onClick={() => updateProfile({ dietGoal: goal })}
+                          onClick={() => void updateProfile({ dietGoal: goal }).catch(() => {})}
                           className={`py-1.5 rounded-full text-[12px] font-semibold cursor-pointer transition-colors ${
                             active
                               ? 'bg-[#91A982] text-white'
@@ -547,7 +569,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       aria-label="减少默认做饭人数"
                       onClick={() =>
-                        updateProfile({ defaultServings: Math.max(1, profile.defaultServings - 1) })
+                        void updateProfile({
+                          defaultServings: Math.max(1, profile.defaultServings - 1),
+                        }).catch(() => {})
                       }
                       className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                     >
@@ -560,7 +584,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       aria-label="增加默认做饭人数"
                       onClick={() =>
-                        updateProfile({ defaultServings: Math.min(6, profile.defaultServings + 1) })
+                        void updateProfile({
+                          defaultServings: Math.min(6, profile.defaultServings + 1),
+                        }).catch(() => {})
                       }
                       className="w-8 h-8 rounded-full bg-[#E8EFE3] text-[#42483F] flex items-center justify-center cursor-pointer"
                     >
@@ -613,6 +639,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   () => updatePref('expiryAlerts')
                 )}
                 {renderToggleRow(
+                  '新作品默认公开',
+                  prefs.publicNewPosts,
+                  () => updatePref('publicNewPosts')
+                )}
+                {renderToggleRow(
                   '允许厨友向我发起私信',
                   prefs.allowDmFromAll,
                   () => updatePref('allowDmFromAll')
@@ -624,7 +655,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 onClick={() => {
                   onClose();
-                  resetOnboarding();
+                  void resetOnboarding().catch(() => {});
                 }}
                 className="w-full py-2.5 rounded-full bg-white hover:bg-[#E8EFE3]/60 border border-[#E8EFE3] text-[#42483F] text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
@@ -799,7 +830,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </>
                   ) : (
                     <a
-                      href={remoteApkInfo?.downloadUrl || DEFAULT_APK_DOWNLOAD_URL}
+                      href={(() => {
+                        const raw = remoteApkInfo?.downloadUrl || DEFAULT_APK_DOWNLOAD_URL;
+                        return /^https?:\/\//i.test(raw) ? raw : buildApiUrl(raw);
+                      })()}
                       download="zhangfan-latest.apk"
                       className="w-full py-2.5 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] text-[#42483F] text-[12px] font-bold flex items-center justify-center gap-1.5 transition-colors"
                     >
@@ -921,7 +955,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => {
                           setResettingSqlite(true);
                           setConfirmResetSqlite(false);
-                          void resetSqliteDatabase().finally(() => setResettingSqlite(false));
+                          void resetSqliteDatabase()
+                            .catch(() => {})
+                            .finally(() => setResettingSqlite(false));
                         }}
                         className="flex-1 py-1.5 rounded-full bg-[#C04832] text-white text-[11.5px] font-bold cursor-pointer"
                       >

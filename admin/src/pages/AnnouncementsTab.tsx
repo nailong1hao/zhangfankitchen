@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, History, Loader2, Megaphone, Send, Trophy } from 'lucide-react';
-import { adminApi } from '../api';
+import { AdminApiError, adminApi } from '../api';
+import { ACTION_LABELS, TARGET_TYPE_LABELS } from '../constants/auditLabels';
 import type { AdminAuditLog, SiteAnnouncement } from '../types';
 
 interface AnnouncementsTabProps {
@@ -22,33 +23,44 @@ export const AnnouncementsTab: React.FC<AnnouncementsTabProps> = ({
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const requestIdRef = useRef(0);
+  const lastRefreshTickRef = useRef(refreshTick);
+
   const loadAll = useCallback(async (silent = false) => {
+    const reqId = ++requestIdRef.current;
     if (!silent) setLoading(true);
     try {
       const [annRes, logRes] = await Promise.all([
         adminApi.listAnnouncements(),
         adminApi.listAuditLogs(),
       ]);
+      if (reqId !== requestIdRef.current) return;
       setAnnouncements(annRes.announcements);
       setLogs(logRes.logs);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      if (err instanceof AdminApiError && err.status === 401) return;
       if (!silent) {
         onNotify(err instanceof Error ? err.message : '加载公告与日志失败', 'error');
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && reqId === requestIdRef.current) setLoading(false);
     }
   }, [onNotify]);
+
+  const loadAllRef = useRef(loadAll);
+  loadAllRef.current = loadAll;
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
   useEffect(() => {
-    if (refreshTick > 0) {
-      void loadAll(true);
+    if (refreshTick > 0 && refreshTick !== lastRefreshTickRef.current) {
+      lastRefreshTickRef.current = refreshTick;
+      void loadAllRef.current(true);
     }
-  }, [refreshTick, loadAll]);
+  }, [refreshTick]);
 
   const handleBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +77,7 @@ export const AnnouncementsTab: React.FC<AnnouncementsTabProps> = ({
       await loadAll();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '发送公告失败', 'error');
     } finally {
       setSending(false);
@@ -214,11 +227,14 @@ export const AnnouncementsTab: React.FC<AnnouncementsTabProps> = ({
                     <td className="px-4 py-3 text-xs font-medium text-[#233329] whitespace-nowrap">
                       {log.adminUsername}
                     </td>
-                    <td className="px-4 py-3 text-xs text-[#355240] font-medium whitespace-nowrap">
-                      {log.action}
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="inline-block px-2 py-0.5 rounded-md bg-[#EEF3EC] text-[#355240] text-xs font-medium">
+                        {ACTION_LABELS[log.action] || log.action}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-[#233329] max-w-[220px] truncate">
-                      {log.targetType} / {log.targetTitle || log.targetId || '-'}
+                      {TARGET_TYPE_LABELS[log.targetType] || log.targetType} /{' '}
+                      {log.targetTitle || log.targetId || '-'}
                     </td>
                     <td className="px-6 py-3 text-xs text-[#617066] max-w-[420px] break-words">
                       {log.detail || '-'}

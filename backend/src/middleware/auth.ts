@@ -11,10 +11,11 @@ export interface AuthenticatedRequest extends Request {
 interface JwtPayload {
   sub: string;
   username: string;
+  tv?: number;
 }
 
-export function signAuthToken(user: AuthUser): string {
-  return jwt.sign({ sub: user.id, username: user.username }, config.jwtSecret, {
+export function signAuthToken(user: AuthUser, tokenVersion = 0): string {
+  return jwt.sign({ sub: user.id, username: user.username, tv: tokenVersion }, config.jwtSecret, {
     algorithm: 'HS256',
     expiresIn: '7d',
   });
@@ -48,9 +49,18 @@ export function requireAuth(
 
     const db = getDb();
     const row = db
-      .prepare('SELECT id, username, password_hash, is_banned, ban_reason FROM users WHERE id = ? LIMIT 1;')
+      .prepare(
+        'SELECT id, username, password_hash, is_banned, ban_reason, COALESCE(token_version, 0) AS token_version FROM users WHERE id = ? LIMIT 1;'
+      )
       .get(decoded.sub) as
-      | { id: string; username: string; password_hash: string; is_banned?: number; ban_reason?: string }
+      | {
+          id: string;
+          username: string;
+          password_hash: string;
+          is_banned?: number;
+          ban_reason?: string;
+          token_version?: number;
+        }
       | undefined;
 
     if (!row || row.password_hash === '!locked-npc') {
@@ -58,11 +68,19 @@ export function requireAuth(
       return;
     }
 
+    if (Number(row.token_version ?? 0) !== Number(decoded.tv ?? 0)) {
+      res.status(401).json({ error: '登录凭证已失效，请重新登录' });
+      return;
+    }
+
     if (Number(row.is_banned ?? 0) === 1) {
       const reason = typeof row.ban_reason === 'string' && row.ban_reason.trim()
         ? `：${row.ban_reason.trim()}`
         : '';
-      res.status(403).json({ error: `当前账号已被管理员暂停使用${reason}` });
+      res.status(403).json({
+        error: `当前账号已被管理员暂停使用${reason}`,
+        code: 'ACCOUNT_BANNED',
+      });
       return;
     }
 

@@ -121,6 +121,9 @@ export function createApp(): express.Express {
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (req.secure) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
 
     const isProtectedPath =
       req.path === '/admin' ||
@@ -130,10 +133,16 @@ export function createApp(): express.Express {
 
     if (isProtectedPath) {
       res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-      res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+      );
       res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
     } else {
-      res.setHeader('Content-Security-Policy', publicFrameAncestorsCsp);
+      res.setHeader(
+        'Content-Security-Policy',
+        `object-src 'none'; base-uri 'self'; form-action 'self'; ${publicFrameAncestorsCsp}`
+      );
       res.setHeader(
         'Permissions-Policy',
         `camera=(${publicPermissionsAllow}), microphone=(${publicPermissionsAllow})`
@@ -201,8 +210,8 @@ export function createApp(): express.Express {
     res.json(readAndroidReleaseMetadata());
   });
 
-  // 免鉴权：Android 最新安装包下载（流式发送）
-  app.get('/downloads/zhangfan-latest.apk', (_req, res, next) => {
+  // 免鉴权：Android 最新安装包下载（流式发送，HEAD 请求短路返回元数据头）
+  app.get('/downloads/zhangfan-latest.apk', (req, res, next) => {
     const apkPath = path.join(config.androidReleasesDir, 'zhangfan-latest.apk');
     if (!fs.existsSync(apkPath)) {
       res.status(404).json({ error: '暂无可下载的 Android 安装包' });
@@ -225,6 +234,11 @@ export function createApp(): express.Express {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Content-Disposition', 'attachment; filename="zhangfan-latest.apk"');
     res.setHeader('Content-Length', String(stat.size));
+
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
 
     const stream = fs.createReadStream(apkPath);
     stream.on('error', (err) => {
@@ -325,7 +339,9 @@ export function createApp(): express.Express {
         setHeaders: (res, filePath) => {
           const normalized = filePath.replace(/\\/g, '/');
           const ext = path.extname(normalized).toLowerCase();
-          if (ext === '.html' || ext === '.js' || ext === '.css') {
+          if (VITE_HASHED_ASSET_RE.test(normalized)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (ext === '.html' || ext === '.js' || ext === '.css') {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
           } else if (normalized.includes('/assets/')) {
             res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');

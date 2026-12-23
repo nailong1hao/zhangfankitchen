@@ -7,6 +7,7 @@ interface LightboxProps {
   imageUrl: string;
   title: string;
   caption?: string;
+  downloadFilename?: string;
 }
 
 export const Lightbox: React.FC<LightboxProps> = ({
@@ -15,12 +16,14 @@ export const Lightbox: React.FC<LightboxProps> = ({
   imageUrl,
   title,
   caption,
+  downloadFilename,
 }) => {
   const [scale, setScale] = useState(1);
 
   useEffect(() => {
     if (isOpen) {
       setScale(1);
+      const prevOverflow = document.body.style.overflow;
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === "Escape") onClose();
       };
@@ -28,12 +31,16 @@ export const Lightbox: React.FC<LightboxProps> = ({
       document.body.style.overflow = "hidden";
       return () => {
         window.removeEventListener("keydown", handleKeyDown);
-        document.body.style.overflow = "auto";
+        document.body.style.overflow = prevOverflow;
       };
     }
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+
+  const resolvedDownloadName =
+    downloadFilename ||
+    (title ? (/\.[a-z0-9]{2,5}$/i.test(title) ? title : `${title}.png`) : "download.png");
 
   const handleZoomIn = () => setScale((s) => Math.min(s + 0.25, 2.5));
   const handleZoomOut = () => setScale((s) => Math.max(s - 0.25, 0.5));
@@ -87,7 +94,7 @@ export const Lightbox: React.FC<LightboxProps> = ({
             </button>
             <a
               href={imageUrl}
-              download={title || "download"}
+              download={resolvedDownloadName}
               className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors inline-flex"
               title="下载原图"
               aria-label="下载原图"
@@ -106,14 +113,13 @@ export const Lightbox: React.FC<LightboxProps> = ({
         </div>
 
         {/* Image Preview Container */}
-        <div className="w-full overflow-y-auto max-h-[82vh] flex flex-col items-center p-2 sm:p-4 rounded-xl bg-stone-900/60 custom-scrollbar">
+        <div className="w-full overflow-auto max-h-[82vh] p-2 sm:p-4 rounded-xl bg-stone-900/60 custom-scrollbar">
           <div
             style={{
-              transform: `scale(${scale})`,
-              transformOrigin: "top center",
-              transition: "transform 0.15s ease-out",
+              width: `${Math.round(scale * 100)}%`,
+              transition: "width 0.15s ease-out",
             }}
-            className="w-full max-w-2xl flex justify-center py-2"
+            className="mx-auto py-2 min-w-[280px]"
           >
             <img
               src={imageUrl}

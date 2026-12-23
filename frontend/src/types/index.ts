@@ -624,6 +624,7 @@ export interface SyncSharedState {
   restaurants: RestaurantSpot[];
   posts: CommunityPost[];
   notifications: NotificationItem[];
+  dmThreads?: DirectMessageThread[];
   drafts: DraftItem[];
   favorites: FavoriteBucket;
   likes: FavoriteBucket;

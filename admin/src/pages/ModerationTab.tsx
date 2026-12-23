@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Check,
@@ -12,8 +12,9 @@ import {
   ShieldAlert,
   Trash2,
   X,
+  ZoomIn,
 } from 'lucide-react';
-import { adminApi } from '../api';
+import { AdminApiError, adminApi } from '../api';
 import type { AdminComment, AdminPost } from '../types';
 
 interface ModerationTabProps {
@@ -94,6 +95,7 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>(initialFilter || 'pending');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [posts, setPosts] = useState<AdminPost[]>([]);
   const [counts, setCounts] = useState({
     all: 0,
@@ -105,6 +107,8 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null);
   const [rejectModal, setRejectModal] = useState<{
     kind: 'post' | 'comment';
     postId: string;
@@ -113,52 +117,85 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
   } | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  const requestIdRef = useRef(0);
+  const lastRefreshTickRef = useRef(refreshTick);
+
   useEffect(() => {
     if (initialFilter) {
       setStatusFilter(initialFilter);
     }
   }, [initialFilter]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchText);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchText]);
+
+  useEffect(() => {
+    if (!previewImage && !rejectModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (previewImage) setPreviewImage(null);
+        else if (rejectModal) setRejectModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewImage, rejectModal]);
+
   const loadPosts = useCallback(async (silent = false) => {
+    const reqId = ++requestIdRef.current;
     if (!silent) setLoading(true);
     try {
       const res = await adminApi.listPosts({
         status: statusFilter,
         source: sourceFilter,
-        q: searchText,
+        q: debouncedSearch,
       });
+      if (reqId !== requestIdRef.current) return;
       setPosts(res.posts);
       setCounts(res.counts);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      if (err instanceof AdminApiError && err.status === 401) return;
       if (!silent) {
         onNotify(err instanceof Error ? err.message : '加载帖子列表失败', 'error');
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && reqId === requestIdRef.current) setLoading(false);
     }
-  }, [onNotify, searchText, sourceFilter, statusFilter]);
+  }, [debouncedSearch, onNotify, sourceFilter, statusFilter]);
+
+  const loadPostsRef = useRef(loadPosts);
+  loadPostsRef.current = loadPosts;
 
   useEffect(() => {
     void loadPosts();
   }, [loadPosts]);
 
   useEffect(() => {
-    if (refreshTick > 0) {
-      void loadPosts(true);
+    if (refreshTick > 0 && refreshTick !== lastRefreshTickRef.current) {
+      lastRefreshTickRef.current = refreshTick;
+      void loadPostsRef.current(true);
     }
-  }, [refreshTick, loadPosts]);
+  }, [refreshTick]);
 
   const handleReviewPost = async (
-    post: AdminPost,
+    postId: string,
     status: 'approved' | 'rejected' | 'pending',
-    reason?: string
+    reason?: string,
+    isPrivate?: boolean
   ) => {
-    setBusyId(post.id);
+    setBusyId(postId);
     try {
-      await adminApi.reviewPost(post.id, { status, reason, notifyAuthor: true });
+      await adminApi.reviewPost(postId, { status, reason, notifyAuthor: true });
       onNotify(
         status === 'approved'
-          ? '已通过并上线到社区'
+          ? isPrivate
+            ? '已审核通过（该作品仅作者可见）'
+            : '已通过并上线到社区'
           : status === 'rejected'
             ? '已驳回并通知作者'
             : '已退回待复核',
@@ -167,6 +204,7 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
       await loadPosts();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '审核操作失败', 'error');
     } finally {
       setBusyId(null);
@@ -187,6 +225,7 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
       await loadPosts();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '触发 AI 重审失败', 'error');
     } finally {
       setBusyId(null);
@@ -199,7 +238,9 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
       await adminApi.pinPost(post.id, !post.isPinned);
       onNotify(post.isPinned ? '已取消置顶' : '已置顶至社区首位', 'success');
       await loadPosts();
+      onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '置顶操作失败', 'error');
     } finally {
       setBusyId(null);
@@ -216,6 +257,7 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
       await loadPosts();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '删除帖子失败', 'error');
     } finally {
       setBusyId(null);
@@ -224,17 +266,18 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
 
   const handleReviewComment = async (
     postId: string,
-    cmt: AdminComment,
+    commentId: string,
     status: 'approved' | 'rejected',
     reason?: string
   ) => {
-    setBusyId(`${postId}:${cmt.id}`);
+    setBusyId(`${postId}:${commentId}`);
     try {
-      await adminApi.reviewComment(postId, cmt.id, { status, reason });
+      await adminApi.reviewComment(postId, commentId, { status, reason });
       onNotify(status === 'approved' ? '评论已放行展示' : '评论已驳回隐藏', 'success');
       await loadPosts();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '评论审核失败', 'error');
     } finally {
       setBusyId(null);
@@ -251,6 +294,7 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
       await loadPosts();
       onStatsChanged();
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) return;
       onNotify(err instanceof Error ? err.message : '删除评论失败', 'error');
     } finally {
       setBusyId(null);
@@ -265,16 +309,9 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
     setRejectModal(null);
     setRejectReason('');
     if (current.kind === 'post') {
-      const target = posts.find((p) => p.id === current.postId);
-      if (target) {
-        await handleReviewPost(target, 'rejected', reason);
-      }
+      await handleReviewPost(current.postId, 'rejected', reason);
     } else if (current.commentId) {
-      const targetPost = posts.find((p) => p.id === current.postId);
-      const targetCmt = targetPost?.comments.find((c) => c.id === current.commentId);
-      if (targetCmt) {
-        await handleReviewComment(current.postId, targetCmt, 'rejected', reason);
-      }
+      await handleReviewComment(current.postId, current.commentId, 'rejected', reason);
     }
   };
 
@@ -382,16 +419,37 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
               >
                 <div className="p-5 flex flex-col lg:flex-row gap-5">
                   {/* 封面缩略图 */}
-                  <div className="w-full lg:w-44 h-40 lg:h-36 rounded-xl bg-[#EEF3EC] border border-[#E2E8DF] overflow-hidden shrink-0 flex items-center justify-center">
-                    {post.imageUrl ? (
-                      <img
-                        src={post.imageUrl}
-                        alt={post.title || '作品配图'}
-                        className="w-full h-full object-cover block"
-                      />
+                  <div className="w-full lg:w-44 h-40 lg:h-36 rounded-xl bg-[#EEF3EC] border border-[#E2E8DF] overflow-hidden shrink-0 flex items-center justify-center relative group">
+                    {post.imageUrl && !brokenImages[post.id] ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewImage({
+                            src: post.imageUrl!,
+                            title: post.title || '作品配图',
+                          })
+                        }
+                        className="w-full h-full relative block focus:outline-none"
+                        title="点击查看大图"
+                      >
+                        <img
+                          src={post.imageUrl}
+                          alt={post.title || '作品配图'}
+                          onError={() =>
+                            setBrokenImages((prev) => ({ ...prev, [post.id]: true }))
+                          }
+                          className="w-full h-full object-cover block"
+                        />
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/65 text-white text-[11px] inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <ZoomIn className="w-3 h-3" />
+                          <span>大图</span>
+                        </span>
+                      </button>
                     ) : (
                       <div className="text-center px-3">
-                        <div className="text-xs font-medium text-[#5A6D60]">内置插画封面</div>
+                        <div className="text-xs font-medium text-[#5A6D60]">
+                          {post.imageUrl ? '图片暂不可用' : '内置插画封面'}
+                        </div>
                         <div className="text-[11px] text-[#7D8C82] mt-1">{post.art}</div>
                       </div>
                     )}
@@ -447,6 +505,12 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
                       </div>
                     )}
 
+                    {post.isPrivate && (
+                      <div className="rounded-lg bg-[#F3F4F6] border border-[#E5E7EB] px-3 py-1.5 text-[11px] text-[#4B5563]">
+                        该作品已被作者设为私密（仅作者本人可见），审核通过后也不会向其他用户公开。
+                      </div>
+                    )}
+
                     {/* AI / 人工审核结论条 */}
                     <div className="rounded-xl bg-[#F8FAF6] border border-[#E4EBE1] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -493,11 +557,11 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => void handleReviewPost(post, 'approved')}
+                        onClick={() => void handleReviewPost(post.id, 'approved', undefined, post.isPrivate)}
                         className="flex-1 lg:flex-none px-3 py-2 rounded-lg bg-[#4E6E58] hover:bg-[#3F5C48] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                       >
                         {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                        <span>通过上线</span>
+                        <span>{post.isPrivate ? '通过（仅作者可见）' : '通过上线'}</span>
                       </button>
                     )}
 
@@ -532,8 +596,13 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
 
                     <button
                       type="button"
-                      disabled={isBusy}
+                      disabled={isBusy || (Boolean(post.isPrivate) && !post.isPinned)}
                       onClick={() => void handlePin(post)}
+                      title={
+                        post.isPrivate && !post.isPinned
+                          ? '私密作品仅作者可见，不支持社区置顶'
+                          : undefined
+                      }
                       className="flex-1 lg:flex-none px-3 py-2 rounded-lg border border-[#D4DDD1] bg-white hover:bg-[#F3F6F1] disabled:opacity-50 text-[#34453B] text-xs font-medium inline-flex items-center justify-center gap-1.5"
                     >
                       <Pin className="w-3.5 h-3.5" />
@@ -614,8 +683,8 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
                                   <button
                                     type="button"
                                     disabled={cmtBusy}
-                                    onClick={() => void handleReviewComment(post.id, cmt, 'approved')}
-                                    className="px-2.5 py-1 rounded-md bg-[#4E6E58] hover:bg-[#3F5C48] text-white text-xs font-medium"
+                                    onClick={() => void handleReviewComment(post.id, cmt.id, 'approved')}
+                                    className="px-2.5 py-1 rounded-md bg-[#4E6E58] hover:bg-[#3F5C48] disabled:opacity-50 text-white text-xs font-medium"
                                   >
                                     放行
                                   </button>
@@ -633,7 +702,7 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
                                         title: cmt.content.slice(0, 28),
                                       });
                                     }}
-                                    className="px-2.5 py-1 rounded-md bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#A33630] border border-[#F5C2C0] text-xs font-medium"
+                                    className="px-2.5 py-1 rounded-md bg-[#FEF2F2] hover:bg-[#FEE2E2] disabled:opacity-50 text-[#A33630] border border-[#F5C2C0] text-xs font-medium"
                                   >
                                     驳回
                                   </button>
@@ -642,7 +711,7 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
                                   type="button"
                                   disabled={cmtBusy}
                                   onClick={() => void handleDeleteComment(post.id, cmt)}
-                                  className="px-2.5 py-1 rounded-md border border-[#DCE4D9] hover:bg-[#FEF2F2] text-[#7D4B47] text-xs"
+                                  className="px-2.5 py-1 rounded-md border border-[#DCE4D9] hover:bg-[#FEF2F2] disabled:opacity-50 text-[#7D4B47] text-xs"
                                 >
                                   删除
                                 </button>
@@ -660,10 +729,50 @@ export const ModerationTab: React.FC<ModerationTabProps> = ({
         </div>
       )}
 
+      {/* 图片原图放大灯箱 */}
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewImage(null)}
+        >
+          <div
+            className="relative max-w-4xl max-h-[90vh] flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between text-white text-xs px-1">
+              <span className="font-medium truncate max-w-md">{previewImage.title}</span>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white"
+                aria-label="关闭大图预览"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={previewImage.src}
+              alt={previewImage.title}
+              className="max-w-full max-h-[82vh] object-contain rounded-xl shadow-2xl bg-black/30"
+            />
+          </div>
+        </div>
+      )}
+
       {/* 驳回理由弹窗 */}
       {rejectModal && (
-        <div className="fixed inset-0 z-50 bg-[#1B2720]/45 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl border border-[#DCE4D9] shadow-xl p-6">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-[#1B2720]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setRejectModal(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl border border-[#DCE4D9] shadow-xl p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-base font-bold text-[#233329]">
               驳回{rejectModal.kind === 'post' ? '作品' : '评论'}
             </h3>

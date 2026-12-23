@@ -59,6 +59,7 @@ import type {
   SeasonType,
   ShowcaseItem,
   SpiceLevel,
+  SyncSharedState,
   ThemeId,
   UiStyleId,
   UserProfile,
@@ -675,6 +676,212 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     }
   }
 
+  // 共享与同步切片（挑战、创意、时令、好店、帖子、通知、私信、草稿、收藏点赞）
+  const shared = buildSyncSharedState(db, userId);
+
+  // Cart & Orders
+  const cart: CartItem[] = (
+    db.prepare('SELECT * FROM cart_items WHERE user_id = ? ORDER BY sort_order ASC;').all(userId) as Row[]
+  ).map((row) => ({
+    item: safeJsonParse(row.item_json, {} as CartItem['item']),
+    quantity: Number(row.quantity ?? 1),
+  }));
+
+  const orders: OrderItem[] = (
+    db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY sort_order ASC;').all(userId) as Row[]
+  ).map((row) => ({
+    id: String(row.id),
+    items: safeJsonParse<CartItem[]>(row.items_json, []),
+    total: Number(row.total ?? 0),
+    status: String(row.status ?? '已下单') as OrderItem['status'],
+    createdAt: String(row.created_at),
+  }));
+
+  // Check-ins
+  const checkIns: CheckInRecord[] = (
+    db.prepare('SELECT * FROM check_ins WHERE user_id = ? ORDER BY sort_order ASC;').all(userId) as Row[]
+  ).map((row) => {
+    const mood = normalizeCheckInMood({
+      moodId: row.mood_id,
+      moodLabel: row.mood_label,
+      moodEmoji: row.mood_emoji,
+    });
+    return {
+      id: String(row.id),
+      recipeId: String(row.recipe_id),
+      recipeName: String(row.recipe_name),
+      art: String(row.art) as FoodArtKind,
+      imageUrl: row.image_url ? String(row.image_url) : undefined,
+      note: String(row.note),
+      moodEmoji: mood.moodEmoji,
+      moodId: mood.moodId,
+      moodLabel: mood.moodLabel,
+      createdAt: String(row.created_at),
+    };
+  });
+
+  // Chat messages
+  const chatMessages = readUserChatMessages(db, userId);
+
+  // Recipes & Videos
+  const recipes = readAllRecipes(db);
+  const recipeVideos: RecipeVideoItem[] = (
+    db.prepare('SELECT * FROM recipe_videos ORDER BY sort_order ASC;').all() as Row[]
+  ).map((row) => ({
+    id: String(row.id),
+    recipeId: String(row.recipe_id),
+    title: String(row.title),
+    kind: String(row.kind) === 'bilibili' ? 'bilibili' : ('mp4' as RecipeVideoKind),
+    url: String(row.url),
+    bvid: row.bvid ? String(row.bvid) : undefined,
+    sourceRepo: String(row.source_repo ?? ''),
+    author: String(row.author ?? ''),
+    durationLabel: String(row.duration_label ?? ''),
+    tags: safeJsonParse<string[]>(row.tags_json, []),
+  }));
+
+  return {
+    ...(themeId ? { themeId } : {}),
+    ...(uiStyleId ? { uiStyleId } : {}),
+    profile,
+    customIngredients,
+    ingredients,
+    fridgeItems,
+    recentRecipeIds,
+    basketNames,
+    moodTags,
+    homeFilterTags,
+    activeMealPlans,
+    savedMealPlanRecords,
+    ...shared,
+    cart,
+    orders,
+    checkIns,
+    chatMessages,
+    recipes,
+    recipeVideos,
+  };
+}
+
+export function getDbStatsForUser(db: SqlDb, userId: string) {
+  const countQuery = (sql: string, ...params: SQLInputValue[]): number => {
+    const row = db.prepare(sql).get(...params) as { c: number } | undefined;
+    return Number(row?.c ?? 0);
+  };
+
+  const tables = [
+    {
+      table: 'ingredients',
+      label: '食材大全',
+      count: countQuery('SELECT COUNT(*) AS c FROM ingredients WHERE user_id IS NULL OR user_id = ?;', userId),
+    },
+    { table: 'fridge_items', label: '我的食材', count: countQuery('SELECT COUNT(*) AS c FROM fridge_items WHERE user_id = ?;', userId) },
+    { table: 'recipes', label: '食谱库', count: countQuery('SELECT COUNT(*) AS c FROM recipes;') },
+    { table: 'recipe_ingredients', label: '食谱用料', count: countQuery('SELECT COUNT(*) AS c FROM recipe_ingredients;') },
+    { table: 'recipe_steps', label: '烹饪步骤', count: countQuery('SELECT COUNT(*) AS c FROM recipe_steps;') },
+    { table: 'recipe_videos', label: '做菜视频', count: countQuery('SELECT COUNT(*) AS c FROM recipe_videos;') },
+    { table: 'check_ins', label: '做饭打卡', count: countQuery('SELECT COUNT(*) AS c FROM check_ins WHERE user_id = ?;', userId) },
+    { table: 'community_posts', label: '社区动态', count: countQuery('SELECT COUNT(*) AS c FROM community_posts;') },
+    { table: 'challenges', label: '厨房挑战', count: countQuery('SELECT COUNT(*) AS c FROM challenges;') },
+    { table: 'creatives', label: '创意配方', count: countQuery('SELECT COUNT(*) AS c FROM creatives;') },
+    { table: 'seasonal_dishes', label: '时令风味', count: countQuery('SELECT COUNT(*) AS c FROM seasonal_dishes;') },
+    { table: 'restaurants', label: '周边好店', count: countQuery('SELECT COUNT(*) AS c FROM restaurants;') },
+    { table: 'orders', label: '市集订单', count: countQuery('SELECT COUNT(*) AS c FROM orders WHERE user_id = ?;', userId) },
+    { table: 'drafts', label: '笔记草稿', count: countQuery('SELECT COUNT(*) AS c FROM drafts WHERE user_id = ?;', userId) },
+    { table: 'favorites_likes', label: '收藏点赞', count: countQuery('SELECT COUNT(*) AS c FROM favorites_likes WHERE user_id = ?;', userId) },
+    { table: 'chat_messages', label: '小厨对话', count: countQuery('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = ?;', userId) },
+    { table: 'direct_messages', label: '饭搭子私信', count: countQuery('SELECT COUNT(*) AS c FROM direct_messages WHERE user_id = ?;', userId) },
+  ];
+
+  return {
+    ready: true,
+    engine: getDatabaseEngineLabel(),
+    dbSizeBytes: getDatabaseFileSize(),
+    lastSyncedAt: getLastSyncedAt(),
+    persistedOnServer: true,
+    tables,
+  };
+}
+
+export function normalizeModerationStatus(raw: unknown): ModerationStatus {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'pending' || s === 'rejected' || s === 'approved') return s;
+  return 'approved';
+}
+
+export function filterVisibleComments(
+  comments: PostComment[],
+  viewerUserId: string
+): PostComment[] {
+  return comments.filter((c) => {
+    const status = c.moderationStatus ?? 'approved';
+    if (status === 'approved') return true;
+    return Boolean(c.authorId && c.authorId === viewerUserId);
+  });
+}
+
+export function mapCommunityPostRow(
+  row: Row,
+  viewerUserId: string,
+  followedAuthorIds: Set<string>,
+  includeAllComments = false
+): CommunityPost {
+  const authorId = String(row.author_id);
+  const allComments = safeJsonParse<PostComment[]>(row.comments_json, []);
+  const visibleComments = includeAllComments
+    ? allComments
+    : filterVisibleComments(allComments, viewerUserId).map(({ reviewedBy: _rb, ...rest }) => rest);
+
+  const rawSource = String(row.moderation_source ?? '').trim();
+  const moderationSource: ModerationSource =
+    rawSource === 'ai' || rawSource === 'admin' || rawSource === 'fallback' || rawSource === 'seed'
+      ? rawSource
+      : 'seed';
+
+  const rawRisk = String(row.ai_risk_level ?? '').trim();
+  const aiRiskLevel: ModerationRiskLevel | undefined =
+    rawRisk === 'low' || rawRisk === 'medium' || rawRisk === 'high' ? rawRisk : undefined;
+
+  const rawScore = row.ai_score;
+  const aiScore =
+    rawScore !== null && rawScore !== undefined && Number.isFinite(Number(rawScore))
+      ? Number(rawScore)
+      : undefined;
+
+  return {
+    id: String(row.id),
+    author: String(row.author),
+    authorId,
+    authorAvatar: String(row.author_avatar),
+    isFollowed: authorId === viewerUserId || followedAuthorIds.has(authorId),
+    city: String(row.city),
+    title: String(row.title),
+    content: String(row.content),
+    art: String(row.art) as FoodArtKind,
+    imageUrl: row.image_url ? String(row.image_url) : undefined,
+    tags: safeJsonParse<string[]>(row.tags_json, []),
+    recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
+    challengeId: row.challenge_id ? String(row.challenge_id) : undefined,
+    likes: Number(row.likes ?? 0),
+    comments: visibleComments,
+    createdAt: String(row.created_at),
+    encouragementBadge: row.encouragement_badge ? String(row.encouragement_badge) : undefined,
+    isMine: authorId === viewerUserId,
+    moderationStatus: normalizeModerationStatus(row.moderation_status),
+    moderationReason: row.moderation_reason ? String(row.moderation_reason) : undefined,
+    moderationSource,
+    aiScore,
+    aiRiskLevel,
+    aiLabels: safeJsonParse<string[]>(row.ai_labels_json, []),
+    aiModel: row.ai_model ? String(row.ai_model) : undefined,
+    reviewedAt: row.reviewed_at ? String(row.reviewed_at) : undefined,
+    ...(includeAllComments && row.reviewed_by ? { reviewedBy: String(row.reviewed_by) } : {}),
+    isPinned: Number(row.is_pinned ?? 0) === 1,
+    isPrivate: Number(row.is_private ?? 0) === 1,
+  };
+}
+
+export function buildSyncSharedState(db: SqlDb, userId: string): SyncSharedState {
   // Challenges + joins
   const joinedSet = new Set(
     (
@@ -781,7 +988,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     recommendedBy: row.recommended_by ? String(row.recommended_by) : undefined,
   }));
 
-  // Community posts (isFollowed 按用户隔离，且仅向他人展示已通过审核的帖子；作者本人可见自己的待审/驳回帖)
+  // Community posts (isFollowed 按用户隔离，且仅向他人展示已通过审核且公开的帖子；作者本人可见自己的全部帖子)
   const followedAuthorIds = readUserFollowedAuthorIds(db, userId);
   const posts: CommunityPost[] = (
     db
@@ -820,23 +1027,8 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     read: Number(row.read ?? 0) === 1,
   }));
 
-  // Cart & Orders
-  const cart: CartItem[] = (
-    db.prepare('SELECT * FROM cart_items WHERE user_id = ? ORDER BY sort_order ASC;').all(userId) as Row[]
-  ).map((row) => ({
-    item: safeJsonParse(row.item_json, {} as CartItem['item']),
-    quantity: Number(row.quantity ?? 1),
-  }));
-
-  const orders: OrderItem[] = (
-    db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY sort_order ASC;').all(userId) as Row[]
-  ).map((row) => ({
-    id: String(row.id),
-    items: safeJsonParse<CartItem[]>(row.items_json, []),
-    total: Number(row.total ?? 0),
-    status: String(row.status ?? '已下单') as OrderItem['status'],
-    createdAt: String(row.created_at),
-  }));
+  // Direct messages (私信)
+  const { threads: dmThreads } = readUserDirectMessages(db, userId);
 
   // Drafts
   const drafts: DraftItem[] = (
@@ -857,65 +1049,7 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
   const likedSeasonalIds = readLikedSeasonalIds(db, userId);
   const likedCreativeIds = readLikedCreativeIds(db, userId);
 
-  // Check-ins
-  const checkIns: CheckInRecord[] = (
-    db.prepare('SELECT * FROM check_ins WHERE user_id = ? ORDER BY sort_order ASC;').all(userId) as Row[]
-  ).map((row) => {
-    const mood = normalizeCheckInMood({
-      moodId: row.mood_id,
-      moodLabel: row.mood_label,
-      moodEmoji: row.mood_emoji,
-    });
-    return {
-      id: String(row.id),
-      recipeId: String(row.recipe_id),
-      recipeName: String(row.recipe_name),
-      art: String(row.art) as FoodArtKind,
-      imageUrl: row.image_url ? String(row.image_url) : undefined,
-      note: String(row.note),
-      moodEmoji: mood.moodEmoji,
-      moodId: mood.moodId,
-      moodLabel: mood.moodLabel,
-      createdAt: String(row.created_at),
-    };
-  });
-
-  // Direct messages (私信)
-  const { threads: dmThreads } = readUserDirectMessages(db, userId);
-
-  // Chat messages
-  const chatMessages = readUserChatMessages(db, userId);
-
-  // Recipes & Videos
-  const recipes = readAllRecipes(db);
-  const recipeVideos: RecipeVideoItem[] = (
-    db.prepare('SELECT * FROM recipe_videos ORDER BY sort_order ASC;').all() as Row[]
-  ).map((row) => ({
-    id: String(row.id),
-    recipeId: String(row.recipe_id),
-    title: String(row.title),
-    kind: String(row.kind) === 'bilibili' ? 'bilibili' : ('mp4' as RecipeVideoKind),
-    url: String(row.url),
-    bvid: row.bvid ? String(row.bvid) : undefined,
-    sourceRepo: String(row.source_repo ?? ''),
-    author: String(row.author ?? ''),
-    durationLabel: String(row.duration_label ?? ''),
-    tags: safeJsonParse<string[]>(row.tags_json, []),
-  }));
-
   return {
-    ...(themeId ? { themeId } : {}),
-    ...(uiStyleId ? { uiStyleId } : {}),
-    profile,
-    customIngredients,
-    ingredients,
-    fridgeItems,
-    recentRecipeIds,
-    basketNames,
-    moodTags,
-    homeFilterTags,
-    activeMealPlans,
-    savedMealPlanRecords,
     challenges,
     creatives,
     seasonalDishes,
@@ -925,150 +1059,9 @@ export function hydrateUserState(db: SqlDb, userId: string): HydratedAppState {
     posts,
     notifications,
     dmThreads,
-    cart,
-    orders,
     drafts,
     favorites,
     likes,
-    checkIns,
-    chatMessages,
-    recipes,
-    recipeVideos,
-  };
-}
-
-export function getDbStatsForUser(db: SqlDb, userId: string) {
-  const countQuery = (sql: string, ...params: SQLInputValue[]): number => {
-    const row = db.prepare(sql).get(...params) as { c: number } | undefined;
-    return Number(row?.c ?? 0);
-  };
-
-  const tables = [
-    {
-      table: 'ingredients',
-      label: '食材大全',
-      count: countQuery('SELECT COUNT(*) AS c FROM ingredients WHERE user_id IS NULL OR user_id = ?;', userId),
-    },
-    { table: 'fridge_items', label: '我的食材', count: countQuery('SELECT COUNT(*) AS c FROM fridge_items WHERE user_id = ?;', userId) },
-    { table: 'recipes', label: '食谱库', count: countQuery('SELECT COUNT(*) AS c FROM recipes;') },
-    { table: 'recipe_ingredients', label: '食谱用料', count: countQuery('SELECT COUNT(*) AS c FROM recipe_ingredients;') },
-    { table: 'recipe_steps', label: '烹饪步骤', count: countQuery('SELECT COUNT(*) AS c FROM recipe_steps;') },
-    { table: 'recipe_videos', label: '做菜视频', count: countQuery('SELECT COUNT(*) AS c FROM recipe_videos;') },
-    { table: 'check_ins', label: '做饭打卡', count: countQuery('SELECT COUNT(*) AS c FROM check_ins WHERE user_id = ?;', userId) },
-    { table: 'community_posts', label: '社区动态', count: countQuery('SELECT COUNT(*) AS c FROM community_posts;') },
-    { table: 'challenges', label: '厨房挑战', count: countQuery('SELECT COUNT(*) AS c FROM challenges;') },
-    { table: 'creatives', label: '创意配方', count: countQuery('SELECT COUNT(*) AS c FROM creatives;') },
-    { table: 'seasonal_dishes', label: '时令风味', count: countQuery('SELECT COUNT(*) AS c FROM seasonal_dishes;') },
-    { table: 'restaurants', label: '周边好店', count: countQuery('SELECT COUNT(*) AS c FROM restaurants;') },
-    { table: 'orders', label: '市集订单', count: countQuery('SELECT COUNT(*) AS c FROM orders WHERE user_id = ?;', userId) },
-    { table: 'drafts', label: '笔记草稿', count: countQuery('SELECT COUNT(*) AS c FROM drafts WHERE user_id = ?;', userId) },
-    { table: 'favorites_likes', label: '收藏点赞', count: countQuery('SELECT COUNT(*) AS c FROM favorites_likes WHERE user_id = ?;', userId) },
-    { table: 'chat_messages', label: '小厨对话', count: countQuery('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = ?;', userId) },
-    { table: 'direct_messages', label: '饭搭子私信', count: countQuery('SELECT COUNT(*) AS c FROM direct_messages WHERE user_id = ?;', userId) },
-  ];
-
-  return {
-    ready: true,
-    engine: getDatabaseEngineLabel(),
-    dbSizeBytes: getDatabaseFileSize(),
-    lastSyncedAt: getLastSyncedAt(),
-    persistedOnServer: true,
-    tables,
-  };
-}
-
-export function normalizeModerationStatus(raw: unknown): ModerationStatus {
-  const s = String(raw ?? '').trim().toLowerCase();
-  if (s === 'pending' || s === 'rejected' || s === 'approved') return s;
-  return 'approved';
-}
-
-export function filterVisibleComments(
-  comments: PostComment[],
-  viewerUserId: string
-): PostComment[] {
-  return comments.filter((c) => {
-    const status = c.moderationStatus ?? 'approved';
-    if (status === 'approved') return true;
-    return Boolean(c.authorId && c.authorId === viewerUserId);
-  });
-}
-
-export function mapCommunityPostRow(
-  row: Row,
-  viewerUserId: string,
-  followedAuthorIds: Set<string>,
-  includeAllComments = false
-): CommunityPost {
-  const authorId = String(row.author_id);
-  const allComments = safeJsonParse<PostComment[]>(row.comments_json, []);
-  const visibleComments = includeAllComments
-    ? allComments
-    : filterVisibleComments(allComments, viewerUserId);
-
-  const rawSource = String(row.moderation_source ?? '').trim();
-  const moderationSource: ModerationSource =
-    rawSource === 'ai' || rawSource === 'admin' || rawSource === 'fallback' || rawSource === 'seed'
-      ? rawSource
-      : 'seed';
-
-  const rawRisk = String(row.ai_risk_level ?? '').trim();
-  const aiRiskLevel: ModerationRiskLevel | undefined =
-    rawRisk === 'low' || rawRisk === 'medium' || rawRisk === 'high' ? rawRisk : undefined;
-
-  const rawScore = row.ai_score;
-  const aiScore =
-    rawScore !== null && rawScore !== undefined && Number.isFinite(Number(rawScore))
-      ? Number(rawScore)
-      : undefined;
-
-  return {
-    id: String(row.id),
-    author: String(row.author),
-    authorId,
-    authorAvatar: String(row.author_avatar),
-    isFollowed: authorId === viewerUserId || followedAuthorIds.has(authorId),
-    city: String(row.city),
-    title: String(row.title),
-    content: String(row.content),
-    art: String(row.art) as FoodArtKind,
-    imageUrl: row.image_url ? String(row.image_url) : undefined,
-    tags: safeJsonParse<string[]>(row.tags_json, []),
-    recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
-    challengeId: row.challenge_id ? String(row.challenge_id) : undefined,
-    likes: Number(row.likes ?? 0),
-    comments: visibleComments,
-    createdAt: String(row.created_at),
-    encouragementBadge: row.encouragement_badge ? String(row.encouragement_badge) : undefined,
-    isMine: authorId === viewerUserId,
-    moderationStatus: normalizeModerationStatus(row.moderation_status),
-    moderationReason: row.moderation_reason ? String(row.moderation_reason) : undefined,
-    moderationSource,
-    aiScore,
-    aiRiskLevel,
-    aiLabels: safeJsonParse<string[]>(row.ai_labels_json, []),
-    aiModel: row.ai_model ? String(row.ai_model) : undefined,
-    reviewedAt: row.reviewed_at ? String(row.reviewed_at) : undefined,
-    reviewedBy: row.reviewed_by ? String(row.reviewed_by) : undefined,
-    isPinned: Number(row.is_pinned ?? 0) === 1,
-    isPrivate: Number(row.is_private ?? 0) === 1,
-  };
-}
-
-export function buildSyncSharedState(db: SqlDb, userId: string) {
-  const full = hydrateUserState(db, userId);
-  return {
-    challenges: full.challenges,
-    creatives: full.creatives,
-    seasonalDishes: full.seasonalDishes,
-    likedSeasonalIds: full.likedSeasonalIds,
-    likedCreativeIds: full.likedCreativeIds,
-    restaurants: full.restaurants,
-    posts: full.posts,
-    notifications: full.notifications,
-    drafts: full.drafts,
-    favorites: full.favorites,
-    likes: full.likes,
   };
 }
 

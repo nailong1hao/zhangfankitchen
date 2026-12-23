@@ -368,6 +368,7 @@ function parseVoiceTranscriptToDrafts(
 
 export const IngredientsPage: React.FC = () => {
   const {
+    profile,
     fridgeItems,
     ingredients,
     recipes,
@@ -852,6 +853,7 @@ export const IngredientsPage: React.FC = () => {
       };
 
       recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        if (recognitionRef.current !== recognition) return;
         let combined = '';
         for (let i = 0; i < event.results.length; i += 1) {
           combined += event.results[i][0]?.transcript ?? '';
@@ -1255,7 +1257,7 @@ export const IngredientsPage: React.FC = () => {
         {activeSubTab === 'fridge' ? (
           <>
             {/* 临期提醒横幅 */}
-            {expiringItems.length > 0 && (
+            {profile.privacyPrefs?.expiryAlerts !== false && expiringItems.length > 0 && (
               <button
                 type="button"
                 onClick={() => setOnlyExpiring((v) => !v)}

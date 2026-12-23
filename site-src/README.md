@@ -18,7 +18,7 @@ site-src/
 │   └── pdf.worker.min.mjs  # PDF.js Worker 脚本
 └── src/
     ├── components/         # 页头、页脚、灯箱、PDF 预览与视频弹窗
-    ├── data/               # 阶段报告、原型模块与团队成员数据
+    ├── data/               # 阶段报告与团队成员数据
     └── pages/              # 首页、阶段报告、软件原型、视频/海报、关于我们
 ```
 

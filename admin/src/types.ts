@@ -97,6 +97,16 @@ export interface AdminPost {
   isPrivate?: boolean;
 }
 
+export interface ModerationSummary {
+  status: ModerationStatus;
+  riskLevel: ModerationRiskLevel;
+  score: number;
+  categories: string[];
+  reason: string;
+  source: ModerationSource;
+  model: string;
+}
+
 export interface AdminChallenge {
   id: string;
   title: string;
@@ -108,6 +118,7 @@ export interface AdminChallenge {
   participants: number;
   likes: number;
   prizes: string[];
+  joined?: boolean;
   art: string;
   tag: string;
   endDate: string;
@@ -150,6 +161,7 @@ export interface AdminCreative {
   learners: number;
   tags: string[];
   coverUrl?: string;
+  videoUrl?: string;
 }
 
 export interface AdminSeasonalDish {
@@ -162,6 +174,7 @@ export interface AdminSeasonalDish {
   isOfficial: boolean;
   author?: string;
   art: string;
+  imageUrl?: string;
   tags: string[];
   likes: number;
   commentCount: number;

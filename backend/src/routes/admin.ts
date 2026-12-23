@@ -383,10 +383,10 @@ adminRouter.post('/posts/:id/review', (req: AdminAuthenticatedRequest, res) => {
         WHERE id = ?;`
     ).run(nextStatus, finalReason, reviewedAt, `admin:${adminUsername}`, id);
 
-    // 若该帖关联大赛且从非通过变为通过，补计参赛人数
+    // 若该帖关联大赛、公开展示且审核通过，补计参赛人数
     const challengeId = row.challenge_id ? String(row.challenge_id) : '';
     const authorId = String(row.author_id);
-    if (challengeId && nextStatus === 'approved') {
+    if (challengeId && nextStatus === 'approved' && Number(row.is_private ?? 0) !== 1) {
       syncChallengeJoinIfApproved(db, authorId, challengeId);
     }
 
@@ -455,6 +455,13 @@ adminRouter.post(
         moderation.source === 'ai' ? `ai:${moderation.model}` : `system:${moderation.model}`;
 
       const updated = runTx((db) => {
+        const current = db
+          .prepare('SELECT id, author_id, challenge_id, title, is_private FROM community_posts WHERE id = ? LIMIT 1;')
+          .get(id) as
+          | { id: string; author_id: string; challenge_id?: string | null; title?: string; is_private?: number }
+          | undefined;
+        if (!current) return null;
+
         db.prepare(
           `UPDATE community_posts
               SET moderation_status = ?,
@@ -480,8 +487,8 @@ adminRouter.post(
           id
         );
 
-        if (moderation.status === 'approved' && row.challenge_id) {
-          syncChallengeJoinIfApproved(db, String(row.author_id), String(row.challenge_id));
+        if (moderation.status === 'approved' && current.challenge_id && Number(current.is_private ?? 0) !== 1) {
+          syncChallengeJoinIfApproved(db, String(current.author_id), String(current.challenge_id));
         }
 
         writeAdminAuditLog(db, {
@@ -489,15 +496,21 @@ adminRouter.post(
           action: 'post_ai_recheck',
           targetType: 'post',
           targetId: id,
-          targetTitle: String(row.title || '未命名作品'),
+          targetTitle: String(current.title || '未命名作品'),
           detail: `模型 ${moderation.model} 判定 ${moderation.status}（风险分 ${moderation.score}）：${moderation.reason}`,
         });
 
         const refreshed = db
           .prepare('SELECT * FROM community_posts WHERE id = ? LIMIT 1;')
-          .get(id) as Record<string, unknown>;
+          .get(id) as Record<string, unknown> | undefined;
+        if (!refreshed) return null;
         return mapCommunityPostRow(refreshed, '__admin__', new Set<string>(), true);
       });
+
+      if (!updated) {
+        res.status(404).json({ error: '帖子不存在' });
+        return;
+      }
 
       res.json({ post: updated, moderation });
     } catch (err) {
@@ -1167,7 +1180,9 @@ adminRouter.post('/users/:id/reset-password', async (req: AdminAuthenticatedRequ
 
     const hash = await bcrypt.hash(newPassword, 10);
     runTx((db) => {
-      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?;').run(hash, id);
+      db.prepare(
+        'UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?;'
+      ).run(hash, id);
       writeAdminAuditLog(db, {
         adminUsername,
         action: 'user_reset_password',
@@ -1207,6 +1222,7 @@ adminRouter.get('/creatives', (_req: AdminAuthenticatedRequest, res) => {
     learners: Number(row.learners ?? 0),
     tags: safeJsonParse<string[]>(row.tags_json, []),
     coverUrl: row.cover_url ? String(row.cover_url) : undefined,
+    videoUrl: row.video_url ? String(row.video_url) : undefined,
   }));
   res.json({ creatives });
 });
@@ -1254,6 +1270,7 @@ adminRouter.get('/seasonal', (_req: AdminAuthenticatedRequest, res) => {
     isOfficial: Number(row.is_official ?? 0) === 1,
     author: row.author ? String(row.author) : undefined,
     art: String(row.art),
+    imageUrl: row.image_url ? String(row.image_url) : undefined,
     tags: safeJsonParse<string[]>(row.tags_json, []),
     likes: Number(row.likes ?? 0),
     commentCount: safeJsonParse<unknown[]>(row.comments_json, []).length,

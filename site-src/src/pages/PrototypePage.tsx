@@ -143,6 +143,8 @@ export const PrototypePage: React.FC = () => {
               <a
                 href={apkUrl}
                 download="zhangfan-latest.apk"
+                target={isExternalHost ? "_blank" : undefined}
+                rel={isExternalHost ? "noreferrer" : undefined}
                 className="px-4 py-2.5 bg-[#EC834A] hover:bg-[#d9723b] text-white text-xs sm:text-sm font-medium rounded-lg transition-all shadow-sm flex items-center gap-1.5"
               >
                 <Download size={14} />
@@ -260,6 +262,8 @@ export const PrototypePage: React.FC = () => {
                     <a
                       href={apkUrl}
                       download="zhangfan-latest.apk"
+                      target={isExternalHost ? "_blank" : undefined}
+                      rel={isExternalHost ? "noreferrer" : undefined}
                       className="w-full py-2.5 px-4 rounded-xl bg-[#FFF6EE] hover:bg-[#FDECD9] border border-[#EC834A]/35 text-[#B8561F] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Download size={14} />

@@ -27,8 +27,10 @@ let lastSyncedAt = formatChinaTimeHHMMSS();
 let dirty = false;
 let lastExportedByteLength = 0;
 
-// 防抖落盘：事务提交后合并突发写入（150ms），关键账户写操作可通过 immediateFlush 立即落盘
+// 防抖落盘：事务提交后合并突发写入（150ms），关键账户写操作可通过 immediateFlush 立即落盘；失败时指数退避（上限 5s）
 const FLUSH_DEBOUNCE_MS = 150;
+const FLUSH_MAX_BACKOFF_MS = 5000;
+let flushBackoffMs = FLUSH_DEBOUNCE_MS;
 let flushTimer: NodeJS.Timeout | null = null;
 
 const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
@@ -163,6 +165,8 @@ function loadFromBytes(SQL: SqlJsStatic, bytes?: Uint8Array | null): SqlDb {
     schemaMigrated = ensureColumn('recipe_ingredients', 'gram_hint', 'TEXT') || schemaMigrated;
     schemaMigrated = ensureColumn('users', 'is_banned', 'INTEGER NOT NULL DEFAULT 0') || schemaMigrated;
     schemaMigrated = ensureColumn('users', 'ban_reason', "TEXT NOT NULL DEFAULT ''") || schemaMigrated;
+    schemaMigrated =
+      ensureColumn('users', 'token_version', 'INTEGER NOT NULL DEFAULT 0') || schemaMigrated;
     schemaMigrated = ensureColumn('challenges', 'status', "TEXT NOT NULL DEFAULT 'active'") || schemaMigrated;
     schemaMigrated = ensureColumn('challenges', 'pushed_at', 'TEXT') || schemaMigrated;
     schemaMigrated = ensureColumn('challenges', 'push_count', 'INTEGER NOT NULL DEFAULT 0') || schemaMigrated;
@@ -249,6 +253,7 @@ function flushToLocalFile(): void {
     renameWithWindowsRetry(tmpPath, config.dbPath);
     lastExportedByteLength = bytes.byteLength;
     dirty = false;
+    flushBackoffMs = FLUSH_DEBOUNCE_MS;
     touchSyncedAt();
   } catch (err) {
     if (fd !== null) {
@@ -276,19 +281,24 @@ function clearScheduledFlush(): void {
   }
 }
 
-/** 安排一次防抖落盘；已有待执行的定时器时不重复安排 */
-function scheduleFlush(): void {
+/** 安排一次防抖落盘；已有待执行的定时器时不重复安排，失败后指数退避 */
+function scheduleFlush(delayMs = FLUSH_DEBOUNCE_MS): void {
   if (flushTimer) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
     try {
       flushIfDirty();
     } catch (err) {
-      // 落盘失败时内存数据仍在且保持 dirty，稍后自动重试
-      console.error('[zhangfan-db] 防抖落盘失败，将在稍后重试：', err);
-      if (dirty) scheduleFlush();
+      // 落盘失败时内存数据仍在且保持 dirty，按退避间隔重试避免空转刷屏
+      const nextDelay = Math.min(FLUSH_MAX_BACKOFF_MS, Math.max(FLUSH_DEBOUNCE_MS * 2, flushBackoffMs * 2));
+      flushBackoffMs = nextDelay;
+      console.error(
+        `[${new Date().toISOString()}] [zhangfan-db] 防抖落盘失败，将在 ${nextDelay}ms 后重试：`,
+        err
+      );
+      if (dirty) scheduleFlush(nextDelay);
     }
-  }, FLUSH_DEBOUNCE_MS);
+  }, delayMs);
   flushTimer.unref();
 }
 
@@ -383,7 +393,16 @@ export function runTx<T>(fn: (db: SqlDb) => T, options?: { immediateFlush?: bool
   }
   dirty = true;
   if (options?.immediateFlush) {
-    flushIfDirty();
+    try {
+      flushIfDirty();
+    } catch (err) {
+      // 事务已提交到内存，若同步落盘失败则安排退避重试，避免 dirty 搁浅
+      if (dirty) {
+        flushBackoffMs = Math.min(FLUSH_MAX_BACKOFF_MS, Math.max(FLUSH_DEBOUNCE_MS * 2, flushBackoffMs * 2));
+        scheduleFlush(flushBackoffMs);
+      }
+      throw err;
+    }
   } else {
     scheduleFlush();
   }
@@ -464,10 +483,13 @@ export function getSanitizedDatabaseFileBytes(userId: string): Buffer {
     cloned.exec("UPDATE users SET password_hash = '[REDACTED]', ban_reason = '';");
     cloned.exec("UPDATE user_profiles SET api_key = '', api_base_url = '';");
     cloned.exec('DELETE FROM admin_audit_logs;');
+    cloned.exec("DELETE FROM challenges WHERE COALESCE(status, 'active') = 'offline';");
+    cloned.exec("UPDATE site_announcements SET admin_username = 'admin', recipient_count = 0;");
     runParams(
-      "DELETE FROM community_posts WHERE author_id != ? AND COALESCE(moderation_status, 'approved') != 'approved';",
+      "DELETE FROM community_posts WHERE author_id != ? AND (COALESCE(moderation_status, 'approved') != 'approved' OR COALESCE(is_private, 0) = 1);",
       [userId]
     );
+    cloned.exec("UPDATE community_posts SET reviewed_by = 'admin' WHERE reviewed_by LIKE 'admin:%';");
     // 清理其余帖子 comments_json 中其他用户的待审/已驳回隐藏评论，并匿名化他人 authorId
     const postStmt = cloned.prepare('SELECT id, comments_json FROM community_posts;');
     const postCommentsRows: Array<{ id: string; commentsJson: string }> = [];
@@ -498,6 +520,9 @@ export function getSanitizedDatabaseFileBytes(userId: string): Buffer {
             const rec = { ...(c as Record<string, unknown>) };
             if (rec.authorId && String(rec.authorId) !== userId) {
               rec.authorId = 'user-redacted';
+            }
+            if (typeof rec.reviewedBy === 'string' && rec.reviewedBy.startsWith('admin:')) {
+              rec.reviewedBy = 'admin';
             }
             return rec;
           });

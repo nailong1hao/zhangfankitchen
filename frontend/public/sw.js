@@ -4,11 +4,13 @@ const PAGES_CACHE = `zhangfan-pages-${SW_CACHE_VERSION}`;
 const STATIC_HASHED_CACHE = `zhangfan-static-hashed-${SW_CACHE_VERSION}`;
 const MEDIA_CACHE = `zhangfan-media-${SW_CACHE_VERSION}`;
 const MEDIAPIPE_CACHE = `zhangfan-mediapipe-${SW_CACHE_VERSION}`;
+const META_CACHE = `zhangfan-meta-${SW_CACHE_VERSION}`;
 const KEEP_CACHES = new Set([
   PAGES_CACHE,
   STATIC_HASHED_CACHE,
   MEDIA_CACHE,
   MEDIAPIPE_CACHE,
+  META_CACHE,
 ]);
 
 const OFFLINE_URL = '/offline.html';
@@ -52,8 +54,8 @@ async function syncBuildVersionFromResponse(response) {
     const remoteBuildId = typeof data?.buildId === 'string' ? data.buildId : '';
     if (!remoteBuildId) return;
 
-    const pagesCache = await caches.open(PAGES_CACHE);
-    const prevResp = await pagesCache.match(BUILD_ID_META_KEY);
+    const metaCache = await caches.open(META_CACHE);
+    const prevResp = await metaCache.match(BUILD_ID_META_KEY);
     const prevBuildId = prevResp ? await prevResp.text() : '';
 
     if (prevBuildId && prevBuildId !== remoteBuildId) {
@@ -62,14 +64,13 @@ async function syncBuildVersionFromResponse(response) {
         caches.delete(STATIC_HASHED_CACHE),
         caches.delete(MEDIA_CACHE),
       ]);
-      const freshPagesCache = await caches.open(PAGES_CACHE);
       await recacheOfflinePage();
-      await freshPagesCache.put(BUILD_ID_META_KEY, new Response(remoteBuildId));
+      await metaCache.put(BUILD_ID_META_KEY, new Response(remoteBuildId));
       return;
     }
 
     if (!prevBuildId) {
-      await pagesCache.put(BUILD_ID_META_KEY, new Response(remoteBuildId));
+      await metaCache.put(BUILD_ID_META_KEY, new Response(remoteBuildId));
     }
   } catch {
     // 忽略版本校验异常
@@ -101,12 +102,20 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
+  const replyPort = event.ports && event.ports[0] ? event.ports[0] : null;
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
   if (data.type === 'CLEAR_PAGES_CACHE') {
-    // 清理后立即重新缓存离线兜底页，避免之后断网时无页可回退
-    event.waitUntil(caches.delete(PAGES_CACHE).then(() => recacheOfflinePage()));
+    // 清理页面缓存后立即重新缓存离线兜底页，不影响独立 META_CACHE 中的 buildId
+    event.waitUntil(
+      caches
+        .delete(PAGES_CACHE)
+        .then(() => recacheOfflinePage())
+        .finally(() => {
+          replyPort?.postMessage({ ok: true });
+        })
+    );
   }
   if (data.type === 'CLEAR_ALL_WEB_CACHES') {
     event.waitUntil(
@@ -114,23 +123,33 @@ self.addEventListener('message', (event) => {
         caches.delete(PAGES_CACHE),
         caches.delete(STATIC_HASHED_CACHE),
         caches.delete(MEDIA_CACHE),
-      ]).then(() => recacheOfflinePage())
+      ])
+        .then(() => recacheOfflinePage())
+        .finally(() => {
+          replyPort?.postMessage({ ok: true });
+        })
     );
   }
   if (data.type === 'RECACHE_OFFLINE_PAGE') {
-    event.waitUntil(recacheOfflinePage());
+    event.waitUntil(
+      recacheOfflinePage().finally(() => {
+        replyPort?.postMessage({ ok: true });
+      })
+    );
   }
 });
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
-  // 严格放行：仅处理同源 GET 请求；绝不拦截后端 API、展示站 /site、APK 下载 /downloads、视频 Range 流
+  // 严格放行：仅处理同源 GET 请求；绝不拦截后端 API、管理后台 /admin、展示站 /site、APK 下载 /downloads、视频 Range 流
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (
     url.pathname.startsWith('/api/') ||
+    url.pathname === '/admin' ||
+    url.pathname.startsWith('/admin/') ||
     url.pathname === '/site' ||
     url.pathname.startsWith('/site/') ||
     url.pathname.startsWith('/downloads/') ||
@@ -142,10 +161,11 @@ self.addEventListener('fetch', (event) => {
 
   // 1. 版本清单与 SW 脚本：强制 Network First；若检测到 buildId 变更自动清理旧 Web 缓存
   if (url.pathname.endsWith('/version.json') || url.pathname.endsWith('/sw.js')) {
+    const isSwScript = url.pathname.endsWith('/sw.js');
     event.respondWith(
       fetch(request, { cache: 'no-store' })
         .then((response) => {
-          if (response && response.ok && url.pathname.endsWith('/version.json')) {
+          if (response && response.ok && !isSwScript) {
             event.waitUntil(syncBuildVersionFromResponse(response));
           }
           return response;
@@ -153,6 +173,9 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(request);
           if (cached) return cached;
+          if (isSwScript) {
+            return createOfflineResponse('Offline', 'text/plain; charset=utf-8');
+          }
           return createOfflineResponse(
             JSON.stringify({ offline: true }),
             'application/json; charset=utf-8'
@@ -196,7 +219,7 @@ self.addEventListener('fetch', (event) => {
           .then(async (response) => {
             if (response && response.status === 200) {
               await cache.put(request, response.clone());
-              void trimCache(MEDIA_CACHE, MAX_MEDIA_ENTRIES);
+              event.waitUntil(trimCache(MEDIA_CACHE, MAX_MEDIA_ENTRIES));
             }
             return response;
           })
@@ -223,7 +246,7 @@ self.addEventListener('fetch', (event) => {
           const response = await fetch(request);
           if (response && response.status === 200) {
             await cache.put(request, response.clone());
-            void trimCache(STATIC_HASHED_CACHE, MAX_HASHED_ENTRIES);
+            event.waitUntil(trimCache(STATIC_HASHED_CACHE, MAX_HASHED_ENTRIES));
           }
           return response;
         } catch {

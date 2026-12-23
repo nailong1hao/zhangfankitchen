@@ -415,12 +415,12 @@ export async function generateAssistantReply(params: {
           break;
         }
         if (err instanceof ModelFallbackError) {
-          console.warn(`[AI Assistant model fallback] ${lastErrorMessage}`);
+          console.warn(`[${new Date().toISOString()}] [AI Assistant model fallback] ${lastErrorMessage}`);
           break;
         }
         if (attempt < maxAttempts) {
           console.warn(
-            `[AI Assistant retry ${attempt}/${maxAttempts} model=${currentModel}]`,
+            `[${new Date().toISOString()}] [AI Assistant retry ${attempt}/${maxAttempts} model=${currentModel}]`,
             lastErrorMessage
           );
           await new Promise((resolve) => setTimeout(resolve, 350));
@@ -435,7 +435,7 @@ export async function generateAssistantReply(params: {
     }
   }
 
-  console.warn('[AI Assistant fallback]', lastErrorMessage);
+  console.warn(`[${new Date().toISOString()}] [AI Assistant fallback]`, lastErrorMessage);
   const offline = buildOfflineAssistantReply(cleanUserMessage, profile, fridgeItems, recipes);
   return {
     content: offline.content,

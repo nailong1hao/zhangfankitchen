@@ -125,10 +125,14 @@ export const FloatingChef: React.FC<FloatingChefProps> = ({ containerRef }) => {
     }
   }, [form]);
 
-  // 卸载或隐藏时清理待触发单击定时器
+  // 卸载或隐藏时清理待触发单击定时器与在途拖拽态，避免重现时卡在 cursor-grabbing
   useEffect(() => {
     if (shouldHide) {
       clearPendingClick();
+      dragRef.current.active = false;
+      dragRef.current.pointerId = null;
+      dragRef.current.hasMoved = false;
+      setIsDragging(false);
     }
     return () => clearPendingClick();
   }, [shouldHide, clearPendingClick]);

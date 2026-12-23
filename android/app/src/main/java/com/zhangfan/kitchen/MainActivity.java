@@ -170,12 +170,20 @@ public class MainActivity extends BridgeActivity {
         if (error == null || pinnedServerCertSha256 == null) {
             return false;
         }
+        int primaryError = error.getPrimaryError();
+        if (primaryError == SslError.SSL_EXPIRED || primaryError == SslError.SSL_NOTYETVALID) {
+            return false;
+        }
         String url = error.getUrl();
         if (url == null) {
             return false;
         }
         Uri uri = Uri.parse(url);
-        if (uri == null || !ALLOWED_SERVER_HOST.equalsIgnoreCase(uri.getHost())) {
+        if (
+            uri == null ||
+            !ALLOWED_SERVER_HOST.equalsIgnoreCase(uri.getHost()) ||
+            uri.getPort() != ALLOWED_SERVER_PORT
+        ) {
             return false;
         }
 
@@ -250,9 +258,6 @@ public class MainActivity extends BridgeActivity {
                 allowedResources.add(resource);
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     neededPermissions.add(Manifest.permission.RECORD_AUDIO);
-                }
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.MODIFY_AUDIO_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
-                    neededPermissions.add(Manifest.permission.MODIFY_AUDIO_SETTINGS);
                 }
             }
         }

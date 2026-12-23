@@ -176,6 +176,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   const [voiceCmdListening, setVoiceCmdListening] = useState(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const shouldKeepListeningRef = useRef(false);
+  const voiceRetryCountRef = useRef(0);
   const autoAdvanceTimerRef = useRef<number | null>(null);
   // 播报期间及结束后 800ms 冷却期内忽略语音指令，避免设备外放 TTS 自触发
   const ttsActiveRef = useRef(false);
@@ -292,13 +293,18 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   useEffect(() => {
     return () => {
       shouldKeepListeningRef.current = false;
-      if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      if (rec) {
+        rec.onstart = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
         try {
-          recognitionRef.current.stop();
+          rec.stop();
         } catch {
           // 忽略
         }
-        recognitionRef.current = null;
       }
       if (autoAdvanceTimerRef.current !== null) {
         window.clearTimeout(autoAdvanceTimerRef.current);
@@ -532,14 +538,20 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
   const toggleVoiceCommandListening = useCallback(() => {
     if (voiceCmdListening) {
       shouldKeepListeningRef.current = false;
+      voiceRetryCountRef.current = 0;
       setVoiceCmdListening(false);
-      if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      if (rec) {
+        rec.onstart = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
         try {
-          recognitionRef.current.stop();
+          rec.stop();
         } catch {
           // 忽略
         }
-        recognitionRef.current = null;
       }
       showToast('已关闭语音指令监听', 'info');
       return;
@@ -547,7 +559,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
 
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      showToast('当前浏览器不支持语音识别，可竖大拇指隔空手势或点底部按钮触发计时', 'info');
+      showToast('当前浏览器不支持语音识别，可直接使用底部按钮控制步骤与计时', 'info');
       return;
     }
 
@@ -557,9 +569,12 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
       recognition.continuous = true;
       recognition.interimResults = false;
       recognition.onstart = () => {
+        if (recognitionRef.current !== recognition) return;
         setVoiceCmdListening(true);
       };
       recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        if (recognitionRef.current !== recognition) return;
+        voiceRetryCountRef.current = 0;
         if (ttsActiveRef.current || Date.now() < ttsCooldownUntilRef.current) {
           return;
         }
@@ -571,14 +586,29 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
         }
       };
       recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        if (recognitionRef.current !== recognition) return;
+        const fatalErrors = new Set([
+          'not-allowed',
+          'service-not-allowed',
+          'audio-capture',
+          'network',
+          'aborted',
+          'language-not-supported',
+        ]);
+        if (fatalErrors.has(event.error)) {
           shouldKeepListeningRef.current = false;
           setVoiceCmdListening(false);
-          showToast('麦克风权限未开启，可直接使用隔空手势 👍 或底部按钮计时', 'info');
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            showToast('麦克风权限未开启，可直接使用底部按钮控制步骤与计时', 'info');
+          } else {
+            showToast('语音识别暂不可用，已暂停监听，请使用底部按钮控制', 'info');
+          }
         }
       };
       recognition.onend = () => {
-        if (shouldKeepListeningRef.current) {
+        if (recognitionRef.current !== recognition) return;
+        if (shouldKeepListeningRef.current && voiceRetryCountRef.current < 3) {
+          voiceRetryCountRef.current += 1;
           try {
             recognition.start();
           } catch {
@@ -586,18 +616,20 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
             setVoiceCmdListening(false);
           }
         } else {
+          shouldKeepListeningRef.current = false;
           setVoiceCmdListening(false);
         }
       };
 
       shouldKeepListeningRef.current = true;
+      voiceRetryCountRef.current = 0;
       recognitionRef.current = recognition;
       recognition.start();
       showToast('语音指令已开启：可说“开始计时 / 暂停计时 / 下一步 / 上一步 / 重播”', 'success');
     } catch {
       shouldKeepListeningRef.current = false;
       setVoiceCmdListening(false);
-      showToast('语音识别启动受限，可使用隔空手势 👍 或底部按钮触发计时', 'info');
+      showToast('语音识别启动受限，可直接使用底部按钮控制步骤与计时', 'info');
     }
   }, [voiceCmdListening, showToast]);
 
@@ -628,7 +660,7 @@ export const RecipeLearnPage: React.FC<RecipeLearnPageProps> = ({ recipeId, init
       setGestureEnabled(true);
     }
     setIsLandscapeMode(true);
-    showToast('已进入横屏隔空手势跟做：挥手切步、张掌暂停、竖大拇指开启计时', 'success');
+    showToast('已进入横屏隔空手势跟做：张掌暂停、握拳继续、左右挥手快进/后退 10 秒、食指上指/拇指朝下调音量', 'success');
   }, [gestureEnabled, setGestureEnabled, setIsLandscapeMode, showToast]);
 
   const handleGestureFeedback = useCallback(

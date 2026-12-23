@@ -5,7 +5,6 @@ import { getDb, getSanitizedDatabaseFileBytes, runTx, type SqlDb } from '../db/d
 import {
   buildSyncSharedState,
   DEFAULT_PRIVACY_PREFS,
-  filterVisibleComments,
   getDbStatsForUser,
   hydrateUserState,
   inferIngredientMeta,
@@ -40,6 +39,7 @@ import { formatChinaDateTime, formatChinaTimeHHMM } from '../utils/timeFormat.js
 import type {
   CartItem,
   Challenge,
+  ChallengeStatus,
   ChatMessage,
   CheckInRecord,
   CommunityPost,
@@ -92,21 +92,76 @@ const dbExportRateLimit = createRateLimiter({
   keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'unknown',
 });
 
+const postCreateRateLimit = createRateLimiter({
+  bucket: 'posts-create',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 60,
+  message: '发布社区动态过于频繁，请稍后再试',
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'unknown',
+});
+
+const postCommentRateLimit = createRateLimiter({
+  bucket: 'posts-comment',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 60,
+  message: '发表评论过于频繁，请稍后再试',
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'unknown',
+});
+
+const creativeCreateRateLimit = createRateLimiter({
+  bucket: 'creatives-create',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 60,
+  message: '发布创意配方过于频繁，请稍后再试',
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'unknown',
+});
+
+const seasonalCreateRateLimit = createRateLimiter({
+  bucket: 'seasonal-create',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 60,
+  message: '发布时令风味过于频繁，请稍后再试',
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'unknown',
+});
+
+const dbResetRateLimit = createRateLimiter({
+  bucket: 'db-reset',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 60,
+  message: '重置操作过于频繁，请稍后再试',
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'unknown',
+});
+
 let dbExportInFlight = false;
 
 // 单用户数据量上限，防止恶意刷写撑爆内存库
 const MAX_FRIDGE_ITEMS_PER_USER = 300;
 const MAX_CHECK_INS_PER_USER = 2000;
 const MAX_DRAFTS_PER_USER = 200;
+const MAX_POSTS_PER_USER = 1000;
+const MAX_CREATIVES_PER_USER = 1000;
+const MAX_SEASONAL_DISHES_PER_USER = 1000;
+const MAX_CHALLENGES_PER_USER = 1000;
+const MAX_RESTAURANTS_PER_USER = 1000;
+const MAX_DIRECT_MESSAGES_PER_USER = 2000;
 // 单条帖子 / 时令风味的评论数上限（评论以 JSON 整体存储在一行内）
 const MAX_COMMENTS_PER_ITEM = 500;
 
 function countUserRows(
   db: SqlDb,
-  table: 'fridge_items' | 'check_ins' | 'drafts',
+  table: 'fridge_items' | 'check_ins' | 'drafts' | 'direct_messages',
   userId: string
 ): number {
   const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE user_id = ?;`).get(userId);
+  return Number(row?.c ?? 0);
+}
+
+function countCreatedByRows(
+  db: SqlDb,
+  table: 'creatives' | 'seasonal_dishes' | 'challenges' | 'restaurants',
+  userId: string
+): number {
+  const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE created_by_user_id = ?;`).get(userId);
   return Number(row?.c ?? 0);
 }
 
@@ -186,8 +241,8 @@ const MARKET_CATALOG_ITEMS: Record<string, MarketItem> = {
 
 const MAX_IMAGE_DATA_URL_LENGTH = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_DATA_URL_RE = /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
-const ALLOWED_IMAGE_HTTPS_OR_RELATIVE_URL_RE = /^(?:https:\/\/[^\s<>"']+|\/[^\s<>"']*)$/i;
-const ALLOWED_HTTP_OR_RELATIVE_URL_RE = /^(?:https?:\/\/[^\s<>"']+|\/[^\s<>"']*)$/i;
+const ALLOWED_IMAGE_HTTPS_OR_RELATIVE_URL_RE = /^(?:https:\/\/[^\s<>"']+|\/(?![/\\])[^\s<>"']*)$/i;
+const ALLOWED_HTTP_OR_RELATIVE_URL_RE = /^(?:https?:\/\/[^\s<>"']+|\/(?![/\\])[^\s<>"']*)$/i;
 
 function sanitizeImageUrl(
   raw: unknown
@@ -459,8 +514,17 @@ appRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
     const trimmed = rawPatch.city.trim();
     if (trimmed) safePatch.city = trimmed.slice(0, 40);
   }
-  if (rawPatch.privacyPrefs && typeof rawPatch.privacyPrefs === 'object') {
-    safePatch.privacyPrefs = normalizePrivacyPrefs(rawPatch.privacyPrefs);
+  let privacyPrefsPatch: Record<string, unknown> | undefined;
+  if (rawPatch.privacyPrefs !== undefined) {
+    if (
+      !rawPatch.privacyPrefs ||
+      typeof rawPatch.privacyPrefs !== 'object' ||
+      Array.isArray(rawPatch.privacyPrefs)
+    ) {
+      res.status(400).json({ error: 'privacyPrefs 必须为 JSON 对象' });
+      return;
+    }
+    privacyPrefsPatch = rawPatch.privacyPrefs as Record<string, unknown>;
   }
 
   const themePrefsPatch: { themeId?: ThemeId; uiStyleId?: UiStyleId } = {};
@@ -476,9 +540,16 @@ appRouter.patch('/profile', (req: AuthenticatedRequest, res) => {
 
   const result = runTx((db) => {
     const current = readUserProfile(db, user.id);
+    const mergedPrivacyPrefs = privacyPrefsPatch
+      ? normalizePrivacyPrefs({
+          ...(current.privacyPrefs ?? DEFAULT_PRIVACY_PREFS),
+          ...privacyPrefsPatch,
+        })
+      : current.privacyPrefs;
     const next: UserProfile = {
       ...current,
       ...safePatch,
+      ...(mergedPrivacyPrefs ? { privacyPrefs: mergedPrivacyPrefs } : {}),
       id: current.id,
       followingCount: current.followingCount,
       followersCount: current.followersCount,
@@ -1561,7 +1632,10 @@ appRouter.post('/challenges', (req: AuthenticatedRequest, res) => {
           .slice(0, 10)
       : [];
 
-  const challenge = runTx((db) => {
+  const challengeOutcome = runTx((db) => {
+    if (countCreatedByRows(db, 'challenges', user.id) >= MAX_CHALLENGES_PER_USER) {
+      return { error: `发起的挑战已达上限（${MAX_CHALLENGES_PER_USER} 个）` };
+    }
     const profile = readUserProfile(db, user.id);
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM challenges;')
@@ -1583,6 +1657,8 @@ appRouter.post('/challenges', (req: AuthenticatedRequest, res) => {
       art: (typeof body.art === 'string' && body.art.trim() ? body.art.trim() : 'tomato-egg') as FoodArtKind,
       tag: '我发起的',
       endDate: '30天后截止',
+      status: 'active',
+      pushCount: 0,
     };
 
     db.prepare(
@@ -1621,10 +1697,14 @@ appRouter.post('/challenges', (req: AuthenticatedRequest, res) => {
       "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'challenges', ?, ?);"
     ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
 
-    return created;
+    return { challenge: created };
   });
 
-  res.status(201).json({ challenge });
+  if ('error' in challengeOutcome) {
+    res.status(400).json({ error: challengeOutcome.error });
+    return;
+  }
+  res.status(201).json({ challenge: challengeOutcome.challenge });
 });
 
 appRouter.post('/challenges/:id/join', (req: AuthenticatedRequest, res) => {
@@ -1656,6 +1736,7 @@ appRouter.post('/challenges/:id/join', (req: AuthenticatedRequest, res) => {
     }
     db.prepare('UPDATE challenges SET participants = ? WHERE id = ?;').run(nextParticipants, id);
 
+    const rawStatus = String(row.status ?? 'active');
     return {
       id: String(row.id),
       title: String(row.title),
@@ -1671,6 +1752,9 @@ appRouter.post('/challenges/:id/join', (req: AuthenticatedRequest, res) => {
       art: String(row.art) as FoodArtKind,
       tag: String(row.tag),
       endDate: String(row.end_date),
+      status: (rawStatus === 'offline' ? 'offline' : 'active') as ChallengeStatus,
+      pushedAt: row.pushed_at ? String(row.pushed_at) : undefined,
+      pushCount: Number(row.push_count ?? 0),
     } satisfies Challenge;
   });
 
@@ -1684,7 +1768,7 @@ appRouter.post('/challenges/:id/join', (req: AuthenticatedRequest, res) => {
 // ============================================================
 // Creatives
 // ============================================================
-appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
+appRouter.post('/creatives', creativeCreateRateLimit, (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
   const title = typeof body.title === 'string' ? body.title.trim().slice(0, 80) : '';
@@ -1729,7 +1813,10 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
         .slice(0, 10)
     : [];
 
-  const creative = runTx((db) => {
+  const creativeOutcome = runTx((db) => {
+    if (countCreatedByRows(db, 'creatives', user.id) >= MAX_CREATIVES_PER_USER) {
+      return { error: `发布的创意配方已达上限（${MAX_CREATIVES_PER_USER} 个）` };
+    }
     const profile = readUserProfile(db, user.id);
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM creatives;')
@@ -1798,10 +1885,24 @@ appRouter.post('/creatives', (req: AuthenticatedRequest, res) => {
       'INSERT OR REPLACE INTO creative_unlocks (user_id, creative_id, unlocked_at) VALUES (?, ?, ?);'
     ).run(user.id, created.id, new Date().toISOString());
 
-    return created;
+    // 同步创建者的初始点赞记录，避免后续点赞/取消点赞计数错位
+    const minLikeRow = db
+      .prepare(
+        "SELECT COALESCE(MIN(sort_order), 0) AS m FROM favorites_likes WHERE user_id = ? AND kind = 'like' AND category = 'creatives';"
+      )
+      .get(user.id) as { m: number };
+    db.prepare(
+      "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'creatives', ?, ?);"
+    ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
+
+    return { creative: created };
   });
 
-  res.status(201).json({ creative });
+  if ('error' in creativeOutcome) {
+    res.status(400).json({ error: creativeOutcome.error });
+    return;
+  }
+  res.status(201).json({ creative: creativeOutcome.creative });
 });
 
 appRouter.post('/creatives/:id/like', (req: AuthenticatedRequest, res) => {
@@ -1906,6 +2007,7 @@ appRouter.post('/creatives/:id/unlock', (req: AuthenticatedRequest, res) => {
       learners,
       tags: safeJsonParse<string[]>(row.tags_json, []),
       recipeId: row.recipe_id ? String(row.recipe_id) : undefined,
+      coverUrl: row.cover_url ? String(row.cover_url) : undefined,
       videoUrl: row.video_url ? String(row.video_url) : undefined,
     };
     return { status: 200 as const, creative };
@@ -1925,7 +2027,7 @@ appRouter.post('/creatives/:id/unlock', (req: AuthenticatedRequest, res) => {
 // ============================================================
 // Seasonal Dishes & Restaurants
 // ============================================================
-appRouter.post('/seasonal-dishes', (req: AuthenticatedRequest, res) => {
+appRouter.post('/seasonal-dishes', seasonalCreateRateLimit, (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
@@ -1954,7 +2056,10 @@ appRouter.post('/seasonal-dishes', (req: AuthenticatedRequest, res) => {
         .slice(0, 10)
     : [];
 
-  const dish = runTx((db) => {
+  const dishOutcome = runTx((db) => {
+    if (countCreatedByRows(db, 'seasonal_dishes', user.id) >= MAX_SEASONAL_DISHES_PER_USER) {
+      return { error: `发布的时令风味已达上限（${MAX_SEASONAL_DISHES_PER_USER} 道）` };
+    }
     const profile = readUserProfile(db, user.id);
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM seasonal_dishes;')
@@ -2017,10 +2122,14 @@ appRouter.post('/seasonal-dishes', (req: AuthenticatedRequest, res) => {
       "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'seasonal', ?, ?);"
     ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
 
-    return created;
+    return { dish: created };
   });
 
-  res.status(201).json({ dish });
+  if ('error' in dishOutcome) {
+    res.status(400).json({ error: dishOutcome.error });
+    return;
+  }
+  res.status(201).json({ dish: dishOutcome.dish });
 });
 
 appRouter.post('/seasonal-dishes/:id/comments', (req: AuthenticatedRequest, res) => {
@@ -2108,7 +2217,16 @@ appRouter.post('/restaurants', (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  const restaurant = runTx((db) => {
+  const restaurantOutcome = runTx((db) => {
+    const dishExists = db
+      .prepare('SELECT id FROM seasonal_dishes WHERE id = ? LIMIT 1;')
+      .get(dishId);
+    if (!dishExists) {
+      return { status: 404 as const, error: '关联的时令风味不存在' };
+    }
+    if (countCreatedByRows(db, 'restaurants', user.id) >= MAX_RESTAURANTS_PER_USER) {
+      return { status: 400 as const, error: `推荐的好店已达上限（${MAX_RESTAURANTS_PER_USER} 家）` };
+    }
     const profile = readUserProfile(db, user.id);
     const minRow = db
       .prepare('SELECT COALESCE(MIN(sort_order), 0) AS m FROM restaurants;')
@@ -2148,16 +2266,20 @@ appRouter.post('/restaurants', (req: AuthenticatedRequest, res) => {
       created.recommendedBy ?? null,
       Number(minRow?.m ?? 0) - 1
     );
-    return created;
+    return { status: 201 as const, restaurant: created };
   });
 
-  res.status(201).json({ restaurant });
+  if ('error' in restaurantOutcome) {
+    res.status(restaurantOutcome.status).json({ error: restaurantOutcome.error });
+    return;
+  }
+  res.status(201).json({ restaurant: restaurantOutcome.restaurant });
 });
 
 // ============================================================
 // Community Posts（先审后发 + Haiku 5.5 自动审查）
 // ============================================================
-appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
+appRouter.post('/posts', postCreateRateLimit, async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = getUserOrThrow(req);
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
@@ -2202,7 +2324,13 @@ appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
     const reviewedBy =
       moderation.source === 'ai' ? `ai:${moderation.model}` : `system:${moderation.model}`;
 
-    const post = runTx((db) => {
+    const postOutcome = runTx((db) => {
+      const postCountRow = db
+        .prepare('SELECT COUNT(*) AS c FROM community_posts WHERE author_id = ?;')
+        .get(user.id) as { c: number } | undefined;
+      if (Number(postCountRow?.c ?? 0) >= MAX_POSTS_PER_USER) {
+        return { error: `发布的作品已达上限（${MAX_POSTS_PER_USER} 篇），请先清理旧作品` };
+      }
       const profile = readUserProfile(db, user.id);
       const privacyPrefs = profile.privacyPrefs ?? DEFAULT_PRIVACY_PREFS;
       const isPrivate =
@@ -2294,8 +2422,8 @@ appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
         "INSERT OR IGNORE INTO favorites_likes (user_id, kind, category, target_id, sort_order) VALUES (?, 'like', 'notes', ?, ?);"
       ).run(user.id, created.id, Number(minLikeRow?.m ?? 0) - 1);
 
-      // 仅当审核通过时计入大赛参赛人数；待审/驳回帖待管理员通过后再补计
-      if (created.challengeId && moderation.status === 'approved') {
+      // 仅当公开且审核通过时计入大赛参赛人数；待审/驳回或私密帖不计入
+      if (created.challengeId && moderation.status === 'approved' && !isPrivate) {
         const challengeExists = db
           .prepare("SELECT id FROM challenges WHERE id = ? AND COALESCE(status, 'active') != 'offline' LIMIT 1;")
           .get(created.challengeId);
@@ -2324,11 +2452,17 @@ appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
         });
       }
 
-      return created;
+      const { reviewedBy: _rb, ...publicCreated } = created;
+      return { post: publicCreated };
     });
 
+    if ('error' in postOutcome) {
+      res.status(400).json({ error: postOutcome.error });
+      return;
+    }
+
     res.status(201).json({
-      post,
+      post: postOutcome.post,
       moderation: {
         status: moderation.status,
         decision: moderation.decision,
@@ -2344,7 +2478,7 @@ appRouter.post('/posts', async (req: AuthenticatedRequest, res, next) => {
   }
 });
 
-appRouter.post('/posts/:id/comments', async (req: AuthenticatedRequest, res, next) => {
+appRouter.post('/posts/:id/comments', postCommentRateLimit, async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = getUserOrThrow(req);
     const id = String(req.params.id);
@@ -2388,6 +2522,13 @@ appRouter.post('/posts/:id/comments', async (req: AuthenticatedRequest, res, nex
         .get(id) as Record<string, unknown> | undefined;
       if (!row) return null;
 
+      // 异步审查期间帖子状态可能已变更为私密或被驳回，事务内再次校验避免 TOCTOU 越权
+      const latestModStatus = String(row.moderation_status ?? 'approved');
+      const latestIsPrivate = Number(row.is_private ?? 0) === 1;
+      if ((latestModStatus !== 'approved' || latestIsPrivate) && String(row.author_id) !== user.id) {
+        return { forbidden: true as const };
+      }
+
       const profile = readUserProfile(db, user.id);
       const followedAuthorIds = readUserFollowedAuthorIds(db, user.id);
       const comments = safeJsonParse<PostComment[]>(row.comments_json, []);
@@ -2428,12 +2569,11 @@ appRouter.post('/posts/:id/comments', async (req: AuthenticatedRequest, res, nex
 
       const updatedRow = { ...row, comments_json: JSON.stringify(nextComments) };
       const post = mapCommunityPostRow(updatedRow, user.id, followedAuthorIds, false);
-      const visibleComments = filterVisibleComments(nextComments, user.id);
-      post.comments = visibleComments;
+      const { reviewedBy: _rb, ...publicComment } = comment;
 
       return {
         post,
-        comment,
+        comment: publicComment,
         moderation: {
           status: moderation.status,
           decision: moderation.decision,
@@ -2450,6 +2590,10 @@ appRouter.post('/posts/:id/comments', async (req: AuthenticatedRequest, res, nex
       res.status(404).json({ error: '帖子不存在' });
       return;
     }
+    if ('forbidden' in result) {
+      res.status(403).json({ error: '该帖子当前尚未公开，暂不可评论' });
+      return;
+    }
     if ('error' in result) {
       res.status(400).json({ error: result.error });
       return;
@@ -2463,7 +2607,11 @@ appRouter.post('/posts/:id/comments', async (req: AuthenticatedRequest, res, nex
 appRouter.patch('/posts/:id/visibility', (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const id = String(req.params.id);
-  const isPrivate = Boolean(req.body?.isPrivate);
+  if (typeof req.body?.isPrivate !== 'boolean') {
+    res.status(400).json({ error: 'isPrivate 必须为布尔值' });
+    return;
+  }
+  const isPrivate = req.body.isPrivate;
 
   const outcome = runTx((db) => {
     const row = db
@@ -2556,7 +2704,7 @@ const handleGetDirectMessages = (req: AuthenticatedRequest, res: import('express
 
 const handleSendDirectMessage = (req: AuthenticatedRequest, res: import('express').Response) => {
   const user = getUserOrThrow(req);
-  const peerName = typeof req.body?.peerName === 'string' ? req.body.peerName.trim() : '';
+  const peerName = typeof req.body?.peerName === 'string' ? req.body.peerName.trim().slice(0, 40) : '';
   const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
   const requestedAvatar =
     typeof req.body?.peerAvatar === 'string' && req.body.peerAvatar.trim()
@@ -2575,6 +2723,9 @@ const handleSendDirectMessage = (req: AuthenticatedRequest, res: import('express
 
   const outcome = runTx((db) => {
     seedStarterDirectMessages(db, user.id);
+    if (countUserRows(db, 'direct_messages', user.id) >= MAX_DIRECT_MESSAGES_PER_USER) {
+      return { error: `私信记录已达上限（${MAX_DIRECT_MESSAGES_PER_USER} 条）` };
+    }
     const existingPeer = db
       .prepare(
         'SELECT peer_avatar, peer_color FROM direct_messages WHERE user_id = ? AND peer_name = ? LIMIT 1;'
@@ -2659,6 +2810,10 @@ const handleSendDirectMessage = (req: AuthenticatedRequest, res: import('express
     };
   });
 
+  if ('error' in outcome) {
+    res.status(400).json({ error: outcome.error });
+    return;
+  }
   res.status(201).json(outcome);
 };
 
@@ -3010,28 +3165,18 @@ appRouter.get('/system/db-stats', (req: AuthenticatedRequest, res) => {
 
 appRouter.get('/system/db-export', dbExportRateLimit, (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
-  // 全局互斥：克隆整库 + VACUUM + 发送期间内存占用较大，同一时间只允许一个导出
+  // 全局互斥：仅覆盖同步克隆 + VACUUM 内存峰值阶段，导出完成后立即释放，避免慢速客户端占锁阻塞他人
   if (dbExportInFlight) {
     res.setHeader('Retry-After', '5');
     res.status(429).json({ error: '已有数据库导出任务正在进行，请稍后再试' });
     return;
   }
   dbExportInFlight = true;
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    dbExportInFlight = false;
-  };
-  // 锁覆盖到响应发送完成（或连接中断）为止
-  res.on('finish', release);
-  res.on('close', release);
   let bytes: Buffer;
   try {
     bytes = getSanitizedDatabaseFileBytes(user.id);
-  } catch (err) {
-    release();
-    throw err;
+  } finally {
+    dbExportInFlight = false;
   }
   res.setHeader('Content-Type', 'application/x-sqlite3');
   res.setHeader('Content-Disposition', 'attachment; filename="zhangfan-kitchen.sqlite"');
@@ -3039,7 +3184,7 @@ appRouter.get('/system/db-export', dbExportRateLimit, (req: AuthenticatedRequest
   res.send(bytes);
 });
 
-appRouter.post('/system/db-reset', (req: AuthenticatedRequest, res) => {
+appRouter.post('/system/db-reset', dbResetRateLimit, (req: AuthenticatedRequest, res) => {
   const user = getUserOrThrow(req);
   const state = runTx((db) => {
     resetUserPersonalData(db, user.id, user.username);

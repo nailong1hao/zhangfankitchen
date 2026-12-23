@@ -244,7 +244,7 @@ export const CommunityPage: React.FC = () => {
             >
               <Mail className="w-3.5 h-3.5 text-[#6E8760]" strokeWidth={2} />
               <span>私信</span>
-              {unreadDmCount > 0 && (
+              {profile.privacyPrefs?.dmAlerts !== false && unreadDmCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#D96B52] text-white text-[9.5px] font-bold flex items-center justify-center border-2 border-[#FAFAF6] zf-num">
                   {unreadDmCount > 99 ? '99+' : unreadDmCount}
                 </span>

@@ -8,6 +8,7 @@ import {
   Smartphone,
   X,
 } from 'lucide-react';
+import { buildApiUrl } from '../../api/client';
 import {
   checkForAndroidApkUpdate,
   formatFileSize,
@@ -154,7 +155,10 @@ export const AppUpdateModal: React.FC = () => {
     if (!remoteInfo) return;
     const plugin = getNativeUpdaterPlugin();
     if (!plugin) {
-      window.open(remoteInfo.downloadUrl, '_blank', 'noopener,noreferrer');
+      const targetUrl = /^https?:\/\//i.test(remoteInfo.downloadUrl)
+        ? remoteInfo.downloadUrl
+        : buildApiUrl(remoteInfo.downloadUrl);
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
       return;
     }
 

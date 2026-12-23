@@ -9,7 +9,6 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize2,
-  RotateCcw,
   Loader2,
   AlertCircle,
   BookOpen,
@@ -188,7 +187,17 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const [containerWidth, setContainerWidth] = useState<number>(800);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   // Measure container dimensions for responsive zoom and fitWidth
   useEffect(() => {
@@ -263,13 +272,32 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   }, [currentPage]);
 
   // Navigation handlers
-  const handlePrevPage = useCallback(() => {
-    setCurrentPage((prev) => Math.max(prev - 1, 1));
+  const scrollToContinuousPage = useCallback((targetPage: number) => {
+    const el = pageRefs.current[targetPage];
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }, []);
 
+  const handlePrevPage = useCallback(() => {
+    setCurrentPage((prev) => {
+      const next = Math.max(prev - 1, 1);
+      if (viewMode === "continuous") {
+        scrollToContinuousPage(next);
+      }
+      return next;
+    });
+  }, [viewMode, scrollToContinuousPage]);
+
   const handleNextPage = useCallback(() => {
-    setCurrentPage((prev) => Math.min(prev + 1, numPages));
-  }, [numPages]);
+    setCurrentPage((prev) => {
+      const next = Math.min(prev + 1, numPages);
+      if (viewMode === "continuous") {
+        scrollToContinuousPage(next);
+      }
+      return next;
+    });
+  }, [numPages, viewMode, scrollToContinuousPage]);
 
   const handlePageInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setPageInput(e.target.value);
@@ -280,6 +308,9 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
     const pageNum = parseInt(pageInput, 10);
     if (!isNaN(pageNum) && pageNum >= 1 && pageNum <= numPages) {
       setCurrentPage(pageNum);
+      if (viewMode === "continuous") {
+        scrollToContinuousPage(pageNum);
+      }
     } else {
       setPageInput(String(currentPage));
     }
@@ -594,15 +625,22 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                 // Continuous Scroll Mode
                 <div className="flex flex-col items-center w-full">
                   {Array.from({ length: numPages }, (_, i) => i + 1).map((pageNum) => (
-                    <PdfPageCanvas
+                    <div
                       key={`page-${pageNum}`}
-                      pdfDoc={pdfDoc}
-                      pageNumber={pageNum}
-                      scale={scale}
-                      fitWidth={fitWidth}
-                      containerWidth={containerWidth}
-                      onVisible={(p) => setCurrentPage(p)}
-                    />
+                      ref={(el) => {
+                        pageRefs.current[pageNum] = el;
+                      }}
+                      className="w-full flex justify-center scroll-mt-4"
+                    >
+                      <PdfPageCanvas
+                        pdfDoc={pdfDoc}
+                        pageNumber={pageNum}
+                        scale={scale}
+                        fitWidth={fitWidth}
+                        containerWidth={containerWidth}
+                        onVisible={(p) => setCurrentPage(p)}
+                      />
+                    </div>
                   ))}
                 </div>
               )}

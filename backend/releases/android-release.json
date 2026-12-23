@@ -1,10 +1,10 @@
 {
-  "versionCode": 6,
-  "versionName": "1.1.4",
+  "versionCode": 7,
+  "versionName": "1.1.5",
   "downloadUrl": "/downloads/zhangfan-latest.apk",
-  "sha256": "050c6976e58b0beed59728f7d8b997c8880867793fe1fe95a59bb9e309b056f3",
-  "sizeBytes": 31268835,
-  "releaseNotes": "1. 更新应用桌面图标为全新嫩绿底手绘厨师帽 Logo，与官网视觉统一\n2. 适配全尺寸 Android 自适应图标安全区，防桌面裁边",
+  "sha256": "608537d44b997e8ecfa26f59fba15cea5b0c6d16b74379f5af4a7907bd0cb528",
+  "sizeBytes": 31284610,
+  "releaseNotes": "1. 加固 HTTPS 证书绑定与内置更新器安全校验（端口、路径与强制 SHA-256 校验）\n2. 同步最新离线兜底页、Service Worker v3 缓存与原生语音播报回调\n3. 配套前后台实时数据同步与隐私保护全面升级",
   "forceUpdate": false,
-  "publishedAt": "2026-12-20T14:51:51.903Z"
+  "publishedAt": "2026-12-23T16:20:00.837Z"
 }

@@ -1,7 +1,7 @@
 {
   "name": "zhangfan-app-workspace",
   "private": true,
-  "version": "1.1.4",
+  "version": "1.1.5",
   "scripts": {
     "dev": "concurrently -n backend,frontend -c cyan,green \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
     "dev:backend": "npm --prefix backend run dev",

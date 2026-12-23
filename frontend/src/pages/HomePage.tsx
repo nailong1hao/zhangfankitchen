@@ -14,11 +14,11 @@ import {
   RefreshCw,
   Sparkles,
   Sun,
-  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MOOD_OPTIONS } from '../data/mockData';
 import { FoodArt } from '../components/FoodArt';
+import { NotificationsModal } from '../components/social/NotificationsModal';
 import {
   MoodFaceIcon,
   getMoodVisualMeta,
@@ -75,9 +75,7 @@ export const HomePage: React.FC = () => {
     getFridgeMatchForRecipe,
     selectedMoodId,
     setSelectedMoodId,
-    notifications,
     unreadNotificationCount,
-    markAllNotificationsRead,
     gestureEnabled,
     setGestureEnabled,
     navigate,
@@ -700,75 +698,7 @@ export const HomePage: React.FC = () => {
       </div>
 
       {/* 轻量通知弹层 */}
-      {showNotifSheet && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-[#42483F]/30 backdrop-blur-[2px] px-4 pt-16 animate-zf-fade"
-          onClick={() => setShowNotifSheet(false)}
-        >
-          <div
-            className="w-full max-w-[390px] bg-[#FAFAF6] rounded-[24px] border border-[#E8EFE3] shadow-xl overflow-hidden animate-zf-pop"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3 border-b border-[#E8EFE3] flex items-center justify-between">
-              <div>
-                <h3 className="text-[15px] font-bold text-[#42483F]">厨房动态提醒</h3>
-                <p className="text-[11px] text-[#8A9185] zf-num">
-                  未读 {unreadNotificationCount} 条
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {unreadNotificationCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void markAllNotificationsRead().catch(() => {})}
-                    className="text-[11.5px] font-semibold text-[#5B7350] bg-[#E8EFE3] px-2.5 py-1 rounded-full cursor-pointer"
-                  >
-                    全部已读
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowNotifSheet(false)}
-                  className="w-7 h-7 rounded-full bg-[#E8EFE3] flex items-center justify-center text-[#42483F] cursor-pointer"
-                  aria-label="关闭通知"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="max-h-[320px] overflow-y-auto no-scrollbar p-3 space-y-2">
-              {notifications.length === 0 ? (
-                <div className="py-8 text-center text-[12.5px] text-[#8A9185]">
-                  暂无新的互动通知
-                </div>
-              ) : (
-                notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`rounded-[16px] p-3 border flex items-start gap-2.5 ${
-                      n.read
-                        ? 'bg-white border-[#E8EFE3]'
-                        : 'bg-[#E8EFE3]/55 border-[#91A982]/35'
-                    }`}
-                  >
-                    <span className="w-8 h-8 rounded-full bg-white border border-[#E8EFE3] flex items-center justify-center text-[15px] shrink-0">
-                      {n.avatar}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[12.5px] text-[#42483F] leading-snug">
-                        <span className="font-bold">{n.fromUser}</span> {n.action}{' '}
-                        <span className="font-semibold text-[#5B7350]">「{n.targetTitle}」</span>
-                      </div>
-                      <div className="text-[10.5px] text-[#8A9185] mt-1">{n.time}</div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <NotificationsModal open={showNotifSheet} onClose={() => setShowNotifSheet(false)} />
     </div>
   );
 };

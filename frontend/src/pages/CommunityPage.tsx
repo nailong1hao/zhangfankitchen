@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Bell,
   Bookmark,
   Heart,
   Mail,
@@ -15,6 +16,7 @@ import { FoodArt } from '../components/FoodArt';
 import { PublishPostModal } from '../components/social/PublishPostModal';
 import { MarketModal } from '../components/social/MarketModal';
 import { PostDetailModal } from '../components/social/PostDetailModal';
+import { NotificationsModal } from '../components/social/NotificationsModal';
 import type { CommunityPost, CommunityTab } from '../types';
 
 const QUICK_TOPICS = [
@@ -30,6 +32,7 @@ export const CommunityPage: React.FC = () => {
   const {
     profile,
     posts,
+    unreadNotificationCount,
     unreadDmCount,
     cart,
     isLiked,
@@ -45,7 +48,9 @@ export const CommunityPage: React.FC = () => {
 
   const [publishOpen, setPublishOpen] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  const [failedImageKeys, setFailedImageKeys] = useState<Record<string, boolean>>({});
 
   const cityLabel = profile.city || '北京';
   const cartCount = useMemo(() => cart.reduce((sum, c) => sum + c.quantity, 0), [cart]);
@@ -96,12 +101,16 @@ export const CommunityPage: React.FC = () => {
       >
         {/* 封面图或美食插画 */}
         <div className={`relative bg-[#E8EFE3] ${tallVariant ? 'aspect-[4/5]' : 'aspect-[1/1]'}`}>
-          {post.imageUrl ? (
-              <img
-                src={post.imageUrl}
-                alt={post.title || '厨房作品'}
-                className="w-full h-full object-cover block"
-              />
+          {post.imageUrl && !failedImageKeys[`${post.id}:${post.imageUrl}`] ? (
+            <img
+              src={post.imageUrl}
+              alt={post.title || '厨房作品'}
+              onError={() => {
+                const key = `${post.id}:${post.imageUrl}`;
+                setFailedImageKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+              }}
+              className="w-full h-full object-cover block"
+            />
           ) : (
             <FoodArt kind={post.art} className="w-full h-full" rounded="rounded-none" />
           )}
@@ -190,10 +199,10 @@ export const CommunityPage: React.FC = () => {
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#FAFAF6]">
-      {/* 固定顶部操作区：关注 / 发现 / 城市 + 市集（内侧）+ 私信（最右外侧） + 固定搜索框 */}
+      {/* 固定顶部操作区：关注 / 发现 / 城市 + 通知铃铛 + 市集 + 私信 + 固定搜索框 */}
       <header className="shrink-0 pt-safe px-4 pb-2.5 bg-[#FAFAF6] border-b border-[#E8EFE3] space-y-2.5 z-20">
         <div className="flex items-center justify-between gap-2">
-          <nav className="flex items-center gap-5" aria-label="社区频道">
+          <nav className="flex items-center gap-4" aria-label="社区频道">
             {(
               [
                 { id: 'follow', label: '关注' },
@@ -220,12 +229,27 @@ export const CommunityPage: React.FC = () => {
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setNotifOpen(true)}
+              aria-label="消息通知"
+              title="厨房动态提醒"
+              className="relative w-8 h-8 rounded-full bg-[#E8EFE3] hover:bg-[#DCE7D5] flex items-center justify-center text-[#42483F] transition-colors cursor-pointer active:scale-95"
+            >
+              <Bell className="w-4 h-4 text-[#5B7350]" strokeWidth={2} />
+              {profile.privacyPrefs?.dmAlerts !== false && unreadNotificationCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#C0622D] text-white text-[9.5px] font-bold flex items-center justify-center border-2 border-[#FAFAF6] zf-num">
+                  {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setMarketOpen(true)}
               aria-label="打开掌饭市集"
-              className="relative inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FDF1E8] hover:bg-[#FAE4D8] border border-[#E99A68]/40 text-[#A45D41] text-[12px] font-bold cursor-pointer transition-colors"
+              className="relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#FDF1E8] hover:bg-[#FAE4D8] border border-[#E99A68]/40 text-[#A45D41] text-[12px] font-bold cursor-pointer transition-colors"
             >
               <Store className="w-3.5 h-3.5" />
               <span>市集</span>
@@ -240,7 +264,7 @@ export const CommunityPage: React.FC = () => {
               type="button"
               onClick={() => navigate({ name: 'messages' })}
               aria-label="私信"
-              className="relative inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white hover:bg-[#E8EFE3]/80 border border-[#E8EFE3] text-[#42483F] text-[12px] font-bold cursor-pointer transition-colors"
+              className="relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white hover:bg-[#E8EFE3]/80 border border-[#E8EFE3] text-[#42483F] text-[12px] font-bold cursor-pointer transition-colors"
             >
               <Mail className="w-3.5 h-3.5 text-[#6E8760]" strokeWidth={2} />
               <span>私信</span>
@@ -382,10 +406,11 @@ export const CommunityPage: React.FC = () => {
         <Plus className="w-6 h-6" strokeWidth={2.5} />
       </button>
 
-      {/* 全屏详情 / 发布 / 市集 */}
+      {/* 全屏详情 / 发布 / 市集 / 通知 */}
       <PublishPostModal open={publishOpen} onClose={() => setPublishOpen(false)} />
       <MarketModal open={marketOpen} onClose={() => setMarketOpen(false)} />
       <PostDetailModal postId={selectedPostId} onClose={() => setSelectedPostId(null)} />
+      <NotificationsModal open={notifOpen} onClose={() => setNotifOpen(false)} />
     </div>
   );
 };

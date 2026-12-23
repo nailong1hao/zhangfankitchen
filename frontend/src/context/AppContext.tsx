@@ -965,8 +965,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         canApply('notifications') &&
         !isSliceEqual(notificationsRef.current, next.notifications)
       ) {
+        const prevIds = new Set(notificationsRef.current.map((n) => n.id));
+        const newlyArrivedUnread = next.notifications.filter(
+          (n) => !n.read && !prevIds.has(n.id)
+        );
         notificationsRef.current = next.notifications;
         setNotifications(next.notifications);
+        if (
+          newlyArrivedUnread.length > 0 &&
+          profileRef.current.privacyPrefs?.dmAlerts !== false
+        ) {
+          const newest = newlyArrivedUnread[0];
+          showToast(`${newest.fromUser}：${newest.targetTitle}`, 'info');
+        }
       }
       if (Array.isArray(next.dmThreads) && canApply('dmThreads')) {
         const activePeer = activeDmPeerRef.current;
@@ -1016,7 +1027,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       syncInFlightRef.current = false;
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     if (!authUser) return;

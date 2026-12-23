@@ -80,6 +80,10 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
     setCoverError(false);
   }, [postId]);
 
+  useEffect(() => {
+    setCoverError(false);
+  }, [post?.imageUrl]);
+
   if (!post) return null;
 
   const resolvedPrivate = typeof isPrivate === 'boolean' ? isPrivate : Boolean(post.isPrivate);

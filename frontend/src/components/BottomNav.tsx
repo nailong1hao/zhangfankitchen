@@ -23,7 +23,14 @@ const NAV_ITEMS: Array<{
 ];
 
 export const BottomNav: React.FC = () => {
-  const { activeTab, switchTab, fridgeItems, unreadNotificationCount, profile } = useApp();
+  const {
+    activeTab,
+    switchTab,
+    fridgeItems,
+    unreadNotificationCount,
+    unreadDmCount,
+    profile,
+  } = useApp();
   const notifyPrefs = {
     dmAlerts: profile.privacyPrefs?.dmAlerts !== false,
     expiryAlerts: profile.privacyPrefs?.expiryAlerts !== false,
@@ -32,7 +39,7 @@ export const BottomNav: React.FC = () => {
   const expiringCount = notifyPrefs.expiryAlerts
     ? fridgeItems.filter((item) => item.remainingDays <= 2).length
     : 0;
-  const visibleUnreadCount = notifyPrefs.dmAlerts ? unreadNotificationCount : 0;
+  const visibleUnreadCount = notifyPrefs.dmAlerts ? unreadNotificationCount + unreadDmCount : 0;
 
   return (
     <nav

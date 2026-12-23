@@ -154,6 +154,8 @@ export const config = {
   corsOrigins,
   frameAncestors,
   trustProxy: parseTrustProxyEnv(process.env.TRUST_PROXY),
+  // 仅在使用受信任 CA 签发的正式域名证书时显式开启 ENABLE_HSTS=true；自签名/裸 IP 证书开启 HSTS 会导致浏览器隐藏“继续访问”入口
+  enableHsts: parseBooleanEnv(process.env.ENABLE_HSTS, false),
   enableDemoLogin: parseBooleanEnv(process.env.ENABLE_DEMO_LOGIN, true),
   allowMockUnlock: parseBooleanEnv(process.env.ALLOW_MOCK_UNLOCK, true),
   aiBaseUrl: (process.env.AI_BASE_URL?.trim() || '').replace(/\/+$/, ''),

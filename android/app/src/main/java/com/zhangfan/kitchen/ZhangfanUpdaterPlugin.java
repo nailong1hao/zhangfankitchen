@@ -28,8 +28,12 @@ import java.net.URL;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -39,7 +43,9 @@ import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 @CapacitorPlugin(name = "ZhangfanUpdater")
 public class ZhangfanUpdaterPlugin extends Plugin {
@@ -449,10 +455,16 @@ public class ZhangfanUpdaterPlugin extends Plugin {
             File partFile = null;
             HttpsURLConnection connection = null;
             try {
-                X509Certificate pinnedCert = loadPinnedServerCert(context);
-                byte[] pinnedSha256 = sha256Bytes(pinnedCert.getEncoded());
-                SSLContext sslContext = createPinnedSslContext(pinnedCert);
-                HostnameVerifier hostnameVerifier = createPinnedHostnameVerifier(pinnedSha256);
+                X509Certificate pinnedCert = null;
+                byte[] pinnedSha256 = null;
+                try {
+                    pinnedCert = loadPinnedServerCert(context);
+                    pinnedSha256 = sha256Bytes(pinnedCert.getEncoded());
+                } catch (Exception ignored) {
+                    // 系统根证书校验仍可用
+                }
+                SSLContext sslContext = createTrustedSslContext(pinnedCert);
+                HostnameVerifier hostnameVerifier = createTrustedHostnameVerifier(pinnedSha256);
 
                 File updatesDir = new File(context.getCacheDir(), "updates");
                 if (!updatesDir.exists() && !updatesDir.mkdirs()) {
@@ -796,22 +808,113 @@ public class ZhangfanUpdaterPlugin extends Plugin {
         return MessageDigest.getInstance("SHA-256").digest(input);
     }
 
-    private static SSLContext createPinnedSslContext(X509Certificate pinnedCert) throws Exception {
-        KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
-        keyStore.load(null, null);
-        keyStore.setCertificateEntry("zhangfan_server", pinnedCert);
+    private static X509TrustManager findX509TrustManager(TrustManager[] managers) {
+        if (managers == null) {
+            return null;
+        }
+        for (TrustManager manager : managers) {
+            if (manager instanceof X509TrustManager) {
+                return (X509TrustManager) manager;
+            }
+        }
+        return null;
+    }
 
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-        tmf.init(keyStore);
+    private static SSLContext createTrustedSslContext(X509Certificate fallbackPinnedCert) throws Exception {
+        TrustManagerFactory defaultTmf = TrustManagerFactory.getInstance(
+            TrustManagerFactory.getDefaultAlgorithm()
+        );
+        defaultTmf.init((KeyStore) null);
+        final X509TrustManager systemTrustManager = findX509TrustManager(defaultTmf.getTrustManagers());
+
+        X509TrustManager pinnedTm = null;
+        if (fallbackPinnedCert != null) {
+            KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
+            keyStore.load(null, null);
+            keyStore.setCertificateEntry("zhangfan_server", fallbackPinnedCert);
+
+            TrustManagerFactory pinnedTmf = TrustManagerFactory.getInstance(
+                TrustManagerFactory.getDefaultAlgorithm()
+            );
+            pinnedTmf.init(keyStore);
+            pinnedTm = findX509TrustManager(pinnedTmf.getTrustManagers());
+        }
+        final X509TrustManager fallbackTrustManager = pinnedTm;
+        if (systemTrustManager == null && fallbackTrustManager == null) {
+            throw new IllegalStateException("无法初始化 TLS 证书信任管理器");
+        }
+
+        X509TrustManager compositeTrustManager = new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                if (systemTrustManager != null) {
+                    systemTrustManager.checkClientTrusted(chain, authType);
+                } else if (fallbackTrustManager != null) {
+                    fallbackTrustManager.checkClientTrusted(chain, authType);
+                } else {
+                    throw new CertificateException("无可用的客户端证书信任管理器");
+                }
+            }
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                CertificateException systemError = null;
+                if (systemTrustManager != null) {
+                    try {
+                        systemTrustManager.checkServerTrusted(chain, authType);
+                        return;
+                    } catch (CertificateException e) {
+                        systemError = e;
+                    }
+                }
+                if (fallbackTrustManager != null) {
+                    try {
+                        fallbackTrustManager.checkServerTrusted(chain, authType);
+                        return;
+                    } catch (CertificateException fallbackError) {
+                        if (systemError != null) {
+                            throw systemError;
+                        }
+                        throw fallbackError;
+                    }
+                }
+                throw systemError != null ? systemError : new CertificateException("服务端证书校验失败");
+            }
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                List<X509Certificate> issuers = new ArrayList<>();
+                if (systemTrustManager != null) {
+                    X509Certificate[] systemIssuers = systemTrustManager.getAcceptedIssuers();
+                    if (systemIssuers != null) {
+                        issuers.addAll(Arrays.asList(systemIssuers));
+                    }
+                }
+                if (fallbackTrustManager != null) {
+                    X509Certificate[] fallbackIssuers = fallbackTrustManager.getAcceptedIssuers();
+                    if (fallbackIssuers != null) {
+                        issuers.addAll(Arrays.asList(fallbackIssuers));
+                    }
+                }
+                return issuers.toArray(new X509Certificate[0]);
+            }
+        };
 
         SSLContext sslContext = SSLContext.getInstance("TLS");
-        sslContext.init(null, tmf.getTrustManagers(), null);
+        sslContext.init(null, new TrustManager[] { compositeTrustManager }, null);
         return sslContext;
     }
 
-    private static HostnameVerifier createPinnedHostnameVerifier(byte[] expectedCertSha256) {
+    private static HostnameVerifier createTrustedHostnameVerifier(byte[] fallbackPinnedSha256) {
+        final HostnameVerifier defaultVerifier = HttpsURLConnection.getDefaultHostnameVerifier();
         return (hostname, session) -> {
             if (!SERVER_HOST.equalsIgnoreCase(hostname)) {
+                return false;
+            }
+            if (defaultVerifier != null && defaultVerifier.verify(hostname, session)) {
+                return true;
+            }
+            if (fallbackPinnedSha256 == null) {
                 return false;
             }
             try {
@@ -820,7 +923,7 @@ public class ZhangfanUpdaterPlugin extends Plugin {
                     return false;
                 }
                 byte[] actualSha256 = sha256Bytes(peerCerts[0].getEncoded());
-                return MessageDigest.isEqual(actualSha256, expectedCertSha256);
+                return MessageDigest.isEqual(actualSha256, fallbackPinnedSha256);
             } catch (SSLPeerUnverifiedException e) {
                 return false;
             } catch (Exception e) {

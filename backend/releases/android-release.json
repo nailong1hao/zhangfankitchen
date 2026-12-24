@@ -1,10 +1,10 @@
 {
-  "versionCode": 8,
-  "versionName": "1.1.6",
+  "versionCode": 9,
+  "versionName": "1.1.7",
   "downloadUrl": "/downloads/zhangfan-latest.apk",
-  "sha256": "ed020468c905873ecb4b177702d98031eecde5f4a93f507d0a85300b140b9c26",
-  "sizeBytes": 31278877,
-  "releaseNotes": "1. 迁移至阿里云北京高速服务器（200M 峰值带宽），页面与媒体加载大幅提速\n2. 更新新服务器证书绑定，精简视频之外的全局手势交互\n3. 优化社区通知红点与实时全员推送体验",
+  "sha256": "df62ea00a47ab99ecf2c4a0e05ae605cab09400ae6607df46d95a85f96b65e87",
+  "sizeBytes": 31279350,
+  "releaseNotes": "1. 服务端全面升级 Let's Encrypt 全球受信任正规 HTTPS IP 证书，告别浏览器不安全提示\n2. 内置更新器原生支持系统根证书与自动续期证书无缝校验",
   "forceUpdate": false,
-  "publishedAt": "2026-12-24T00:33:30.000Z"
+  "publishedAt": "2026-12-24T00:41:15.000Z"
 }

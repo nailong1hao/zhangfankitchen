@@ -6,7 +6,7 @@
         </trust-anchors>
     </base-config>
     <domain-config cleartextTrafficPermitted="false">
-        <domain includeSubdomains="false">202.112.195.68</domain>
+        <domain includeSubdomains="false">47.93.11.64</domain>
         <trust-anchors>
             <certificates src="@raw/zhangfan_server_cert" />
             <certificates src="system" />

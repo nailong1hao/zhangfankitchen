@@ -44,9 +44,9 @@ import javax.net.ssl.TrustManagerFactory;
 @CapacitorPlugin(name = "ZhangfanUpdater")
 public class ZhangfanUpdaterPlugin extends Plugin {
 
-    static final String SERVER_HOST = "202.112.195.68";
+    static final String SERVER_HOST = "47.93.11.64";
     static final int SERVER_PORT = 18080;
-    static final String SERVER_ORIGIN = "https://202.112.195.68:18080";
+    static final String SERVER_ORIGIN = "https://47.93.11.64:18080";
     private static final String ALLOWED_DOWNLOAD_PATH_PREFIX = "/downloads/";
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 30_000;

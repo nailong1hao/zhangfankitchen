@@ -1,10 +1,10 @@
 {
-  "versionCode": 7,
-  "versionName": "1.1.5",
+  "versionCode": 8,
+  "versionName": "1.1.6",
   "downloadUrl": "/downloads/zhangfan-latest.apk",
-  "sha256": "608537d44b997e8ecfa26f59fba15cea5b0c6d16b74379f5af4a7907bd0cb528",
-  "sizeBytes": 31284610,
-  "releaseNotes": "1. 加固 HTTPS 证书绑定与内置更新器安全校验（端口、路径与强制 SHA-256 校验）\n2. 同步最新离线兜底页、Service Worker v3 缓存与原生语音播报回调\n3. 配套前后台实时数据同步与隐私保护全面升级",
+  "sha256": "ed020468c905873ecb4b177702d98031eecde5f4a93f507d0a85300b140b9c26",
+  "sizeBytes": 31278877,
+  "releaseNotes": "1. 迁移至阿里云北京高速服务器（200M 峰值带宽），页面与媒体加载大幅提速\n2. 更新新服务器证书绑定，精简视频之外的全局手势交互\n3. 优化社区通知红点与实时全员推送体验",
   "forceUpdate": false,
-  "publishedAt": "2026-12-23T16:20:00.837Z"
+  "publishedAt": "2026-12-24T00:33:30.000Z"
 }

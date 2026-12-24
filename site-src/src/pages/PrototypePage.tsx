@@ -10,8 +10,8 @@ import {
   Smartphone,
 } from "lucide-react";
 
-const FALLBACK_APP_URL = "https://202.112.195.68:18080/";
-const FALLBACK_APK_URL = "https://202.112.195.68:18080/downloads/zhangfan-latest.apk";
+const FALLBACK_APP_URL = "https://47.93.11.64:18080/";
+const FALLBACK_APK_URL = "https://47.93.11.64:18080/downloads/zhangfan-latest.apk";
 
 const PREVIEW_MODULES = [
   {

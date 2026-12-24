@@ -5,11 +5,11 @@ const config: CapacitorConfig = {
   appName: '掌饭小厨',
   webDir: 'frontend/dist',
   server: {
-    url: 'https://202.112.195.68:18080',
+    url: 'https://47.93.11.64:18080',
     androidScheme: 'https',
     cleartext: false,
     errorPath: 'offline.html',
-    allowNavigation: ['202.112.195.68'],
+    allowNavigation: ['47.93.11.64'],
   },
   android: {
     backgroundColor: '#FAFAF6',

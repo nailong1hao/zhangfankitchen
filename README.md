@@ -2,10 +2,10 @@
 
 面向独居青年与下厨新手的情绪陪伴型智能厨房应用（HCI 课程项目），采用 **React 18 + TypeScript + Vite + Tailwind CSS + MediaPipe + Node.js / Express + sql.js（SQLite）+ Capacitor Android** 全栈架构，支持同源 HTTPS 托管、Web 实时热更新与原生 Android APK 自动更新。
 
-- **统一线上服务地址**：`https://202.112.195.68:18080`
-- **运营管理后台（同源挂载）**：`https://202.112.195.68:18080/admin/`
-- **Assignment 8 成果展示站（同源挂载）**：`https://202.112.195.68:18080/site/`
-- **最新 Android 客户端下载**：`https://202.112.195.68:18080/downloads/zhangfan-latest.apk`
+- **统一线上服务地址**：`https://47.93.11.64:18080`
+- **运营管理后台（同源挂载）**：`https://47.93.11.64:18080/admin/`
+- **Assignment 8 成果展示站（同源挂载）**：`https://47.93.11.64:18080/site/`
+- **最新 Android 客户端下载**：`https://47.93.11.64:18080/downloads/zhangfan-latest.apk`
 - **Android 包名**：`com.zhangfan.kitchen`
 
 ---
@@ -93,7 +93,7 @@ npm run test:e2e
 
 ### 1. 仅更新 Web 页面与后端接口（无需重装 APK）
 
-Android 客户端采用 Capacitor 在线壳模式加载 `https://202.112.195.68:18080`，并配合 `version.json` 与 Service Worker：
+Android 客户端采用 Capacitor 在线壳模式加载 `https://47.93.11.64:18080`，并配合 `version.json` 与 Service Worker：
 
 1. 在本地或服务器重新构建 `frontend/dist` 与 `backend/dist` 并重启后端。
 2. 手机端再次打开 App 或在「我的 → 设置 → 版本与在线热更新」点击检查 Web 更新即可拉取最新界面。

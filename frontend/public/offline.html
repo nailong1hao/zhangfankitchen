@@ -124,7 +124,7 @@
       const statusTip = document.getElementById('statusTip');
       // 与 capacitor.config.ts 中 server.url 保持一致：APK 内本页由本地 https://localhost 提供，
       // 直接 reload 只会重载本地错误页，因此需要显式跳回线上服务地址
-      const FALLBACK_SERVER_URL = 'https://202.112.195.68:18080';
+      const FALLBACK_SERVER_URL = 'https://47.93.11.64:18080';
       function resolveServerOrigin() {
         const loc = window.location;
         const isHttp = loc.protocol === 'http:' || loc.protocol === 'https:';

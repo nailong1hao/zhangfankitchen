@@ -99,7 +99,7 @@ const DEV_ONLY_CORS_ORIGINS = [
 // Capacitor WebView 本地源：Android 壳虽然通过 server.url 加载远端同源页面，
 // 但离线兜底页（errorPath）等本地资源仍以 https://localhost / capacitor://localhost 为源，生产环境保留
 const DEFAULT_CORS_ORIGINS = [
-  'https://202.112.195.68:18080',
+  'https://47.93.11.64:18080',
   ...(isProduction ? [] : DEV_ONLY_CORS_ORIGINS),
   'https://localhost',
   'capacitor://localhost',

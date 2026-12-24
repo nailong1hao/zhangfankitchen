@@ -348,17 +348,23 @@ function computePalmCenter(lm: HandLandmarkPoint[]): { x: number; y: number } {
   return { x: sx / indices.length, y: sy / indices.length };
 }
 
+interface FingerMetrics {
+  state: 'extended' | 'curled' | 'neutral';
+  wristRatio: number;
+  mcpRatio: number;
+}
+
 /**
- * 计算单根非拇指手指（食/中/无名/小指）的伸展状态
+ * 计算单根非拇指手指（食/中/无名/小指）的伸展度量与状态
  * 使用手腕到指尖/近节关节的比例 + 掌指关节到指尖/近节关节的比例，抗旋转缩放
  */
-function getFingerState(
+function getFingerMetrics(
   lm: HandLandmarkPoint[],
   mcpIdx: number,
   pipIdx: number,
   dipIdx: number,
   tipIdx: number
-): 'extended' | 'curled' | 'neutral' {
+): FingerMetrics {
   const wrist = lm[0];
   const mcp = lm[mcpIdx];
   const pip = lm[pipIdx];
@@ -374,15 +380,16 @@ function getFingerState(
   const wristRatio = wristToTip / wristToPip;
   const mcpRatio = mcpToTip / mcpToPip;
 
+  let state: 'extended' | 'curled' | 'neutral' = 'neutral';
   // 伸直：指尖明显远于 PIP 与 DIP
   if (wristRatio > 1.16 && mcpRatio > 1.32 && wristToTip > wristToDip * 1.03) {
-    return 'extended';
+    state = 'extended';
+  } else if (wristRatio < 1.04 || mcpRatio < 1.08) {
+    // 弯曲/握紧：指尖收回接近或小于 PIP/MCP 距离
+    state = 'curled';
   }
-  // 弯曲/握紧：指尖收回接近或小于 PIP/MCP 距离
-  if (wristRatio < 1.04 || mcpRatio < 1.08) {
-    return 'curled';
-  }
-  return 'neutral';
+
+  return { state, wristRatio, mcpRatio };
 }
 
 /**
@@ -434,18 +441,21 @@ export function classifyStaticHandPose(
   const palmSize = dist2D(lm[0], lm[9]);
   if (palmSize < 0.045) return null;
 
-  const indexState = getFingerState(lm, 5, 6, 7, 8);
-  const middleState = getFingerState(lm, 9, 10, 11, 12);
-  const ringState = getFingerState(lm, 13, 14, 15, 16);
-  const pinkyState = getFingerState(lm, 17, 18, 19, 20);
+  const index = getFingerMetrics(lm, 5, 6, 7, 8);
+  const middle = getFingerMetrics(lm, 9, 10, 11, 12);
+  const ring = getFingerMetrics(lm, 13, 14, 15, 16);
+  const pinky = getFingerMetrics(lm, 17, 18, 19, 20);
   const thumb = getThumbMetrics(lm, palmSize);
+
+  const fourFingers = [index, middle, ring, pinky];
+  const curledCount = fourFingers.filter((f) => f.state === 'curled').length;
 
   // 1. 食指上指：仅食指向上伸直，中指/无名指/小指收拢
   if (
-    indexState === 'extended' &&
-    middleState === 'curled' &&
-    ringState === 'curled' &&
-    pinkyState === 'curled'
+    index.state === 'extended' &&
+    middle.state === 'curled' &&
+    ring.state === 'curled' &&
+    pinky.state === 'curled'
   ) {
     const indexRise = lm[5].y - lm[8].y;
     const indexHoriz = Math.abs(lm[8].x - lm[5].x);
@@ -456,10 +466,10 @@ export function classifyStaticHandPose(
 
   // 2. 大拇指朝下：四指收拢 + 大拇指明确向下伸出
   if (
-    indexState === 'curled' &&
-    middleState === 'curled' &&
-    ringState === 'curled' &&
-    pinkyState === 'curled' &&
+    index.state === 'curled' &&
+    middle.state === 'curled' &&
+    ring.state === 'curled' &&
+    pinky.state === 'curled' &&
     thumb.pointingDown
   ) {
     return { kind: 'thumb_down', confidence: 0.92 };
@@ -467,28 +477,48 @@ export function classifyStaticHandPose(
 
   // 3. 握拳：四指收拢 + 大拇指未明显朝下
   if (
-    indexState === 'curled' &&
-    middleState === 'curled' &&
-    ringState === 'curled' &&
-    pinkyState === 'curled' &&
+    index.state === 'curled' &&
+    middle.state === 'curled' &&
+    ring.state === 'curled' &&
+    pinky.state === 'curled' &&
     !thumb.pointingDown
   ) {
     const confidence = thumb.tipToIndexMcp < palmSize * 0.85 ? 0.93 : 0.87;
     return { kind: 'closed_fist', confidence };
   }
 
-  // 4. 五指张开：四指全部伸直，且大拇指伸出或掌面张开度足够
-  if (
-    indexState === 'extended' &&
-    middleState === 'extended' &&
-    ringState === 'extended' &&
-    pinkyState === 'extended'
-  ) {
-    const spreadWidth = dist2D(lm[8], lm[20]) / palmSize;
-    if (thumb.extended || spreadWidth > 0.58) {
+  // 4. 五指张开：四指均未弯曲且大拇指未朝下；支持四指全伸直，或食/中指+无名/小指之一伸直且第4指处于清晰外展的近伸直状态
+  if (curledCount === 0 && !thumb.pointingDown) {
+    const allFourExtended =
+      index.state === 'extended' &&
+      middle.state === 'extended' &&
+      ring.state === 'extended' &&
+      pinky.state === 'extended';
+
+    if (allFourExtended) {
       return {
         kind: 'open_palm',
-        confidence: Math.min(0.97, 0.85 + (thumb.extended ? 0.08 : 0.03)),
+        confidence: thumb.extended ? 0.94 : 0.9,
+      };
+    }
+
+    const isNearExtended = (finger: FingerMetrics) =>
+      finger.state === 'extended' ||
+      (finger.state === 'neutral' &&
+        finger.wristRatio > 1.05 &&
+        finger.mcpRatio > 1.12);
+
+    const threeExtendedPlusNear =
+      index.state === 'extended' &&
+      middle.state === 'extended' &&
+      (ring.state === 'extended' || pinky.state === 'extended') &&
+      isNearExtended(ring) &&
+      isNearExtended(pinky);
+
+    if (threeExtendedPlusNear) {
+      return {
+        kind: 'open_palm',
+        confidence: thumb.extended ? 0.88 : 0.86,
       };
     }
   }
@@ -592,6 +622,8 @@ export class HandGestureEngine {
   private candidatePose: HandGestureKind | null = null;
   private candidateFrames = 0;
   private candidateStartMs = 0;
+  private missedPoseFrames = 0;
+  private static readonly MAX_MISSED_POSE_FRAMES = 2;
   private lastTriggeredAt = -Infinity;
   private lastSwipeKind: 'swipe_left' | 'swipe_right' | null = null;
   private lastSwipeAt = 0;
@@ -924,6 +956,7 @@ export class HandGestureEngine {
     this.candidatePose = null;
     this.candidateFrames = 0;
     this.candidateStartMs = 0;
+    this.missedPoseFrames = 0;
     this.lastTriggeredAt = -Infinity;
     this.lastSwipeKind = null;
     this.lastSwipeAt = 0;
@@ -1030,6 +1063,7 @@ export class HandGestureEngine {
       this.candidatePose = null;
       this.candidateFrames = 0;
       this.candidateStartMs = 0;
+      this.missedPoseFrames = 0;
       this.handSettledSinceLastSwipe = true;
       this.calmFramesSinceSwipe = 0;
       const noHandRes: FrameDetectionResult = {
@@ -1084,6 +1118,7 @@ export class HandGestureEngine {
       this.candidatePose = null;
       this.candidateFrames = 0;
       this.candidateStartMs = 0;
+      this.missedPoseFrames = 0;
       const cooldownRes: FrameDetectionResult = {
         handDetected: true,
         landmarks,
@@ -1110,6 +1145,7 @@ export class HandGestureEngine {
       this.candidatePose = null;
       this.candidateFrames = 0;
       this.candidateStartMs = 0;
+      this.missedPoseFrames = 0;
 
       const event: GestureEvent = {
         kind: swipeResult.kind,
@@ -1136,6 +1172,7 @@ export class HandGestureEngine {
       this.candidatePose = null;
       this.candidateFrames = 0;
       this.candidateStartMs = 0;
+      this.missedPoseFrames = 0;
       const fastRes: FrameDetectionResult = {
         handDetected: true,
         landmarks,
@@ -1148,12 +1185,40 @@ export class HandGestureEngine {
       return fastRes;
     }
 
-    // 4. 静态手势按持续时长防抖（兼容 18fps / 60Hz / 120Hz 一致手感）
+    // 4. 静态手势按持续时长防抖（兼容 18fps / 60Hz / 120Hz 一致手感，并容忍 1~2 帧瞬时抖动）
     const staticPose = classifyStaticHandPose(landmarks);
     if (!staticPose) {
+      if (this.candidatePose !== null) {
+        this.missedPoseFrames += 1;
+        if (this.missedPoseFrames <= HandGestureEngine.MAX_MISSED_POSE_FRAMES) {
+          const holdElapsedMs = Math.max(0, safeTs - this.candidateStartMs);
+          const progress = Math.min(
+            0.99,
+            Math.max(
+              holdElapsedMs / Math.max(1, this.staticHoldMs),
+              this.candidateFrames / Math.max(2, this.staticHoldFrames)
+            )
+          );
+          const graceRes: FrameDetectionResult = {
+            handDetected: true,
+            landmarks,
+            handedness,
+            triggeredGesture: null,
+            pendingPose: {
+              kind: this.candidatePose,
+              progress,
+            },
+            cooldownRemainingMs: 0,
+          };
+          this.lastFrameResult = graceRes;
+          return graceRes;
+        }
+      }
+
       this.candidatePose = null;
       this.candidateFrames = 0;
       this.candidateStartMs = 0;
+      this.missedPoseFrames = 0;
       const idleRes: FrameDetectionResult = {
         handDetected: true,
         landmarks,
@@ -1168,10 +1233,12 @@ export class HandGestureEngine {
 
     if (this.candidatePose === staticPose.kind) {
       this.candidateFrames += 1;
+      this.missedPoseFrames = 0;
     } else {
       this.candidatePose = staticPose.kind;
       this.candidateFrames = 1;
       this.candidateStartMs = safeTs;
+      this.missedPoseFrames = 0;
     }
 
     const holdElapsedMs = Math.max(0, safeTs - this.candidateStartMs);
@@ -1182,6 +1249,7 @@ export class HandGestureEngine {
       this.candidatePose = null;
       this.candidateFrames = 0;
       this.candidateStartMs = 0;
+      this.missedPoseFrames = 0;
       this.trajectory = [];
 
       const event: GestureEvent = {
@@ -1200,7 +1268,7 @@ export class HandGestureEngine {
         pendingPose: null,
         cooldownRemainingMs: this.cooldownMs,
       };
-      this.lastFrameResult = triggeredRes;
+      this.lastFrameResult = { ...triggeredRes, triggeredGesture: null };
       return triggeredRes;
     }
 

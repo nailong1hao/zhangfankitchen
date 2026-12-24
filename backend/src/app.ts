@@ -3,7 +3,7 @@ import path from 'node:path';
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
-import { config } from './config.js';
+import { BACKEND_ROOT, config } from './config.js';
 import { getDatabaseEngineLabel } from './db/database.js';
 import { isAdminAuthConfigured } from './middleware/adminAuth.js';
 import { adminRouter } from './routes/admin.js';
@@ -95,6 +95,56 @@ function resolveShowcaseSiteDir(): string | null {
 function resolveAdminDistDir(): string | null {
   if (config.adminDistDir && fs.existsSync(path.join(config.adminDistDir, 'index.html'))) {
     return config.adminDistDir;
+  }
+  return null;
+}
+
+const SIMMER_VIDEO_FALLBACK_IDS = new Set([
+  'r-steamed-fish',
+  'r-oat-egg-plate',
+  'r-fermented-rice-balls',
+  'r-tomato-beef-soup',
+  'r-baby-steamed-egg',
+  'r-pumpkin-soup',
+  'r-chestnut-chicken',
+]);
+
+const PREP_VIDEO_FALLBACK_IDS = new Set([
+  'r-garlic-broccoli',
+  'r-mango-pomelo-sago',
+  'r-osmanthus-latte',
+  'r-caramel-pudding',
+  'r-shrimp-salad',
+]);
+
+function resolveBuiltinRecipeVideoFallback(
+  filename: string,
+  frontendDistDir: string | null
+): string | null {
+  if (!/^[a-z0-9-]+\.mp4$/i.test(filename)) {
+    return null;
+  }
+  const recipeId = filename.replace(/\.mp4$/i, '').toLowerCase();
+  const clipName = SIMMER_VIDEO_FALLBACK_IDS.has(recipeId)
+    ? 'simmer-pot.mp4'
+    : PREP_VIDEO_FALLBACK_IDS.has(recipeId)
+      ? 'prep-chop.mp4'
+      : 'wok-stirfry.mp4';
+
+  const candidates = [
+    frontendDistDir ? path.join(frontendDistDir, 'videos', clipName) : '',
+    path.resolve(BACKEND_ROOT, '../frontend/public/videos', clipName),
+    path.resolve(BACKEND_ROOT, '../frontend/dist/videos', clipName),
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch {
+      // ignore fs error and try next fallback
+    }
   }
   return null;
 }
@@ -357,6 +407,33 @@ export function createApp(): express.Express {
       res.status(404).type('text/plain; charset=utf-8').send('Not Found');
     });
   }
+
+  // 自托管菜谱实拍视频（/videos/recipes/<recipeId>.mp4）优先从磁盘目录提供，
+  // 若本地开发/CI 尚未部署全量视频，自动回退到本地轻量实拍片段，保证 HTTP 200/206 可播
+  const recipeVideosDir = path.join(config.videosDir, 'recipes');
+  app.use(
+    '/videos/recipes',
+    express.static(recipeVideosDir, {
+      maxAge: '7d',
+      acceptRanges: true,
+      fallthrough: true,
+    })
+  );
+
+  app.get('/videos/recipes/:filename', (req, res) => {
+    const filename = String(req.params.filename ?? '').trim();
+    const fallbackPath = resolveBuiltinRecipeVideoFallback(filename, frontendDistDir);
+    if (!fallbackPath) {
+      res.status(404).type('text/plain; charset=utf-8').send('Not Found');
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+    res.sendFile(fallbackPath);
+  });
+
+  app.use('/videos/recipes', (_req, res) => {
+    res.status(404).type('text/plain; charset=utf-8').send('Not Found');
+  });
 
   // 同源静态托管已构建的 frontend/dist
   if (frontendDistDir) {

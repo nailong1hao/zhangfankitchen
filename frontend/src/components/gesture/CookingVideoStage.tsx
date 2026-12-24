@@ -21,7 +21,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { FoodArtKind, RecipeStep, RecipeVideoItem } from '../../types';
-import { getBilibiliEmbedUrl } from '../../data/videoCatalog';
+import { getBilibiliEmbedUrl, getBuiltInVideoForRecipe } from '../../data/videoCatalog';
 import {
   GESTURE_META,
   HAND_GESTURE_LIST,
@@ -99,37 +99,62 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
   const safeStepIdx = Math.min(Math.max(0, currentStepIdx), Math.max(0, steps.length - 1));
   const currentStep = steps[safeStepIdx];
 
-  const tutorialVideos = useMemo(
-    () => videos.filter((v) => v.kind === 'bilibili' && Boolean(v.bvid)),
-    [videos]
-  );
-  const fallbackMp4 = useMemo(
-    () => videos.find((v) => v.kind === 'mp4') ?? null,
-    [videos]
-  );
+  const orderedVideos = useMemo(() => {
+    const mp4Videos = videos.filter((v) => v.kind === 'mp4' && Boolean(v.url));
+    const otherVideos = videos.filter((v) => v.kind !== 'mp4');
+    return [...mp4Videos, ...otherVideos];
+  }, [videos]);
 
   const [selectedVideoIdx, setSelectedVideoIdx] = useState(0);
+  const [mp4FallbackActive, setMp4FallbackActive] = useState(false);
   const [streamFailed, setStreamFailed] = useState(false);
 
-  // 切换菜谱时重置所选教程索引与流状态
+  // 切换菜谱或视频列表变化时重置所选教程索引与回退状态
   useEffect(() => {
     setSelectedVideoIdx(0);
+    setMp4FallbackActive(false);
     setStreamFailed(false);
-  }, [recipeName, tutorialVideos.length]);
+  }, [recipeName, orderedVideos.length]);
 
-  const activeTutorial = tutorialVideos[selectedVideoIdx] ?? tutorialVideos[0] ?? null;
-  const activeStreamUrl = activeTutorial?.bvid
-    ? buildApiUrl(`/api/videos/bili/${encodeURIComponent(activeTutorial.bvid)}`)
-    : fallbackMp4?.url ?? null;
+  const activeVideo = orderedVideos[selectedVideoIdx] ?? orderedVideos[0] ?? null;
+  const resolvedRecipeId = activeVideo?.recipeId || videos[0]?.recipeId || '';
+  const builtInFallback = useMemo(
+    () => getBuiltInVideoForRecipe(resolvedRecipeId),
+    [resolvedRecipeId]
+  );
+
+  const isExternalBili = Boolean(activeVideo?.kind === 'bilibili' && activeVideo.bvid);
+  const resolveMp4Url = (rawUrl: string): string =>
+    rawUrl.startsWith('/') ? buildApiUrl(rawUrl) : rawUrl;
+
+  const activeStreamUrl = useMemo(() => {
+    if (!activeVideo) {
+      return builtInFallback.url;
+    }
+    if (activeVideo.kind === 'mp4') {
+      if (mp4FallbackActive) {
+        return builtInFallback.url;
+      }
+      return resolveMp4Url(activeVideo.url);
+    }
+    if (isExternalBili && activeVideo.bvid) {
+      return buildApiUrl(`/api/videos/bili/${encodeURIComponent(activeVideo.bvid)}`);
+    }
+    return builtInFallback.url;
+  }, [activeVideo, builtInFallback.url, isExternalBili, mp4FallbackActive]);
 
   useEffect(() => {
+    setMp4FallbackActive(false);
     setStreamFailed(false);
+  }, [selectedVideoIdx, activeVideo?.id]);
+
+  useEffect(() => {
     setVideoTime(0);
     setVideoDuration(0);
     setIsPlaying(false);
   }, [activeStreamUrl]);
 
-  const useIframeFallback = Boolean(streamFailed && activeTutorial?.bvid);
+  const useIframeFallback = Boolean(streamFailed && isExternalBili && activeVideo?.bvid);
 
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const stageViewportRef = useRef<HTMLDivElement | null>(null);
@@ -232,9 +257,9 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     vid.muted = volume === 0;
   }, [volume, useIframeFallback, activeStreamUrl]);
 
-  const playVideoSafely = useCallback(() => {
+  const playVideoSafely = useCallback((): boolean => {
     const vid = videoElRef.current;
-    if (!vid || useIframeFallback) return;
+    if (!vid || useIframeFallback) return false;
     vid.volume = Math.max(0, Math.min(1, volume / 100));
     vid.muted = volume === 0;
     void vid.play().then(
@@ -247,15 +272,16 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         );
       }
     );
+    return true;
   }, [useIframeFallback, volume]);
 
-  const pauseVideoSafely = useCallback(() => {
+  const pauseVideoSafely = useCallback((): boolean => {
     const vid = videoElRef.current;
-    if (vid) {
-      vid.pause();
-    }
+    if (!vid || useIframeFallback) return false;
+    vid.pause();
     setIsPlaying(false);
-  }, []);
+    return true;
+  }, [useIframeFallback]);
 
   const togglePlayPause = useCallback(() => {
     if (isPlaying) {
@@ -265,10 +291,10 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     }
   }, [isPlaying, pauseVideoSafely, playVideoSafely]);
 
-  const seekBy = useCallback(
-    (deltaSec: number) => {
+  const seekVideoBy = useCallback(
+    (deltaSec: number): boolean => {
       const vid = videoElRef.current;
-      if (!vid || useIframeFallback) return;
+      if (!vid || useIframeFallback) return false;
       const maxDur =
         Number.isFinite(vid.duration) && vid.duration > 0
           ? vid.duration
@@ -276,8 +302,25 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
       const target = Math.max(0, Math.min(maxDur, vid.currentTime + deltaSec));
       vid.currentTime = target;
       setVideoTime(target);
+      return true;
     },
     [useIframeFallback]
+  );
+
+  const adjustVolumeBy = useCallback(
+    (deltaVol: number): { ok: boolean; nextVol: number } => {
+      const vid = videoElRef.current;
+      if (!vid || useIframeFallback) {
+        return { ok: false, nextVol: volume };
+      }
+      const nextVol = Math.max(0, Math.min(100, volume + deltaVol));
+      setVolume(nextVol);
+      vid.volume = nextVol / 100;
+      vid.muted = nextVol === 0;
+      void adjustNativeMediaVolume(deltaVol);
+      return { ok: true, nextVol };
+    },
+    [useIframeFallback, volume]
   );
 
   const toggleMute = () => {
@@ -340,61 +383,82 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
     };
   }, []);
 
-  // 精准 6 大手势映射：100% 直接真控教学 <video> + 手机真实媒体音量
+  // 精准 6 大手势映射：100% 直接真控原生教学 <video> + 手机真实媒体音量；不可控外部嵌入源如实提示
   const handleCookingGesture = useCallback(
     (event: GestureEvent) => {
       let feedbackLabel = event.meta.cookingActionLabel;
+      const notifyUnsupported = () => {
+        feedbackLabel = '当前视频源暂不支持手势控播';
+        flashStageToast(
+          'ℹ️',
+          '当前视频源暂不支持手势控播',
+          '切换实拍 MP4 视频即可恢复隔空控播'
+        );
+        onGestureFeedback?.(event.kind, feedbackLabel);
+      };
 
       switch (event.kind) {
-        case 'open_palm':
-          pauseVideoSafely();
+        case 'open_palm': {
+          if (!pauseVideoSafely()) {
+            notifyUnsupported();
+            return;
+          }
           playAudioCue('gesture');
           feedbackLabel = '暂停';
           flashStageToast('✋', '五指张开 · 已暂停', '握拳继续播放');
           break;
+        }
         case 'closed_fist':
-        case 'fist':
-          playVideoSafely();
+        case 'fist': {
+          if (!playVideoSafely()) {
+            notifyUnsupported();
+            return;
+          }
           playAudioCue('gesture');
           feedbackLabel = '继续';
           flashStageToast('✊', '握拳 · 继续播放', recipeName);
           break;
-        case 'swipe_right':
-          seekBy(10);
+        }
+        case 'swipe_right': {
+          if (!seekVideoBy(10)) {
+            notifyUnsupported();
+            return;
+          }
           playAudioCue('gesture');
           feedbackLabel = '快进 10 秒';
           flashStageToast('👉', '向右挥手 · 快进 10 秒', '已向前跳转 10 秒');
           break;
-        case 'swipe_left':
-          seekBy(-10);
+        }
+        case 'swipe_left': {
+          if (!seekVideoBy(-10)) {
+            notifyUnsupported();
+            return;
+          }
           playAudioCue('gesture');
           feedbackLabel = '后退 10 秒';
           flashStageToast('👈', '向左挥手 · 后退 10 秒', '已回退 10 秒');
           break;
+        }
         case 'point_up': {
-          const nextVol = Math.min(100, volume + 10);
-          setVolume(nextVol);
-          if (videoElRef.current) {
-            videoElRef.current.volume = nextVol / 100;
-            videoElRef.current.muted = false;
+          const { ok, nextVol } = adjustVolumeBy(10);
+          if (!ok) {
+            notifyUnsupported();
+            return;
           }
-          void adjustNativeMediaVolume(10);
           playAudioCue('volume', nextVol);
           feedbackLabel = `音量 ${nextVol}%`;
-          flashStageToast('👆', `食指上指 · 音量 +10%`, `当前音量 ${nextVol}%`);
+          flashStageToast('👆', '食指上指 · 音量 +10%', `当前音量 ${nextVol}%`);
           break;
         }
         case 'thumb_down': {
-          const nextVol = Math.max(0, volume - 10);
-          setVolume(nextVol);
-          if (videoElRef.current) {
-            videoElRef.current.volume = nextVol / 100;
-            videoElRef.current.muted = nextVol === 0;
+          const { ok, nextVol } = adjustVolumeBy(-10);
+          if (!ok) {
+            notifyUnsupported();
+            return;
           }
-          void adjustNativeMediaVolume(-10);
           playAudioCue('volume', nextVol);
           feedbackLabel = `音量 ${nextVol}%`;
-          flashStageToast('👇', `大拇指朝下 · 音量 -10%`, `当前音量 ${nextVol}%`);
+          flashStageToast('👇', '大拇指朝下 · 音量 -10%', `当前音量 ${nextVol}%`);
           break;
         }
         default:
@@ -404,14 +468,14 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
       onGestureFeedback?.(event.kind, feedbackLabel);
     },
     [
+      adjustVolumeBy,
       flashStageToast,
       onGestureFeedback,
       pauseVideoSafely,
       playAudioCue,
       playVideoSafely,
       recipeName,
-      seekBy,
-      volume,
+      seekVideoBy,
     ]
   );
 
@@ -461,10 +525,10 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
 
   // 仅当存在 2 条及以上教学视频时显示极简切换胶囊；仅 1 条时完全隐藏，直接展示大视频
   const renderTutorialSwitcher = () => {
-    if (tutorialVideos.length <= 1) return null;
+    if (orderedVideos.length <= 1) return null;
     return (
       <div className="px-2.5 py-1.5 border-b border-[#E8EFE3] bg-[#FAFAF6] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        {tutorialVideos.map((vid, idx) => {
+        {orderedVideos.map((vid, idx) => {
           const active = idx === selectedVideoIdx;
           return (
             <button
@@ -477,7 +541,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
                   : 'bg-white text-[#42483F] border-[#E8EFE3] hover:bg-[#E8EFE3]/60'
               }`}
             >
-              教程 {idx + 1} · {vid.author}
+              {vid.kind === 'mp4' ? '实拍' : '教程'} {idx + 1} · {vid.author}
             </button>
           );
         })}
@@ -522,7 +586,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         borderRadius: isFullscreen ? '0px' : isLandscape ? '16px' : undefined,
       }}
     >
-      {/* 主路径：同源流式有声教学 MP4（100% 隔空手势可控，无弹幕遮脸） */}
+      {/* 主路径：原生 HTML5 实拍 MP4（100% 隔空手势可控，主源异常自动回退内置本地片段） */}
       {!useIframeFallback && activeStreamUrl && (
         <video
           key={activeStreamUrl}
@@ -540,8 +604,10 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
           onPause={() => setIsPlaying(false)}
           onEnded={() => setIsPlaying(false)}
           onError={() => {
-            if (activeTutorial?.bvid) {
+            if (isExternalBili && activeVideo?.bvid) {
               setStreamFailed(true);
+            } else if (!mp4FallbackActive && activeStreamUrl !== builtInFallback.url) {
+              setMp4FallbackActive(true);
             }
           }}
           onClick={togglePlayPause}
@@ -551,12 +617,12 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
         />
       )}
 
-      {/* 仅当流式视频加载失败时自动降级官方 iframe 兜底 */}
-      {useIframeFallback && activeTutorial?.bvid && (
+      {/* 仅当管理员手动配置的外部 B 站视频流加载失败时降级 iframe 兜底 */}
+      {useIframeFallback && activeVideo?.bvid && (
         <iframe
-          key={activeTutorial.bvid}
-          src={getBilibiliEmbedUrl(activeTutorial.bvid)}
-          title={`${recipeName} - ${activeTutorial.title}`}
+          key={activeVideo.bvid}
+          src={getBilibiliEmbedUrl(activeVideo.bvid)}
+          title={`${recipeName} - ${activeVideo.title}`}
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowFullScreen
           referrerPolicy="no-referrer"
@@ -865,7 +931,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => seekBy(-10)}
+                onClick={() => seekVideoBy(-10)}
                 aria-label="后退 10 秒"
                 className="w-8 h-8 min-[560px]:w-9 min-[560px]:h-9 flex items-center justify-center rounded-lg text-white bg-white/15 cursor-pointer shrink-0"
               >
@@ -886,7 +952,7 @@ export const CookingVideoStage: React.FC<CookingVideoStageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => seekBy(10)}
+                onClick={() => seekVideoBy(10)}
                 aria-label="快进 10 秒"
                 className="w-8 h-8 min-[560px]:w-9 min-[560px]:h-9 flex items-center justify-center rounded-lg text-white bg-white/15 cursor-pointer shrink-0"
               >

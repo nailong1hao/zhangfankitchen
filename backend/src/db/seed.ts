@@ -118,7 +118,7 @@ const DEMO_LIKES: FavoriteBucket = {
   mealPlans: [],
 };
 
-const CURRENT_CATALOG_VERSION = '6';
+const CURRENT_CATALOG_VERSION = '7';
 
 const FALLBACK_DM_THREADS: DirectMessageThread[] = [
   {
@@ -439,6 +439,11 @@ function syncSystemCreatives(db: SqlDb, catalog: SeedCatalog): void {
 }
 
 function syncSystemRecipeVideos(db: SqlDb, catalog: SeedCatalog): void {
+  // 清理历史 B 站与旧版通用片段系统种子（保留管理员手动新增的自定义视频）
+  db.prepare(
+    "DELETE FROM recipe_videos WHERE id LIKE 'vid-bili-%' OR id IN ('vid-mp4-wok-stirfry', 'vid-mp4-simmer-pot', 'vid-mp4-prep-chop');"
+  ).run();
+
   const videoStmt = db.prepare(
     `INSERT INTO recipe_videos (
       id, recipe_id, title, kind, url, bvid, source_repo,

@@ -146,6 +146,7 @@ export const config = {
   adminDistDir: resolveOptionalPath(process.env.ADMIN_DIST_DIR, '../admin/dist'),
   showcaseSiteDir: resolveOptionalPath(process.env.SHOWCASE_SITE_DIR),
   androidReleasesDir: resolveOptionalPath(process.env.ANDROID_RELEASES_DIR, './releases'),
+  videosDir: resolveOptionalPath(process.env.VIDEOS_DIR, './videos'),
   tlsCertPath: resolveOptionalPath(process.env.TLS_CERT_PATH),
   tlsKeyPath: resolveOptionalPath(process.env.TLS_KEY_PATH),
   jwtSecret,
